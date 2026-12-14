@@ -384,20 +384,44 @@ function PendingModal({
 
   return (
     <div className="efp-overlay" role="dialog" aria-modal="true" aria-label="반영 대기 한꺼번에 반영">
-      <div className="efp-card">
+      <div className={`efp-card${phase === 'assign' ? ' wide' : ''}`}>
         <header className="efp-head">
-          <div>
-            <h2>반영 대기 명세서 {list.length}건</h2>
-            <p>
-              {phase === 'list'
-                ? '이지폼에서 [아니오]로 지시서만 연결해 둔 명세서예요. 시작하면 이지폼에서 하나씩 열어 읽고, 비고에 주문번호를 적고, 홈페이지에 반영해요.'
-                : phase === 'done'
-                  ? `끝났어요 — 반영 ${okN}건${fails.length ? ` · 못 한 것 ${fails.length}건(대기에 남아 있어요)` : ''}`
-                  : progress || '진행 중…'}
-            </p>
+          <div className="efp-head-main">
+            <h2>
+              반영 대기 <em>{list.length}</em>건
+            </h2>
+            {phase === 'list' ? (
+              <>
+                <p>지시서만 연결해 둔 이지폼 명세서예요. 반영을 시작하면 한 건씩 이렇게 진행돼요.</p>
+                <ol className="efp-steps">
+                  <li>
+                    <i>1</i>이지폼에서 열어 읽기
+                  </li>
+                  <li>
+                    <i>2</i>비고에 주문번호 적기
+                  </li>
+                  <li>
+                    <i>3</i>홈페이지 명세서에 반영
+                  </li>
+                </ol>
+              </>
+            ) : phase === 'done' ? (
+              <p className={`efp-sum${fails.length ? ' warn' : ''}`}>
+                {fails.length
+                  ? `반영 ${okN}건 · 못 한 것 ${fails.length}건 — 못 한 건은 대기에 그대로 남아 있어요`
+                  : `${okN}건 모두 반영했어요`}
+              </p>
+            ) : (
+              <p className="efp-progress">
+                <span className="efp-spin" aria-hidden="true" />
+                {phase === 'assign' ? '줄을 나눠 주세요' : progress || '진행 중…'}
+              </p>
+            )}
           </div>
           <button type="button" className="efp-x" onClick={onClose} disabled={running} aria-label="닫기">
-            ✕
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+            </svg>
           </button>
         </header>
 
@@ -421,6 +445,7 @@ function PendingModal({
           <ul className="efp-list">
             {list.map((p) => {
               const s = state[p.id];
+              const client = p.efClient || orders.get(p.orderNumbers[0])?.clientCompanyName || '거래처 모름';
               return (
                 <li key={p.id} className={`efp-item${s ? ` ${s.kind}` : ''}`}>
                   <div className="efp-thumbs">
@@ -431,37 +456,55 @@ function PendingModal({
                           <WorksheetThumbnail
                             pdfUrl={o?.worksheetPdfUrl || null}
                             thumbnailUrl={o?.worksheetThumbnailUrl || null}
-                            fallback={<span className="efp-thumb-empty">{no}</span>}
+                            fallback={<span className="efp-thumb-empty">지시서</span>}
                           />
-                          <span className="efp-thumb-no">{no}</span>
                         </div>
                       );
                     })}
                   </div>
                   <div className="efp-info">
-                    <div className="efp-line1">
+                    <div className="efp-title">
+                      <b>{client}</b>
                       <span className={`efp-biz ${p.efBiz}`}>{bizLabel(p.efBiz)}</span>
-                      <b>{p.efClient || orders.get(p.orderNumbers[0])?.clientCompanyName || '거래처 모름'}</b>
+                      {p.orderNumbers.length > 1 && <span className="efp-merged">합친 명세서</span>}
+                    </div>
+                    <div className="efp-facts">
                       <span>{fmtDay(p.efDate)} 발행</span>
-                      <b>{won(p.efTotal)}</b>
+                      <span className="efp-amt">{won(p.efTotal)}</span>
                     </div>
-                    <div className="efp-line2">
-                      {p.orderNumbers.length > 1 && <span className="efp-merged">합친 명세서 · 지시서 {p.orderNumbers.length}개</span>}
-                      {p.editorName && <span>{p.editorName} 연결</span>}
-                      {p.createdAt && <span>{p.createdAt.replace('T', ' ').slice(5, 16)}</span>}
+                    <div className="efp-meta">
+                      <span className="efp-nos">{p.orderNumbers.join(' · ')}</span>
+                      {(p.editorName || p.createdAt) && (
+                        <span>
+                          {[p.editorName, p.createdAt ? p.createdAt.replace('T', ' ').slice(5, 16).replace('-', '/') : '']
+                            .filter(Boolean)
+                            .join(' · ')}{' '}
+                          연결
+                        </span>
+                      )}
                     </div>
-                    {s && s.kind !== 'wait' && (
-                      <div className={`efp-state ${s.kind}`}>
-                        {s.kind === 'ok' ? '✅ ' : s.kind === 'fail' ? '⚠ ' : ''}
-                        {s.text}
-                        {s.kind === 'ok' && s.warn && <div className="efp-warn">{s.warn}</div>}
-                      </div>
-                    )}
-                    {s?.kind === 'wait' && <div className="efp-state wait">기다리는 중</div>}
                   </div>
+                  {s && (
+                    <div className={`efp-state ${s.kind}`}>
+                      {s.kind === 'work' && <span className="efp-spin" aria-hidden="true" />}
+                      <span>
+                        {s.kind === 'wait' ? '대기' : s.kind === 'ok' ? `✓ ${s.text}` : s.text}
+                      </span>
+                      {s.kind === 'ok' && s.warn && <small>{s.warn}</small>}
+                    </div>
+                  )}
                   {phase === 'list' && (
-                    <button type="button" className="efp-del" onClick={() => remove(p)} title="반영 대기에서 빼기">
-                      빼기
+                    <button type="button" className="efp-del" onClick={() => remove(p)} title="반영 대기에서 빼기" aria-label="반영 대기에서 빼기">
+                      <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <path
+                          d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 002 2h6a2 2 0 002-2l1-12M9 7V5a1 1 0 011-1h4a1 1 0 011 1v2"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.8"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      </svg>
                     </button>
                   )}
                 </li>
@@ -493,12 +536,18 @@ function PendingModal({
         <footer className="efp-foot">
           {phase === 'list' ? (
             <>
-              <span className="efp-note">이지폼의 명세서 창은 모두 닫고 시작해주세요. 진행 중엔 이지폼을 만지지 마세요.</span>
+              <span className="efp-note">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" strokeWidth="1.8" />
+                  <path d="M12 8v5M12 16.5v.01" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                </svg>
+                이지폼 명세서 창은 모두 닫고 시작해 주세요. 진행 중엔 이지폼을 만지지 마세요.
+              </span>
               <button type="button" className="efp-b ghost" onClick={onClose}>
                 닫기
               </button>
               <button type="button" className="efp-b primary" disabled={!list.length} onClick={() => void start()}>
-                {list.length}건 한꺼번에 반영 시작
+                {list.length}건 반영 시작
               </button>
             </>
           ) : phase === 'assign' && assigning ? (
