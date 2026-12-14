@@ -1903,7 +1903,6 @@ export default function OrderAdmin({ requestType = "ORDER" }) {
   // 클로저로 활성 필터/선택모드/로딩 플래그/핸들러를 모두 캡처하므로 인자는 order 하나면 충분.
   const renderOrderCard = (order) => {
     const isTrash = activeFilter === "TRASH";
-    const statusMeta = STATUS_META[order.status] || STATUS_META.RECEIVED;
     const nextStatus = getNextStatus(order.status);
     const updating = statusUpdatingId === order.id;
     const trashing = trashingOrderId === order.id;
@@ -2022,12 +2021,7 @@ export default function OrderAdmin({ requestType = "ORDER" }) {
                   <span className="oc2-dot oc2-dot--trash" />
                   {daysLeft === null ? "작업완료" : `${daysLeft}일 남음`}
                 </span>
-              ) : (
-                <span className="oc2-chip">
-                  <span className={`oc2-dot oc2-dot--${String(order.status || "RECEIVED").toLowerCase()}`} />
-                  {statusMeta.label}
-                </span>
-              )}
+              ) : null /* 작업중 태그는 뺌 — 어차피 진행 중인 것만 뜬다(사용자 2026-12-14) */}
               {typeKey === "quote" && <span className="oc2-chip oc2-chip--quote">견적</span>}
               {/* 묶음 칩은 왼쪽 — 오른쪽 위 모서리는 완료 체크 자리 */}
               {!selecting && order.linkedOrderIds?.length > 1 && (

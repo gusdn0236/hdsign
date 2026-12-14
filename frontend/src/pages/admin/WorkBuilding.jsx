@@ -27,7 +27,6 @@ const DEPARTMENTS = [
   members: Array.from(new Set(d.slots.flatMap((s) => SLOT_TO_WORKERS[s] || []))),
 }));
 
-const STATUS_LABEL = { RECEIVED: "접수", IN_PROGRESS: "작업중", COMPLETED: "완료" };
 const WEEK = ["일", "월", "화", "수", "목", "금", "토"];
 
 // 같은 날 나가는 것끼리 순서 — 퀵 · 화물/택배 · 납품/찾으러옴 · 지방화물 · 추후결정
@@ -96,7 +95,6 @@ function OrderCard({ order, onOpen }) {
   const badge = dueBadge(dueYmd(order));
   const hasPhotos = !!order.evidenceLastUploadedAt;
   const hasChange = !!order.worksheetRevisedAt || !!(order.worksheetChangeNote || "").trim();
-  const status = String(order.status || "RECEIVED");
   return (
     <div
       className="order-card order-card--v2 order-card--order oc2-st-none wt-card"
@@ -120,14 +118,6 @@ function OrderCard({ order, onOpen }) {
             </div>
           }
         />
-        <div className="oc2-chips oc2-chips--top">
-          <span className="oc2-chip-group">
-            <span className="oc2-chip">
-              <span className={`oc2-dot oc2-dot--${status.toLowerCase()}`} />
-              {STATUS_LABEL[status] || "접수"}
-            </span>
-          </span>
-        </div>
         {(hasPhotos || hasChange) && (
           <div className="oc2-chips oc2-chips--bottom">
             {hasPhotos && (
