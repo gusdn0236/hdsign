@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import WorksheetThumbnail from "../../components/common/WorksheetThumbnail.jsx";
+import PhotoLightbox from "../../components/common/PhotoLightbox.jsx";
 import { SLOT_TO_WORKERS, OFFICE_WORKERS } from "../../data/workers.js";
 
 // 작업현황 — 날짜별 한 화면. 그 날 나갈 지시서만.
@@ -88,16 +89,23 @@ function stepsOf(order) {
   const wcs = (Array.isArray(order.workerCompletions) ? order.workerCompletions : [])
     .filter((c) => c?.worker && c?.completedAt)
     .sort((a, b) => new Date(a.completedAt).getTime() - new Date(b.completedAt).getTime());
+  // 완료한 사람이 올린 작업 사진(휴대폰 업로드 — uploadedDepartment 에 직원 이름이 들어감).
+  const evidence = (Array.isArray(order.files) ? order.files : [])
+    .filter((f) => f?.isEvidence && f.fileUrl)
+    .sort((a, b) => new Date(a.createdAt || 0).getTime() - new Date(b.createdAt || 0).getTime());
+  const photosBy = (names) => evidence.filter((f) => names.includes((f.uploadedDepartment || "").trim()));
   const assigned = DEPARTMENTS.filter((d) => d.slots.some((s) => slots.includes(s)));
   const steps = assigned.map((d) => {
     const hit = wcs.find((c) => d.members.includes(c.worker));
-    return { key: d.key, label: d.label, floor: d.floor, isDelivery: d.key === "delivery", doneAt: hit?.completedAt || null, by: hit?.worker || "", added: false };
+    // 완료된 부서만 — 그 부서에서 완료한 사람들이 올린 사진.
+    const doneNames = wcs.filter((c) => d.members.includes(c.worker)).map((c) => c.worker);
+    return { key: d.key, label: d.label, floor: d.floor, isDelivery: d.key === "delivery", doneAt: hit?.completedAt || null, by: hit?.worker || "", added: false, photos: hit ? photosBy(doneNames) : [] };
   });
   const extras = [];
   for (const c of wcs) {
     if (assigned.some((d) => d.members.includes(c.worker))) continue;
     if (extras.some((e) => e.by === c.worker)) continue;
-    extras.push({ key: `p-${c.worker}`, label: c.worker, floor: null, isDelivery: false, doneAt: c.completedAt, by: c.worker, added: true });
+    extras.push({ key: `p-${c.worker}`, label: c.worker, floor: null, isDelivery: false, doneAt: c.completedAt, by: c.worker, added: true, photos: photosBy([c.worker]) });
   }
   const di = steps.findIndex((st) => st.isDelivery);
   if (di < 0) return [...steps, ...extras];
@@ -172,32 +180,69 @@ function OrderCard({ order, onOpen }) {
 
 // 부서 점 한 줄 — 점 사이를 선으로 잇고, 완료된 부서 앞 선은 초록.
 function DeptTrack({ steps }) {
+  // 점 위 카메라 → 그 사람이 올린 사진을 바로 크게(지시서 상세 모달 안 거치고).
+  const [viewer, setViewer] = useState(null); // { photos, index }
   if (steps.length === 0) {
     return <div className="wt-track-empty">배정된 부서가 없어요</div>;
   }
+  const openPhotos = (e, st) => {
+    e.stopPropagation();
+    setViewer({
+      index: 0,
+      photos: st.photos.map((f) => ({
+        src: f.fileUrl,
+        alt: f.originalName || "",
+        dept: f.uploadedDepartment || st.label,
+        time: f.createdAt ? `${ymdOf(new Date(f.createdAt))} ${hhmm(f.createdAt)}` : "",
+      })),
+    });
+  };
   return (
-    <ol className="wt-track">
-      {steps.map((st) => (
-        <li
-          key={st.key}
-          className={`wt-step${st.doneAt ? " is-done" : ""}${st.added ? " is-added" : ""}`}
-          title={`${st.label}${st.added ? " (예정에 없던 작업 — 중간에 추가됨)" : ""} · ${st.doneAt ? `${st.by} ${hhmm(st.doneAt)} 완료` : "아직"}`}
-        >
-          <span className="wt-dot" aria-hidden="true">
-            {st.doneAt && (
-              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M3.5 8.5l3 3 6-7" />
-              </svg>
+    <>
+      <ol className="wt-track">
+        {steps.map((st) => (
+          <li
+            key={st.key}
+            className={`wt-step${st.doneAt ? " is-done" : ""}${st.added ? " is-added" : ""}`}
+            title={`${st.label}${st.added ? " (예정에 없던 작업 — 중간에 추가됨)" : ""} · ${st.doneAt ? `${st.by} ${hhmm(st.doneAt)} 완료` : "아직"}`}
+          >
+            {st.doneAt && st.photos.length > 0 && (
+              <button
+                type="button"
+                className="wt-step-cam"
+                onClick={(e) => openPhotos(e, st)}
+                title={`${st.by} 사진 ${st.photos.length}장 보기`}
+                aria-label={`${st.label} 사진 ${st.photos.length}장 보기`}
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M4 8h3l2-3h6l2 3h3v11H4z" />
+                  <circle cx="12" cy="13" r="3.5" />
+                </svg>
+                {st.photos.length > 1 && <span>{st.photos.length}</span>}
+              </button>
             )}
-          </span>
-          <span className="wt-step-name">
-            {st.label}
-            {st.added && <em className="wt-added">추가</em>}
-          </span>
-          <span className="wt-step-time">{st.doneAt ? hhmm(st.doneAt) : st.floor ? `${st.floor}층` : ""}</span>
-        </li>
-      ))}
-    </ol>
+            <span className="wt-dot" aria-hidden="true">
+              {st.doneAt && (
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M3.5 8.5l3 3 6-7" />
+                </svg>
+              )}
+            </span>
+            <span className="wt-step-name">
+              {st.label}
+              {st.added && <em className="wt-added">추가</em>}
+            </span>
+            <span className="wt-step-time">{st.doneAt ? hhmm(st.doneAt) : st.floor ? `${st.floor}층` : ""}</span>
+          </li>
+        ))}
+      </ol>
+      <PhotoLightbox
+        photos={viewer?.photos || []}
+        index={viewer ? viewer.index : null}
+        onClose={() => setViewer(null)}
+        onIndexChange={(i) => setViewer((v) => (v ? { ...v, index: i } : v))}
+      />
+    </>
   );
 }
 
