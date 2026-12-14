@@ -1,340 +1,224 @@
-/* 작업현황 — 부서별 작업판.
-   한 장의 흰 시트: 왼쪽 여백에 큰 층 숫자(건물 안내판처럼), 부서마다 한 줄.
-   한 줄 = [부서] [아직 안 됨] ┃ [완료]. 가운데 세로선이 시트 위아래로 끊김 없이 이어진다.
-   납기 색은 발주관리(.due-badge)와 같음: 지남 #dc2626 · 오늘 #16a34a · 내일 #f59e0b.
-   색은 지시서 밑 '명판'과 위 집계 꼬리표에만 쓴다 — 나머지는 흑백. */
+/* 작업현황 — 날짜별 한 화면.
+   한 줄 = [발주관리 작업지시서 카드] + [배정 부서 점 한 줄(층 순서, 맨 끝 배송팀)].
+   점: 아직=흰 원+회색 테두리, 완료=초록(#16a34a, 발주관리 '오늘'과 같은 초록) 채움+체크. */
 
-.wb {
-  --ink: #18181b;
-  --text: #3f3f46;
-  --muted: #71717a;
-  --faint: #a1a1aa;
-  --rule: #e4e4e7;
-  --overdue: #dc2626;
-  --today: #16a34a;
-  --tomorrow: #f59e0b;
-  --later: #a1a1aa;
-  --floor-w: 72px;
-  --dept-w: 128px;
-  max-width: 1320px;
+.wt {
+  --ink: #0f172a;
+  --text: #334155;
+  --muted: #64748b;
+  --faint: #94a3b8;
+  --rule: #e2e8f0;
+  --done: #16a34a;
+  --card-w: 240px;
+  max-width: 1360px;
   margin: 0 auto;
-  color: var(--text);
 }
 
-/* ── 머리 ─────────────────────────────────────── */
-.wb-head {
+/* ── 머리: 날짜 넘기기 + 요약 ───────────────────── */
+.wt-head {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
-  gap: 16px 24px;
+  gap: 12px 20px;
   flex-wrap: wrap;
-  padding-bottom: 18px;
+  margin-bottom: 18px;
 }
-.wb-title {
+.wt-daynav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.wt-day {
   margin: 0;
-  font-size: 26px;
+  min-width: 170px;
+  text-align: center;
+  font-size: 24px;
   font-weight: 800;
-  line-height: 1.2;
   letter-spacing: -0.03em;
   color: var(--ink);
 }
-.wb-date {
-  margin: 4px 0 0;
+.wt-day span {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.wt-navbtn {
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--text);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.wt-navbtn svg { width: 18px; height: 18px; }
+.wt-navbtn:hover { border-color: var(--faint); color: var(--ink); }
+.wt-today-badge {
+  margin-left: 4px;
+  padding: 0 10px;
+  height: 24px;
+  line-height: 24px;
+  border-radius: 999px;
+  background: var(--done);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+}
+.wt-gotoday {
+  margin-left: 4px;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+  cursor: pointer;
+}
+.wt-gotoday:hover { border-color: var(--faint); }
+.wt-summary {
   font-size: 14px;
   color: var(--muted);
 }
+.wt-summary b {
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.wt-summary b.wt-summary-done { color: var(--done); }
 
-/* 집계 꼬리표 — 아래 지시서 명판과 같은 색이라 범례 역할도 한다 */
-.wb-tally {
+.wt-empty {
+  padding: 80px 0;
+  text-align: center;
+  font-size: 15px;
+  color: var(--faint);
+  border: 1px dashed var(--rule);
+  border-radius: 16px;
+}
+
+/* ── 한 줄 ─────────────────────────────────────── */
+.wt-rows {
   display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
+  flex-direction: column;
 }
-.wb-tag {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 6px;
-  height: 32px;
-  padding: 0 12px;
-  border-radius: 6px;
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 32px;
-  color: #fff;
-}
-.wb-tag b {
-  font-size: 17px;
-  font-weight: 800;
-  font-variant-numeric: tabular-nums;
-}
-.wb-tag--overdue { background: var(--overdue); }
-.wb-tag--today { background: var(--today); }
-.wb-tag--tomorrow { background: var(--tomorrow); }
-.wb-tag--done {
-  background: #fff;
-  color: var(--ink);
-  box-shadow: inset 0 0 0 1.5px var(--ink);
-}
-
-/* ── 시트 ─────────────────────────────────────── */
-.wb-sheet {
-  background: #fff;
-  border-top: 2px solid var(--ink);
-}
-.wb-cols,
-.wb-row {
+.wt-row {
   display: grid;
-  grid-template-columns: var(--dept-w) minmax(0, 1.5fr) minmax(0, 1fr);
+  grid-template-columns: var(--card-w) minmax(0, 1fr);
+  align-items: center;
+  gap: 32px;
+  padding: 14px 0;
+  border-top: 1px solid var(--rule);
 }
-.wb-cols {
-  grid-template-columns: var(--floor-w) var(--dept-w) minmax(0, 1.5fr) minmax(0, 1fr);
-  font-size: 12.5px;
-  font-weight: 700;
-  color: var(--muted);
-  border-bottom: 1px solid var(--rule);
-}
-.wb-cols > span { padding: 9px 16px; }
-.wb-cols > span:last-child { border-left: 1.5px solid var(--ink); }
+.wt-row:first-child { border-top: none; padding-top: 0; }
 
-.wb-floor {
-  display: grid;
-  grid-template-columns: var(--floor-w) minmax(0, 1fr);
-  border-bottom: 2px solid var(--ink);
+/* 카드 — 발주관리 카드 그대로, 이 탭에서만 위아래 여백 줄임.
+   지시서 썸네일이 실제로는 가로형(약 720×560)인데 공용 프레임이 A4 세로(1:1.414)라
+   위아래가 비었다 → 가로형 비율로. */
+.wt-card.order-card.order-card--v2 { padding: 6px; }
+.wt-card .order-card-thumb-wrap .ws-thumb-frame { aspect-ratio: 5 / 4; }
+.wt-card .oc2-body {
+  padding: 8px 4px 2px;
+  gap: 4px;
 }
-/* 큰 층 숫자 — 이 화면의 유일한 장식 */
-.wb-floor-num {
-  padding: 6px 0 0 4px;
-  font-size: 56px;
-  font-weight: 900;
-  line-height: 1;
-  letter-spacing: -0.05em;
-  color: #d4d4d8;
-  font-variant-numeric: tabular-nums;
-}
-.wb-floor-num::after {
-  content: "층";
-  margin-left: 2px;
-  font-size: 15px;
-  font-weight: 700;
-  letter-spacing: 0;
-  color: var(--faint);
-}
-.wb-floor-rows { min-width: 0; }
-
-.wb-row { border-top: 1px solid var(--rule); }
-.wb-row:first-child { border-top: none; }
-
-.wb-dept {
-  padding: 16px 12px 16px 0;
-  font-size: 15px;
-  font-weight: 800;
-  line-height: 1.3;
-  letter-spacing: -0.02em;
-  color: var(--ink);
-  word-break: keep-all;
-}
-.wb-qr {
-  display: inline-block;
-  margin-left: 6px;
-  vertical-align: 2px;
-  padding: 0 4px;
-  border: 1px solid #d4d4d8;
-  border-radius: 3px;
-  font-size: 9.5px;
-  font-weight: 700;
-  line-height: 14px;
-  letter-spacing: 0.02em;
-  color: var(--faint);
+.wt-card .oc2-title {
+  font-size: 14px;
+  -webkit-line-clamp: 1;
 }
 
-.wb-pending,
-.wb-donecol {
-  min-width: 0;
+/* ── 부서 점 한 줄 ─────────────────────────────── */
+.wt-track {
+  list-style: none;
+  margin: 0;
+  padding: 0 8px 0 0;
   display: flex;
   align-items: flex-start;
-  gap: 12px;
-  padding: 14px 16px;
+  min-width: 0;
   overflow-x: auto;
-  scrollbar-width: thin;
 }
-.wb-donecol {
-  gap: 10px;
-  border-left: 1.5px solid var(--ink);
-}
-.wb-none {
-  align-self: center;
-  font-size: 13px;
-  color: #c4c4c8;
-  white-space: nowrap;
-}
-
-/* ── 안 된 지시서 ─────────────────────────────── */
-.wb-job {
-  --due: var(--later);
-  flex: none;
-  width: 136px;
-  padding: 0;
-  border: none;
-  background: none;
-  text-align: left;
-  cursor: pointer;
-  border-radius: 7px;
-}
-.wb-job--overdue { --due: var(--overdue); }
-.wb-job--today { --due: var(--today); }
-.wb-job--tomorrow { --due: var(--tomorrow); }
-.wb-job-thumb {
-  height: 94px;
-  overflow: hidden;
-  border: 1.5px solid var(--due);
-  border-bottom: none;
-  border-radius: 7px 7px 0 0;
-  background: #fff;
-}
-.wb-job-thumb img,
-.wb-job-thumb canvas,
-.wb-done-thumb img,
-.wb-done-thumb canvas {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-/* 명판 — 납기 색 띠. 왼쪽 납기, 오른쪽 배송방법 */
-.wb-job-plate {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 4px;
-  height: 22px;
-  padding: 0 7px;
-  border-radius: 0 0 7px 7px;
-  background: var(--due);
-  color: #fff;
-  font-size: 11.5px;
-  font-weight: 800;
-  white-space: nowrap;
-}
-.wb-job-plate > span:last-child { font-weight: 600; opacity: 0.95; }
-.wb-job-plate > .wb-job-quick {
-  padding: 0 5px;
-  border-radius: 3px;
-  background: #fff;
-  color: var(--due);
-  font-weight: 900;
-  opacity: 1;
-  line-height: 16px;
-}
-.wb-job--later .wb-job-plate { color: #fff; }
-.wb-job-co {
-  margin-top: 7px;
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--ink);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.wb-job-title {
-  margin-top: 1px;
-  font-size: 11.5px;
-  color: var(--muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.wb-job:hover .wb-job-co { text-decoration: underline; text-underline-offset: 2px; }
-
-.wb-later {
-  flex: none;
-  align-self: center;
-  padding: 6px 10px;
-  border: 1px solid var(--rule);
-  border-radius: 6px;
-  background: #fff;
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--muted);
-  cursor: pointer;
-  white-space: nowrap;
-}
-.wb-later:hover { color: var(--ink); border-color: var(--faint); }
-
-/* ── 완료 ─────────────────────────────────────── */
-.wb-done {
-  flex: none;
-  width: 92px;
-  padding: 0;
-  border: none;
-  background: none;
-  text-align: left;
-  cursor: pointer;
-  border-radius: 6px;
-}
-.wb-done-thumb {
+.wt-step {
   position: relative;
-  height: 64px;
-  overflow: hidden;
-  border: 1px solid var(--rule);
-  border-radius: 6px;
-  background: #fff;
-}
-.wb-done-thumb > :first-child { filter: grayscale(1); opacity: 0.6; }
-.wb-done-check {
-  position: absolute;
-  top: 4px;
-  right: 4px;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: var(--ink);
-  color: #fff;
+  flex: 1 1 0;
+  min-width: 84px;
+  max-width: 180px;
   display: flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: center;
-}
-.wb-done-check svg { width: 11px; height: 11px; }
-.wb-done-co {
-  margin-top: 6px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.wb-done-time {
-  font-size: 11.5px;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-}
-
-.wb-thumb-empty {
-  width: 100%;
-  height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 6px;
-  font-size: 11px;
-  color: var(--faint);
   text-align: center;
-  overflow: hidden;
+}
+/* 점과 점을 잇는 선 — 각 점의 왼쪽 반 + 앞 점의 오른쪽 반 */
+.wt-step::before {
+  content: "";
+  position: absolute;
+  top: 15px;
+  right: 50%;
+  width: 100%;
+  height: 3px;
+  background: var(--rule);
+  z-index: 0;
+}
+.wt-step:first-child::before { display: none; }
+.wt-step.is-done::before { background: var(--done); }
+
+.wt-dot {
+  position: relative;
+  z-index: 1;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: #fff;
+  border: 3px solid #cbd5e1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  box-sizing: border-box;
+}
+.wt-step.is-done .wt-dot {
+  background: var(--done);
+  border-color: var(--done);
+}
+.wt-dot svg { width: 16px; height: 16px; }
+
+.wt-step-name {
+  margin-top: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+  line-height: 1.3;
+  word-break: keep-all;
+}
+.wt-step.is-done .wt-step-name { color: var(--ink); }
+.wt-step-time {
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+  min-height: 15px;
+}
+.wt-step.is-done .wt-step-time {
+  color: var(--done);
+  font-weight: 700;
 }
 
-.wb-job:focus-visible,
-.wb-done:focus-visible,
-.wb-later:focus-visible {
-  outline: 2px solid var(--ink);
-  outline-offset: 3px;
+.wt-track-empty {
+  font-size: 13px;
+  color: var(--faint);
 }
 
-/* ── 좁은 화면: 층 숫자 위로, 부서 한 줄을 세로로 ─── */
-@media (max-width: 900px) {
-  .wb-cols { display: none; }
-  .wb-floor { grid-template-columns: 1fr; }
-  .wb-floor-num { font-size: 36px; padding: 10px 0 4px; }
-  .wb-row { grid-template-columns: 1fr; }
-  .wb-dept { padding: 12px 0 0; }
-  .wb-pending { padding: 10px 0; }
-  .wb-donecol { padding: 10px 0 14px; border-left: none; border-top: 1px dashed var(--rule); }
+/* 모든 부서 끝난 줄 — 카드만 살짝 초록 테두리 */
+.wt-row.is-all-done .wt-card.order-card.order-card--v2 {
+  border-color: #86efac;
+  box-shadow: 0 0 0 2px #dcfce7;
+}
+
+/* ── 좁은 화면: 카드 위, 점 줄 아래 ─────────────── */
+@media (max-width: 760px) {
+  .wt-row { grid-template-columns: 1fr; gap: 12px; }
+  .wt-card.order-card.order-card--v2 { max-width: 320px; }
+  .wt-day { min-width: 0; font-size: 20px; }
 }
