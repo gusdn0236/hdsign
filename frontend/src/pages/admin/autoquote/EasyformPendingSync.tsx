@@ -172,7 +172,10 @@ function PendingModal({
 }) {
   const [orders, setOrders] = useState<Map<string, EasyformCandidateOrder>>(new Map());
   const [phase, setPhase] = useState<Phase>('list');
-  const [list, setList] = useState<EasyformPendingLink[]>(items);
+  // 카드의 [연결하기] = 그 건만 보여 주고 그 건만 연결(사용자 2026-12-14)
+  const [list, setList] = useState<EasyformPendingLink[]>(() =>
+    only ? items.filter((p) => p.orderNumbers.includes(only)) : items,
+  );
   const [state, setState] = useState<Record<number, ItemState>>({});
   const [progress, setProgress] = useState('');
   const [fatal, setFatal] = useState('');
@@ -203,9 +206,7 @@ function PendingModal({
   const set = (id: number, s: ItemState) => setState((x) => ({ ...x, [id]: s }));
 
   // 체크 해제 = 이번엔 연결 안 함(목록엔 그대로 남음). 휴지통으로 지우면 영영 못 반영해서 체크박스로(사용자 2026-12-14).
-  const [off, setOff] = useState<Set<number>>(
-    () => new Set(only ? items.filter((p) => !p.orderNumbers.includes(only)).map((p) => p.id) : []),
-  );
+  const [off, setOff] = useState<Set<number>>(new Set());
   const toggle = (id: number) =>
     setOff((x) => {
       const n = new Set(x);
@@ -457,9 +458,9 @@ function PendingModal({
                 <li
                   key={p.id}
                   className={`efp-item${s ? ` ${s.kind}` : ''}${off.has(p.id) ? ' off' : ''}`}
-                  onClick={phase === 'list' ? () => toggle(p.id) : undefined}
+                  onClick={phase === 'list' && !only ? () => toggle(p.id) : undefined}
                 >
-                  {phase === 'list' && (
+                  {phase === 'list' && !only && (
                     <input
                       type="checkbox"
                       className="efp-check"
