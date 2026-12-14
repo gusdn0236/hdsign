@@ -298,7 +298,11 @@ def _handle_save(form, t_click: float) -> None:
         logging.info("이지폼 저장 감지 — %s", why)
         if not ok:
             return
+        # 질문창이 떠 있는 동안 미리 — 거래처 찾기(이지폼 목록) + 홈페이지에 발행일 알려 지시서 후보 미리 불러오게.
+        # [예]/[아니오] 누르는 순간 바로 지시서 카드가 뜨게(사용자 2026-12-14).
+        pre, pre_t = _start_prefetch(main, form)
         how = _ask_reflect(form)
+        pre_t.join(20)  # 목록 뽑기가 끝나야 이지폼 표를 읽는다(같은 이지폼을 동시에 만지지 않게)
         if how is None:
             logging.info("이지폼 저장 자동반영 — 답 없음/닫힘")
             return
@@ -322,7 +326,7 @@ def _handle_save(form, t_click: float) -> None:
             _STATE["reading"] = True
         threading.Thread(target=_front_admin, daemon=True).start()
         try:
-            ev = _quick_header(main, form) if how == "link" else _read_saved(main, form)
+            ev = _quick_header(main, form, pre) if how == "link" else _read_saved(main, form, pre)
         finally:
             with _LOCK:
                 _STATE["reading"] = False
@@ -335,6 +339,42 @@ def _handle_save(form, t_click: float) -> None:
     finally:
         with _LOCK:
             _STATE["busy"] = False
+
+
+def _start_prefetch(main, form):
+    """저장 확인 직후(질문창 뜨기 전) — 발행일·합계를 홈페이지에 알리고(poll 의 pre → 지시서 후보·썸네일 미리 받음),
+    뒤에서 이지폼 목록으로 거래처를 찾아 둔다. (pre dict, 스레드)."""
+    date, total = bulk._form_header(form)
+    biz, name = _biz_of(main)
+    with _LOCK:
+        _STATE["pre_seq"] = _STATE.get("pre_seq", 0) + 1
+        pre = {"key": _STATE["pre_seq"], "date": date, "total": total, "biz": biz, "bizName": name,
+               "client": "", "bizNo": "", "firstItem": "", "done": False, "at": time.time()}
+        _STATE["pre"] = pre
+
+    def run():
+        try:
+            if date and bulk._digits(total):
+                c, b, f = _client_from_list(main, date, total, [], with_first=True)
+                with _LOCK:
+                    pre.update(client=c, bizNo=b, firstItem=f)
+        except Exception:
+            logging.exception("이지폼 저장 자동반영 — 미리 거래처 찾기 실패")
+        finally:
+            with _LOCK:
+                pre["done"] = True
+
+    t = threading.Thread(target=run, daemon=True, name="ef-autosync-pre")
+    t.start()
+    return pre, t
+
+
+def _pre_client(pre, date: str, total: str):
+    """미리 찾아 둔 거래처(발행일·합계가 같을 때만) → (거래처, 사업자번호, 첫 품목) 또는 None."""
+    if pre and pre.get("done") and pre.get("client") and pre.get("date") == date \
+            and bulk._digits(pre.get("total")) == bulk._digits(total):
+        return pre["client"], pre.get("bizNo", ""), pre.get("firstItem", "")
+    return None
 
 
 def _ask_reflect(form) -> "str | None":
@@ -371,7 +411,7 @@ def _overlay(text: "str | None", sub: "str | None" = None) -> None:
         pass
 
 
-def _read_saved(main, form) -> "dict | None":
+def _read_saved(main, form, pre=None) -> "dict | None":
     # 읽기 전에 명세서 창을 기준 위치(이지폼 자동입력과 같은 EF_FORM_HOME)로 — 매번 같은 조건에서 OCR·표 읽기
     # (사용자 지시 2026-11-20: 창이 잘리거나 엉뚱한 곳에 있어도 거래처명을 똑같이 읽게). 포커스는 안 건드림.
     # 기준 위치 = 이지폼 메인 작업영역의 왼쪽 위(클라이언트 0,0). 예전 EF_FORM_HOME 은 '화면' 좌표라 이지폼을
@@ -441,14 +481,15 @@ def _read_saved(main, form) -> "dict | None":
             _overlay(None)
             bulk._ABORT.clear()
     biz, name = _biz_of(main)
-    client, biz_no = _client_from_list(main, date, total, rows)
+    got = _pre_client(pre, date, total)  # 질문창 뜬 동안 미리 찾아 둔 것
+    client, biz_no = got[:2] if got else _client_from_list(main, date, total, rows)
     logging.info("이지폼 저장 자동반영 — 읽음 %s %s원 거래처(목록)='%s' %s %d줄 비고번호=%s",
                  date, total, client, biz_no, len(rows), nos)
     return {"biz": biz, "bizName": name, "client": client, "bizNo": biz_no, "date": date, "total": total,
             "rows": rows, "nos": nos, "form": int(form)}
 
 
-def _quick_header(main, form) -> "dict | None":
+def _quick_header(main, form, pre=None) -> "dict | None":
     """[아니오] = 지시서만 연결 — 표는 안 읽고(순회·잠금 없음) 발행일·합계(창 글자)와 목록의 거래처만.
     실제 반영(표 읽기·비고 적기·홈페이지 저장)은 나중에 명세서 탭 [반영 대기 한꺼번에 반영]에서(사용자 2026-12-14)."""
     date, total = bulk._form_header(form)
@@ -457,7 +498,8 @@ def _quick_header(main, form) -> "dict | None":
                          "홈페이지 반영")
         return None
     biz, name = _biz_of(main)
-    client, biz_no, first = _client_from_list(main, date, total, [], with_first=True)
+    got = _pre_client(pre, date, total)  # 질문창 뜬 동안 미리 찾아 둔 것
+    client, biz_no, first = got if got else _client_from_list(main, date, total, [], with_first=True)
     logging.info("이지폼 저장 자동반영(연결만) — %s %s원 거래처(목록)='%s' %s", date, total, client, biz_no)
     return {"biz": biz, "bizName": name, "client": client, "bizNo": biz_no, "date": date, "total": total,
             "rows": [], "nos": [], "form": int(form), "quick": True, "firstItem": first}
@@ -657,8 +699,11 @@ def handle_events(after: int) -> dict:
                if e["id"] > after and not e["claimed"] and now - e["at"] < _EVENT_TTL]
         busy = _STATE["busy"]
         reading = _STATE["reading"]
+        p = _STATE.get("pre")
+        # 저장 직후(질문창 떠 있는 동안) 알림 — 홈페이지가 그 발행일 지시서 후보·썸네일을 미리 받아 둔다
+        pre = dict(p) if p and now - p["at"] < 600 else None
     return {"available": bool(ef.EASYFORM_AVAILABLE and _STATE["started"]), "events": evs, "busy": busy,
-            "reading": reading}
+            "reading": reading, "pre": pre}
 
 
 def handle_claim(eid: int, tab: str = "") -> dict:

@@ -33,6 +33,7 @@ import {
   type EfAutoEvent,
 } from './data/easyformClient';
 import { clientSim, efRowsToGrid, normClient, rememberClientAlias } from './data/efMatch';
+import { candidatesFor } from './data/efPrefetch';
 import EfAssignRows, { assignPlaces as placesOf, countOwn, initialOwn } from './EfAssignRows';
 import './EasyformAutoSync.css';
 import { FailCopyButton } from '../../../components/common/FailCopy';
@@ -409,13 +410,17 @@ export default function EasyformAutoSyncModal({ ev, token, more, onClose: drop }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, phase]);
 
-  // 후보 지시서 — 고르기 화면이나 새 줄 묻기 화면에서
+  // 후보 지시서 — 고르기 화면이나 새 줄 묻기 화면에서. 탭이 앞으로 나오길(ready) 기다리지 않고 바로 —
+  // 보통은 [저장] 순간 미리 받아 둔 것(candidatesFor)이라 카드가 곧바로 뜬다(사용자 2026-12-14).
   useEffect(() => {
-    if (!ready || (phase !== 'pick' && phase !== 'added' && phase !== 'confirm')) return;
+    if (phase !== 'pick' && phase !== 'added' && phase !== 'confirm') return;
     let alive = true;
     setCands(null);
     const sameClient = phase === 'added' && added;
-    getEasyformCandidates(tk, ev.date, sameClient ? clientDays : days, sameClient ? added.base.id : undefined)
+    (sameClient
+      ? getEasyformCandidates(tk, ev.date, clientDays, added.base.id)
+      : candidatesFor(tk, ev.date, days)
+    )
       .then((list) => alive && setCands(list))
       .catch((e) => {
         if (!alive) return;
@@ -426,7 +431,7 @@ export default function EasyformAutoSyncModal({ ev, token, more, onClose: drop }
       alive = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, phase === 'pick' || phase === 'added' || phase === 'confirm', days, clientDays]);
+  }, [phase === 'pick' || phase === 'added' || phase === 'confirm', days, clientDays]);
 
   // 다 끝나도 자동으로 닫지 않음 — 사용자가 [확인]을 눌러야 이지폼으로 돌아감(사용자 결정 2026-11-20)
 
@@ -861,6 +866,16 @@ export default function EasyformAutoSyncModal({ ev, token, more, onClose: drop }
             <button type="button" className="efas-btn ghost" onClick={onClose}>
               반영 안 함
             </button>
+          ) : quick && phase === 'pick' ? (
+            // 연결만 — 알아보기 쉽게 [확인](왼쪽) [취소](오른쪽)(사용자 2026-12-14)
+            <>
+              <button type="button" className="efas-btn primary" disabled={!extra.length} onClick={confirm}>
+                확인{extra.length > 1 ? ` (지시서 ${extra.length}개)` : ''}
+              </button>
+              <button type="button" className="efas-btn ghost" onClick={onClose}>
+                취소
+              </button>
+            </>
           ) : choosing ? (
             <>
               {phase === 'added' ? (
@@ -877,7 +892,7 @@ export default function EasyformAutoSyncModal({ ev, token, more, onClose: drop }
                 </button>
               ) : (
                 <button type="button" className="efas-btn ghost" onClick={onClose}>
-                  {quick ? '연결 안 하고 닫기' : '반영 안 함'}
+                  반영 안 함
                 </button>
               )}
               {phase === 'confirm' ? (
@@ -886,15 +901,7 @@ export default function EasyformAutoSyncModal({ ev, token, more, onClose: drop }
                 </button>
               ) : phase === 'pick' ? (
                 <button type="button" className="efas-btn primary" disabled={!extra.length} onClick={confirm}>
-                  {!extra.length
-                    ? '지시서를 골라주세요'
-                    : quick
-                      ? extra.length > 1
-                        ? `지시서 ${extra.length}개 연결해 두기`
-                        : '연결해 두기'
-                      : extra.length > 1
-                        ? `지시서 ${extra.length}개 묶어서 반영`
-                        : '반영하기'}
+                  {!extra.length ? '지시서를 골라주세요' : extra.length > 1 ? `지시서 ${extra.length}개 묶어서 반영` : '반영하기'}
                 </button>
               ) : (
                 <button type="button" className="efas-btn primary" disabled={!picked} onClick={confirm}>

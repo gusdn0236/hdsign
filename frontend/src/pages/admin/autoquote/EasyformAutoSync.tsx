@@ -12,6 +12,7 @@
 import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { claimEfAuto, pollEfAuto, type EfAutoEvent } from './data/easyformClient';
+import { candidatesFor, warmThumbs } from './data/efPrefetch';
 import { isDemoToken } from '../../../utils/demoGuard';
 import './EasyformAutoSync.css';
 
@@ -29,6 +30,7 @@ export default function EasyformAutoSync({ token }: { token: string | null | und
   // 이 탭 표시 — 탭 여러 개일 때 같은 건을 두 번 가져가지 않게
   const tab = useRef(Math.random().toString(36).slice(2, 10));
   const prefetched = useRef(false);
+  const preSeen = useRef(''); // 미리 받은 저장 건(key|거래처 찾음 여부)
   const navigate = useNavigate();
   const location = useLocation();
   const locRef = useRef(location);
@@ -57,6 +59,15 @@ export default function EasyformAutoSync({ token }: { token: string | null | und
         import('./AutoQuote').catch(() => {});
       }
       setReading(!!r?.reading);
+      // 이지폼 [저장] 직후(질문창 답 전) — 그 발행일 지시서 후보·썸네일을 미리 받아 둔다(사용자 2026-12-14).
+      // 거래처를 다 찾으면 한 번 더(그 거래처 썸네일 먼저).
+      const pre = r?.pre;
+      if (pre?.date && `${pre.key}|${pre.done}` !== preSeen.current) {
+        preSeen.current = `${pre.key}|${pre.done}`;
+        candidatesFor(token, pre.date)
+          .then((list) => warmThumbs(list, pre.client || undefined))
+          .catch(() => {});
+      }
       if (r?.events?.length) {
         for (const ev of r.events) {
           lastId.current = Math.max(lastId.current, ev.id);

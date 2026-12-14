@@ -519,9 +519,19 @@ export interface EfAutoEvent {
   firstItem?: string;
 }
 
+/** [저장]을 알아챈 순간(질문창 답 전) 워처가 알려 주는 것 — 홈페이지가 지시서 후보를 미리 받는다. */
+export interface EfAutoPre {
+  key: number;
+  date: string;
+  total: string;
+  biz: string;
+  client: string; // 이지폼 목록에서 찾는 중이면 ''(done=false)
+  done: boolean;
+}
+
 export async function pollEfAuto(
   after: number,
-): Promise<{ available: boolean; events: EfAutoEvent[]; reading?: boolean } | null> {
+): Promise<{ available: boolean; events: EfAutoEvent[]; reading?: boolean; pre?: EfAutoPre | null } | null> {
   try {
     const res = await fetch(`${AGENT_URL}/easyform/autosync?after=${after}`, { cache: 'no-store' });
     if (!res.ok) return null; // 옛 워처(이 기능 없음) = 404
