@@ -80,6 +80,13 @@ if (-not $DeployOnly) {
         else { Write-Host "  [skip] $f (없음)" }
     }
     Write-Host "`n빌드 완료: $exe" -ForegroundColor Green
+
+    # 내용이 지난 빌드와 같은 파일은 지난 날짜로 — 배포·바로가기·[업데이트하기]가 바뀐 파일(보통 3개)만 옮기게.
+    # (안 하면 빌드마다 531MB 전체가 '바뀜'으로 보여 업데이트가 1분 반, 2026-12-14)
+    Step '파일 날짜 고정 (내용 같은 파일)'
+    $seedDir = Join-Path (Split-Path -Parent $netMaster) 'hdsign_worksheet'
+    & $python (Join-Path $here 'stabilize_mtimes.py') $distDir --seed $seedDir
+    if ($LASTEXITCODE -ne 0) { Write-Host "  (날짜 고정 실패 — 그냥 진행)" -ForegroundColor Yellow }
 }
 
 # 버전 표시(무중단 업데이트용) — 각 PC 워처가 Z: 의 이 파일이 자기 것과 다르면 [업데이트하기]를 띄운다.

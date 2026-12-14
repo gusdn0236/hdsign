@@ -108,3 +108,6 @@ HDSign_Watcher_Deploy_*.zip
 # 일회성 임시 스크립트/덤프.
 tmp_*.py
 tmp_*.txt
+
+# 빌드 파일 날짜 고정 기록(stabilize_mtimes.py) — 이 PC 전용
+hdsign-watcher/.build_mtimes.json
