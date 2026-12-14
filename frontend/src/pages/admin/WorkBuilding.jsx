@@ -197,27 +197,18 @@ function SeatRow({ seat, orders, onOpen }) {
 export default function WorkBuilding({ orders, onOpenOrder }) {
   return (
     <section className="wb-building" aria-label="층별 작업 현황">
-      <div className="wb-roof">
-        <div className="wb-roof-sign">HD사인</div>
-      </div>
       <div className="wb-legend">
-        <span className="wb-legend-head">부서</span>
-        <span className="wb-legend-todo">오늘·내일 나갈 것 — 아직 안 됨 <small>(납기 빠른 순 · 퀵 → 화물/택배 → 납품/찾으러옴 → 지방화물 → 추후결정)</small></span>
-        <span className="wb-legend-done">완료 <small>(휴대폰 [작업완료] · QR 찍기)</small></span>
+        <span />
+        <span>부서</span>
+        <span>오늘·내일 나갈 것 — 아직 안 됨</span>
+        <span className="wb-legend-done">완료</span>
       </div>
       {FLOORS.map((f) => (
         <div className="wb-floor" key={f.floor}>
-          <div className="wb-floor-tag">
-            <span className="wb-floor-num">{f.floor}F</span>
-            <span className="wb-floor-windows" aria-hidden="true">
-              {[0, 1, 2].map((i) => (
-                <i key={i} className={f.seats.length > 0 ? "is-lit" : ""} style={{ animationDelay: `${i * 0.6}s` }} />
-              ))}
-            </span>
-          </div>
+          <div className="wb-floor-tag">{f.floor}F</div>
           <div className="wb-floor-body">
             {f.seats.length === 0 ? (
-              <div className="wb-floor-empty">배치된 자리 없음</div>
+              <div className="wb-floor-empty">—</div>
             ) : (
               f.seats.map((seat) => (
                 <SeatRow key={seat.slot} seat={seat} orders={orders} onOpen={onOpenOrder} />
@@ -226,7 +217,6 @@ export default function WorkBuilding({ orders, onOpenOrder }) {
           </div>
         </div>
       ))}
-      <div className="wb-ground" />
     </section>
   );
 }
