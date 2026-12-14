@@ -193,6 +193,20 @@
   word-break: keep-all;
 }
 .wt-step.is-done .wt-step-name { color: var(--ink); }
+/* 배부 때 없던 부서 — 중간에 그 부서 사람이 찍어서 끼워진 점 */
+.wt-added {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: #f1f5f9;
+  color: var(--muted);
+  font-size: 10px;
+  font-style: normal;
+  font-weight: 700;
+  line-height: 15px;
+  vertical-align: 1px;
+}
 .wt-step-time {
   margin-top: 2px;
   font-size: 11.5px;

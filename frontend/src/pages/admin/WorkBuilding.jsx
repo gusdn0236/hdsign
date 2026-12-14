@@ -77,15 +77,26 @@ function dueLabel(o) {
   return `${pad(m)}-${pad(d)} (${WEEK[new Date(y, m - 1, d).getDay()]}) ${deliveryOf(o).label}`;
 }
 
-// 이 지시서에 배정된 부서들(층 순서) + 각 부서 완료 여부.
+// 이 지시서의 부서 점들(층 순서) + 각 부서 완료 여부.
+// 배부 때 고른 부서 + 배부 땐 안 골랐는데 중간에 그 부서 사람이 완료(휴대폰/QR)한 부서(added).
+//  예: 도장실 안 골랐는데 급하게 도장 추가돼서 왕종길이 찍음 → 도장실 점이 층 순서 자리에 끼어 초록.
+// 완료한 사람이 이미 배정된 부서 소속이면 그 부서로 친다(정숙자가 LED 기계로 찍어도 시트커팅실만 초록).
 function stepsOf(order) {
   const slots = Array.isArray(order.departmentSlots) ? order.departmentSlots : [];
-  const wcs = Array.isArray(order.workerCompletions) ? order.workerCompletions : [];
-  return DEPARTMENTS.filter((d) => d.slots.some((s) => slots.includes(s))).map((d) => {
+  const wcs = (Array.isArray(order.workerCompletions) ? order.workerCompletions : [])
+    .filter((c) => c?.worker && c?.completedAt);
+  const assigned = new Set(DEPARTMENTS.filter((d) => d.slots.some((s) => slots.includes(s))).map((d) => d.key));
+  const added = new Set();
+  for (const c of wcs) {
+    const mine = DEPARTMENTS.filter((d) => d.members.includes(c.worker));
+    if (mine.some((d) => assigned.has(d.key))) continue;
+    for (const d of mine) added.add(d.key);
+  }
+  return DEPARTMENTS.filter((d) => assigned.has(d.key) || added.has(d.key)).map((d) => {
     const hit = wcs
-      .filter((c) => c?.completedAt && d.members.includes(c.worker))
+      .filter((c) => d.members.includes(c.worker))
       .sort((a, b) => new Date(a.completedAt).getTime() - new Date(b.completedAt).getTime())[0];
-    return { dept: d, doneAt: hit?.completedAt || null, by: hit?.worker || "" };
+    return { dept: d, doneAt: hit?.completedAt || null, by: hit?.worker || "", added: !assigned.has(d.key) };
   });
 }
 
@@ -162,11 +173,11 @@ function DeptTrack({ steps }) {
   }
   return (
     <ol className="wt-track">
-      {steps.map(({ dept, doneAt, by }) => (
+      {steps.map(({ dept, doneAt, by, added }) => (
         <li
           key={dept.key}
-          className={`wt-step${doneAt ? " is-done" : ""}`}
-          title={doneAt ? `${dept.label} · ${by} ${hhmm(doneAt)} 완료` : `${dept.label} · 아직`}
+          className={`wt-step${doneAt ? " is-done" : ""}${added ? " is-added" : ""}`}
+          title={`${dept.label}${added ? " (배부 때 없던 부서 — 중간에 추가됨)" : ""} · ${doneAt ? `${by} ${hhmm(doneAt)} 완료` : "아직"}`}
         >
           <span className="wt-dot" aria-hidden="true">
             {doneAt && (
@@ -175,7 +186,10 @@ function DeptTrack({ steps }) {
               </svg>
             )}
           </span>
-          <span className="wt-step-name">{dept.label}</span>
+          <span className="wt-step-name">
+            {dept.label}
+            {added && <em className="wt-added">추가</em>}
+          </span>
           <span className="wt-step-time">{doneAt ? hhmm(doneAt) : dept.floor ? `${dept.floor}층` : ""}</span>
         </li>
       ))}
