@@ -4,7 +4,8 @@
 
 1) 빌드 버전(YYYYMMDD-HHMM) 을 _agent_build.py 에 박는다 → 에이전트 /ping 이 이 값을 돌려줌
 2) PyInstaller 로 dist_agent/hdsign_easyform_agent.exe 빌드
-3) frontend/public/downloads/hdsign-easyform-agent.exe 로 복사 + easyform-agent-version.json 기록
+3) frontend/public/downloads/hdsign-easyform-agent.zip 로 압축(안에 HD사인_명세서작성.exe) + easyform-agent-version.json 기록
+   (exe 를 그대로 올리면 브라우저가 '위험할 수 있는 파일'로 막아서 zip 으로 나눠준다)
    → 홈페이지가 켜진 에이전트 버전과 비교해 다르면 '업데이트 필요' 표시.
 그 다음 frontend 에서 `npm run deploy` 하면 라이브 반영.
 """
@@ -12,9 +13,9 @@ from __future__ import annotations
 
 import datetime
 import json
-import shutil
 import subprocess
 import sys
+import zipfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -36,7 +37,10 @@ def main() -> int:
         print(f"빌드 실패 rc={rc}")
         return rc
     DL.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(HERE / "dist_agent" / "hdsign_easyform_agent.exe", DL / "hdsign-easyform-agent.exe")
+    zpath = DL / "hdsign-easyform-agent.zip"
+    with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.write(HERE / "dist_agent" / "hdsign_easyform_agent.exe", "HD사인_명세서작성.exe")
+    (DL / "hdsign-easyform-agent.exe").unlink(missing_ok=True)  # 옛 exe 직배포 잔재 정리
     (DL / "easyform-agent-version.json").write_text(
         json.dumps({"version": ver}, ensure_ascii=False) + "\n", encoding="utf-8"
     )

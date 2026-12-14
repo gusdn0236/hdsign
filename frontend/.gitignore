@@ -25,3 +25,4 @@ dist-ssr
 
 # 명세서 작성용 에이전트 exe(27MB) — 라이브(gh-pages)에만 올리고 git 엔 안 넣음. 원본: hdsign-watcher/dist_agent
 public/downloads/hdsign-easyform-agent.exe
+public/downloads/hdsign-easyform-agent.zip

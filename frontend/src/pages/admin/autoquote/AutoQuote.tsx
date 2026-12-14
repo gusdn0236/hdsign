@@ -231,10 +231,10 @@ const EF_AGENT_MISSING_HTML =
     '<div style="text-align:center;width:104px">' +
     '<div style="width:54px;height:54px;border-radius:13px;background:#F57C00;display:flex;align-items:center;justify-content:center;font-size:26px;margin:0 auto">📝</div>' +
     '<div style="font-size:11.5px;font-weight:700;margin-top:7px;color:#F57C00;line-height:1.3">명세서 자동작성</div>' +
-    '<a href="/downloads/hdsign-easyform-agent.exe" download="HD사인_명세서작성.exe" ' +
+    '<a href="/downloads/hdsign-easyform-agent.zip" download="HD사인_명세서작성.zip" ' +
     'style="display:inline-block;margin-top:6px;font-size:11.5px;color:#fff;background:#F57C00;padding:3px 11px;border-radius:6px;font-weight:700;text-decoration:none">다운로드 ↓</a>' +
     '</div></div>' +
-    '<div style="font-size:11px;color:#6b7785;margin-top:8px">둘 중 하나만 켜져 있으면 됩니다. 프로그램이 없으면 위 주황(명세서 자동작성)에서 받으세요.</div>';
+    '<div style="font-size:11px;color:#6b7785;margin-top:8px">둘 중 하나만 켜져 있으면 됩니다. 프로그램이 없으면 위 주황(명세서 자동작성)에서 받아 압축을 풀고 실행하세요.</div>';
 
 // 핀 색상 — 은은하고 보기 편한 중채도 팔레트. 핀 순서대로 순환(점·리더선·말풍선 동일색).
 const PIN_COLORS = ['#0a7d8c', '#4f8a5b', '#b07d3a', '#8a5a7d', '#c06a52', '#5a73a8', '#6b8e4e', '#4a8c8c'];
