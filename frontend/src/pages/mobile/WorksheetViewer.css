@@ -34,9 +34,7 @@ body:has(.wsv-page) {
     left: 0;
     right: 0;
     z-index: 200;
-    background: rgba(24, 24, 27, 0.92);
-    backdrop-filter: blur(6px);
-    -webkit-backdrop-filter: blur(6px);
+    background: #18181b;
     color: #fff;
     display: flex;
     align-items: center;
@@ -172,8 +170,13 @@ body:has(.wsv-page) {
 
 /* PDF 스테이지 ---------------------------------------------------- */
 .wsv-stage {
+    /* 지시서는 상단바와 하단 버튼 사이에만 — 예전엔 inset:0 이라 반투명 상단바가 지시서 위쪽을
+       덮어 흐린 띠(그라데이션처럼)로 보였다(사용자 2026-12-14). */
     position: absolute;
-    inset: 0;
+    left: 0;
+    right: 0;
+    top: calc(49px + max(10px, env(safe-area-inset-top)));
+    bottom: calc(65px + max(10px, env(safe-area-inset-bottom)));
     background: #18181b;
     display: flex;
     align-items: stretch;
@@ -307,7 +310,7 @@ body:has(.wsv-page) {
 .wsv-pager {
     position: absolute;
     left: 50%;
-    bottom: calc(86px + env(safe-area-inset-bottom));
+    bottom: 12px;
     transform: translateX(-50%);
     z-index: 210; /* actionbar(200) 위 */
     transition: bottom 0.22s ease;
@@ -360,7 +363,7 @@ body:has(.wsv-page) {
     letter-spacing: 0.02em;
 }
 .wsv-pager-chrome-hidden {
-    bottom: calc(14px + env(safe-area-inset-bottom));
+    bottom: 12px;
 }
 
 /* 액션바(하단 고정) ---------------------------------------------- */
@@ -372,11 +375,11 @@ body:has(.wsv-page) {
     right: 0;
     bottom: 0;
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: 1fr 1fr;
     align-items: stretch;
-    gap: 6px;
-    padding: 8px 8px max(10px, env(safe-area-inset-bottom));
-    background: rgba(24, 24, 27, 0.92);
+    gap: 8px;
+    padding: 8px 10px max(10px, env(safe-area-inset-bottom));
+    background: #18181b;
     border-top: 1px solid rgba(255, 255, 255, 0.06);
     backdrop-filter: blur(6px);
     -webkit-backdrop-filter: blur(6px);
@@ -493,19 +496,99 @@ body:has(.wsv-page) {
 .wsv-action-gallery:active {
     background: rgba(37, 99, 235, 0.28);
 }
-/* 작업완료 — 빨강 (마감 신호) */
+/* 하단 버튼 2개 — [사진 ▾] + [작업완료]. 아이콘·글자 가로 한 줄 */
+.wsv-actionbar .wsv-action-btn {
+    flex-direction: row;
+    gap: 8px;
+    height: 52px;
+    font-size: 15px;
+}
+.wsv-action-row {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    pointer-events: none;
+}
+.wsv-action-row > svg { width: 20px; height: 20px; }
+.wsv-photo-menu-wrap { position: relative; }
+.wsv-action-photo {
+    background: #27272a;
+    color: #f4f4f5;
+    border: 1px solid #3f3f46;
+}
+.wsv-action-photo:active,
+.wsv-action-photo.is-open { background: #3f3f46; }
+.wsv-photo-count {
+    min-width: 20px;
+    height: 20px;
+    padding: 0 6px;
+    border-radius: 999px;
+    background: #f4f4f5;
+    color: #18181b;
+    font-size: 11.5px;
+    font-weight: 800;
+    line-height: 20px;
+    box-sizing: border-box;
+}
+.wsv-caret { width: 12px !important; height: 12px !important; opacity: 0.7; transition: transform 0.15s ease; }
+.wsv-action-photo.is-open .wsv-caret { transform: rotate(180deg); }
+/* 위로 펼쳐지는 사진 메뉴 */
+.wsv-photo-menu-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 1;
+}
+.wsv-photo-menu {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: calc(100% + 8px);
+    z-index: 2;
+    padding: 6px;
+    border-radius: 14px;
+    background: #27272a;
+    border: 1px solid #3f3f46;
+    box-shadow: 0 -12px 32px rgba(0, 0, 0, 0.45);
+}
+.wsv-photo-menu-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    height: 48px;
+    padding: 0 12px;
+    border: none;
+    border-radius: 10px;
+    background: none;
+    color: #f4f4f5;
+    font-size: 15px;
+    font-weight: 600;
+    text-align: left;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+}
+.wsv-photo-menu-item svg { width: 20px; height: 20px; flex: none; color: #a1a1aa; }
+.wsv-photo-menu-item:active { background: #3f3f46; }
+.wsv-photo-menu-item:disabled { opacity: 0.45; }
+.wsv-photo-menu-count {
+    margin-left: auto;
+    font-size: 13px;
+    font-weight: 700;
+    color: #a1a1aa;
+}
+/* 작업완료 — 빨강 대신 깔끔한 흰 버튼(사용자 2026-12-14) */
 .wsv-action-complete {
-    background: #dc2626;
-    color: #fff;
+    background: #fafafa;
+    color: #18181b;
 }
 .wsv-action-complete:active {
-    background: #b91c1c;
+    background: #e4e4e7;
 }
-/* 완료됨 — 초록 비활성 표시 */
+/* 완료됨 — 차분한 초록 글씨, 비활성 */
 .wsv-action-completed {
-    background: #064e3b;
-    color: #a7f3d0;
-    border: 1px solid #065f46;
+    background: transparent;
+    color: #4ade80;
+    border: 1px solid #14532d;
     cursor: default;
 }
 
@@ -1050,8 +1133,8 @@ body:has(.wsv-page) {
         padding: 6px 6px max(8px, env(safe-area-inset-bottom));
     }
     .wsv-action-btn {
-        height: 52px;
-        font-size: 11px;
+        height: 50px;
+        font-size: 14px;
         gap: 3px;
         padding: 4px 2px;
     }

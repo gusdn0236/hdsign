@@ -1,3 +1,5 @@
+import { FailCopyButton } from '../../components/common/FailCopy';
+import { FAIL_COPY_GUIDE } from '../../utils/failReport';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Document, Page, pdfjs } from 'react-pdf';
@@ -132,6 +134,8 @@ export default function WorksheetViewer() {
     // PDF 한 번 탭 → 상단/하단 chrome 보임/숨김 토글. 더블탭(줌 토글)과 충돌 막으려고 280ms 디바운스.
     // 처음 진입 시엔 보이게 시작 — 작업자가 액션 버튼을 인지할 수 있도록.
     const [chromeVisible, setChromeVisible] = useState(true);
+    // 하단 [사진 ▾] 메뉴 — 사진보기/사진찍기/사진선택을 한 버튼으로 묶음(사용자 2026-12-14).
+    const [photoMenuOpen, setPhotoMenuOpen] = useState(false);
     const stageTapTimerRef = useRef(null);
     const [worker, setWorker] = useState(() => getStoredWorker());
     const [showWorkerModal, setShowWorkerModal] = useState(false);
@@ -139,6 +143,8 @@ export default function WorksheetViewer() {
     const [queued, setQueued] = useState([]);
     const [compressing, setCompressing] = useState(false);
     const [uploading, setUploading] = useState(false);
+    // 나눠 올리기 진행 — { done, total } (업로드 중일 때만).
+    const [uploadProgress, setUploadProgress] = useState(null);
     const [uploadResult, setUploadResult] = useState(null);
     const [uploadError, setUploadError] = useState('');
     // 작업완료 신고 — 본인이 누르면 백엔드에 workerCompletedBy/At 기록되고, 모바일 리스트에서
@@ -828,12 +834,21 @@ export default function WorksheetViewer() {
         setUploading(true);
         setUploadError('');
         setUploadResult(null);
-        try {
+        // 여러 장을 한 번에 보내면 서버가 R2 저장·썸네일을 한 장씩 처리하는 동안 요청이 길어져
+        // 10장 넘게 올리면 실패했다(사용자 2026-12-14) → 안전하게 몇 장씩 나눠 차례로 올린다.
+        // 한 묶음이 실패하면 한 번 더 시도, 그래도 실패한 사진은 목록에 남겨 다시 올릴 수 있게.
+        const BATCH = 3;
+        const items = [...queued];
+        const failed = [];
+        let uploadedCount = 0;
+        let lastError = '';
+        setUploadProgress({ done: 0, total: items.length });
+        const sendBatch = async (batch) => {
             const fd = new FormData();
             // 백엔드 evidence API 의 'department' 필드명은 그대로(uploadedDepartment 컬럼) — 의미만
             // "업로더 식별자" 로 확장돼 직원 이름이 들어간다. 관리자 모달의 표시 라벨은 동일하게 잘 동작.
             fd.append('department', worker);
-            queued.forEach((q) => fd.append('files', q.file, q.file.name));
+            batch.forEach((q) => fd.append('files', q.file, q.file.name));
             const res = await fetch(
                 `${BASE_URL}/api/public/orders/${encodeURIComponent(orderNumber)}/evidence`,
                 { method: 'POST', body: fd }
@@ -842,22 +857,41 @@ export default function WorksheetViewer() {
                 const body = await res.json().catch(() => ({}));
                 throw new Error(body.message || '업로드에 실패했습니다.');
             }
-            const body = await res.json();
-            queued.forEach((q) => URL.revokeObjectURL(q.previewUrl));
-            setQueued([]);
-            const uploadedCount = body.count || 0;
+            const body = await res.json().catch(() => ({}));
+            return typeof body.count === 'number' ? body.count : batch.length;
+        };
+        for (let i = 0; i < items.length; i += BATCH) {
+            const batch = items.slice(i, i + BATCH);
+            let ok = false;
+            for (let attempt = 0; attempt < 2 && !ok; attempt += 1) {
+                try {
+                    uploadedCount += await sendBatch(batch);
+                    ok = true;
+                } catch (err) {
+                    lastError = err.message || '업로드 중 오류';
+                    if (attempt === 0) await new Promise((r) => setTimeout(r, 1200));
+                }
+            }
+            if (ok) batch.forEach((q) => URL.revokeObjectURL(q.previewUrl));
+            else failed.push(...batch);
+            setUploadProgress({ done: Math.min(i + BATCH, items.length), total: items.length });
+        }
+        setQueued(failed);
+        setUploadProgress(null);
+        setUploading(false);
+        if (uploadedCount > 0) {
             setUploadResult({ count: uploadedCount });
             // 사진보기 시트의 카운트/그리드를 즉시 최신 상태로.
             refreshEvidencePhotos();
-            // 업로드 직후 작업완료 흐름 — 따로 다시 [작업완료] 누르지 않아도 한 번에 끝나도록.
-            // 본인이 이미 완료했거나 직원 미설정이거나 이미 마감된(완료작업건) 건이면 묻지 않는다.
-            if (!completedByMe && worker && !isArchived) {
-                setCompleteConfirmKind('upload');
-            }
-        } catch (err) {
-            setUploadError(err.message || '업로드 중 오류');
-        } finally {
-            setUploading(false);
+        }
+        if (failed.length > 0) {
+            setUploadError(`${failed.length}장은 올리지 못했어요. [업로드]를 다시 눌러 주세요. (${lastError})`);
+            return;
+        }
+        // 업로드 직후 작업완료 흐름 — 따로 다시 [작업완료] 누르지 않아도 한 번에 끝나도록.
+        // 본인이 이미 완료했거나 직원 미설정이거나 이미 마감된(완료작업건) 건이면 묻지 않는다.
+        if (!completedByMe && worker && !isArchived) {
+            setCompleteConfirmKind('upload');
         }
     };
 
@@ -1080,7 +1114,7 @@ export default function WorksheetViewer() {
                         }}
                         wheel={{
                             step: 0.18,
-                            excluded: ['wsv-back', 'wsv-action-btn', 'wsv-action-photos',
+                            excluded: ['wsv-back', 'wsv-action-btn', 'wsv-action-photo', 'wsv-photo-menu-item', 'wsv-action-photos',
                                        'wsv-action-camera', 'wsv-action-gallery',
                                        'wsv-action-complete', 'wsv-action-completed'],
                         }}
@@ -1090,7 +1124,7 @@ export default function WorksheetViewer() {
                             // 라이브러리가 window mousedown 을 듣는데, 만에 하나 버튼 영역
                             // 탭이 흘러들어가면 preventDefault 가 click 합성을 막을 수 있음.
                             // 명시적으로 제외해 라이브러리가 절대 가로채지 못하게.
-                            excluded: ['wsv-back', 'wsv-action-btn', 'wsv-action-photos',
+                            excluded: ['wsv-back', 'wsv-action-btn', 'wsv-action-photo', 'wsv-photo-menu-item', 'wsv-action-photos',
                                        'wsv-action-camera', 'wsv-action-gallery',
                                        'wsv-action-complete', 'wsv-action-completed',
                                        'wsv-action-icon', 'wsv-action-text',
@@ -1206,57 +1240,88 @@ export default function WorksheetViewer() {
             </div>
 
             <div className={`wsv-actionbar${chromeVisible ? '' : ' wsv-actionbar-hidden'}`}>
-                <button
-                    type="button"
-                    className="wsv-action-btn wsv-action-photos"
-                    onClick={openPhotosSheet}
-                    onTouchEnd={tapHandler(openPhotosSheet)}
-                >
-                    <span className="wsv-action-icon" aria-hidden="true">
-                        <svg viewBox="0 0 22 22" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-                            <rect x="3" y="4" width="16" height="13" rx="2" />
-                            <circle cx="8" cy="9" r="1.5" />
-                            <path d="M3 14l4.5-4 4 4 3-2.5 4.5 4" />
-                        </svg>
-                        {evidencePhotos.length > 0 && (
-                            <span className="wsv-action-badge" aria-hidden="true">
-                                {evidencePhotos.length > 99 ? '99+' : evidencePhotos.length}
-                            </span>
-                        )}
-                    </span>
-                    <span className="wsv-action-text">사진보기</span>
-                </button>
-                <button
-                    type="button"
-                    className="wsv-action-btn wsv-action-camera"
-                    onClick={triggerCamera}
-                    onTouchEnd={tapHandler(triggerCamera)}
-                    disabled={uploading || compressing}
-                >
-                    <span className="wsv-action-icon" aria-hidden="true">
-                        <svg viewBox="0 0 22 22" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-                            <path d="M4 7.5h2.5l1.5-2h6l1.5 2H18a1.5 1.5 0 0 1 1.5 1.5v8A1.5 1.5 0 0 1 18 18.5H4A1.5 1.5 0 0 1 2.5 17V9A1.5 1.5 0 0 1 4 7.5z" />
-                            <circle cx="11" cy="13" r="3.2" />
-                        </svg>
-                    </span>
-                    <span className="wsv-action-text">사진찍기</span>
-                </button>
-                <button
-                    type="button"
-                    className="wsv-action-btn wsv-action-gallery"
-                    onClick={triggerGallery}
-                    onTouchEnd={tapHandler(triggerGallery)}
-                    disabled={uploading || compressing}
-                >
-                    <span className="wsv-action-icon" aria-hidden="true">
-                        <svg viewBox="0 0 22 22" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-                            <rect x="3" y="4" width="16" height="13" rx="2" />
-                            <circle cx="8" cy="9" r="1.5" />
-                            <path d="M3 14l4.5-4 4 4 3-2.5 4.5 4" />
-                        </svg>
-                    </span>
-                    <span className="wsv-action-text">사진선택</span>
-                </button>
+                <div className="wsv-photo-menu-wrap">
+                    {photoMenuOpen && (
+                        <>
+                            <div
+                                className="wsv-photo-menu-backdrop"
+                                onClick={() => setPhotoMenuOpen(false)}
+                                onTouchEnd={tapHandler(() => setPhotoMenuOpen(false))}
+                            />
+                            <div className="wsv-photo-menu" role="menu">
+                                <button
+                                    type="button"
+                                    role="menuitem"
+                                    className="wsv-photo-menu-item"
+                                    onClick={() => { setPhotoMenuOpen(false); openPhotosSheet(); }}
+                                    onTouchEnd={tapHandler(() => { setPhotoMenuOpen(false); openPhotosSheet(); })}
+                                >
+                                    <svg viewBox="0 0 22 22" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                        <rect x="3" y="4" width="16" height="13" rx="2" />
+                                        <circle cx="8" cy="9" r="1.5" />
+                                        <path d="M3 14l4.5-4 4 4 3-2.5 4.5 4" />
+                                    </svg>
+                                    <span>사진보기</span>
+                                    {evidencePhotos.length > 0 && (
+                                        <span className="wsv-photo-menu-count">
+                                            {evidencePhotos.length > 99 ? '99+' : evidencePhotos.length}
+                                        </span>
+                                    )}
+                                </button>
+                                <button
+                                    type="button"
+                                    role="menuitem"
+                                    className="wsv-photo-menu-item"
+                                    disabled={uploading || compressing}
+                                    onClick={() => { setPhotoMenuOpen(false); triggerCamera(); }}
+                                    onTouchEnd={tapHandler(() => { setPhotoMenuOpen(false); triggerCamera(); })}
+                                >
+                                    <svg viewBox="0 0 22 22" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                        <path d="M4 7.5h2.5l1.5-2h6l1.5 2H18a1.5 1.5 0 0 1 1.5 1.5v8A1.5 1.5 0 0 1 18 18.5H4A1.5 1.5 0 0 1 2.5 17V9A1.5 1.5 0 0 1 4 7.5z" />
+                                        <circle cx="11" cy="13" r="3.2" />
+                                    </svg>
+                                    <span>사진찍기</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    role="menuitem"
+                                    className="wsv-photo-menu-item"
+                                    disabled={uploading || compressing}
+                                    onClick={() => { setPhotoMenuOpen(false); triggerGallery(); }}
+                                    onTouchEnd={tapHandler(() => { setPhotoMenuOpen(false); triggerGallery(); })}
+                                >
+                                    <svg viewBox="0 0 22 22" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                        <path d="M11 14V4M7 8l4-4 4 4" />
+                                        <path d="M4 13v4a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 0 18 17v-4" />
+                                    </svg>
+                                    <span>사진선택 (앨범)</span>
+                                </button>
+                            </div>
+                        </>
+                    )}
+                    <button
+                        type="button"
+                        className={`wsv-action-btn wsv-action-photo${photoMenuOpen ? ' is-open' : ''}`}
+                        aria-haspopup="menu"
+                        aria-expanded={photoMenuOpen}
+                        onClick={() => setPhotoMenuOpen((v) => !v)}
+                        onTouchEnd={tapHandler(() => setPhotoMenuOpen((v) => !v))}
+                    >
+                        <span className="wsv-action-row">
+                            <svg viewBox="0 0 22 22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                <path d="M4 7.5h2.5l1.5-2h6l1.5 2H18a1.5 1.5 0 0 1 1.5 1.5v8A1.5 1.5 0 0 1 18 18.5H4A1.5 1.5 0 0 1 2.5 17V9A1.5 1.5 0 0 1 4 7.5z" />
+                                <circle cx="11" cy="13" r="3.2" />
+                            </svg>
+                            <span className="wsv-action-text">사진</span>
+                            {evidencePhotos.length > 0 && (
+                                <span className="wsv-photo-count">{evidencePhotos.length > 99 ? '99+' : evidencePhotos.length}</span>
+                            )}
+                            <svg className="wsv-caret" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                <path d="M3 7.5L6 4.5l3 3" />
+                            </svg>
+                        </span>
+                    </button>
+                </div>
                 {isArchived ? (
                     <div className="wsv-action-btn wsv-action-completed" aria-disabled="true" title="발주관리에서 작업완료로 이동된 마감 작업입니다.">
                         <span className="wsv-action-icon" aria-hidden="true">
@@ -1569,12 +1634,22 @@ export default function WorksheetViewer() {
                                     onClick={handleUpload}
                                     disabled={uploading}
                                 >
-                                    {uploading ? '업로드 중…' : `${queued.length}장 업로드`}
+                                    {uploading
+                                        ? (uploadProgress ? `업로드 중… ${uploadProgress.done}/${uploadProgress.total}장` : '업로드 중…')
+                                        : `${queued.length}장 업로드`}
                                 </button>
                             </div>
                         )}
 
-                        {uploadError && <div className="wsv-feedback error">{uploadError}</div>}
+                        {uploadError && (
+                            <div className="wsv-feedback error">
+                                {uploadError}
+                                <div style={{ marginTop: 8 }}>
+                                    <FailCopyButton title="모바일 사진 업로드 실패" msg={`${orderNumber} · ${uploadError}`} />
+                                    <div style={{ marginTop: 4, fontSize: 12, opacity: 0.85 }}>{FAIL_COPY_GUIDE}</div>
+                                </div>
+                            </div>
+                        )}
                         {uploadResult && (
                             <div className="wsv-feedback success">
                                 <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
