@@ -17,7 +17,7 @@ const DEPARTMENTS = [
   { key: "led", label: "LED조립", floor: 4, slots: ["LED조립"] },
   { key: "neon", label: "아크릴네온", floor: 3, slots: ["아크릴/실리콘네온"] },
   { key: "welding", label: "레이저용접", floor: 3, slots: ["레이져용접"] },
-  { key: "choi", label: "최창영부장", floor: 3, slots: ["최창영부장"] },
+  { key: "choi", label: "김민우과장", floor: 3, slots: ["최창영부장"] },
   { key: "rubber", label: "고무스카시", floor: 3, slots: ["고무스카시(CNC)"] },
   { key: "frame", label: "후레임실", floor: 1, slots: ["후레임실"] },
   { key: "paint", label: "도장실", floor: 1, slots: ["도장실"] },
