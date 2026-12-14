@@ -484,20 +484,30 @@ def _export_one(m: dict, year: int, progress, period: "tuple[str, str] | None" =
     if len(edits) < 2:
         raise Stop("기간 입력칸을 못 찾았어요.")
     want = tuple(period) if period else (f"{year}.01.01", f"{year}.12.31")
+    radio = _named(sheet, "TRadioButton", "발행일자")
+    if radio and _u.SendMessageW(radio, 0x00F0, 0, None) != 1:  # BM_GETCHECK
+        _click(radio, "발행일자")
+        time.sleep(0.3)
+    same_query = [_txt(e).strip() for e in edits[:2]] == list(want)
+    if same_query and _count_text(lst):
+        # 조회 조건이 지난번과 같으면 결과 건수 글자가 안 바뀌어(예: 같은 날 명세서를 고쳐 저장) '조회 끝'을 몰라
+        # 6초를 꽉 기다렸다(2026-12-14 실측 7.5초). → 자료 없는 날짜로 한 번 조회해 건수를 바꿔 두고 진짜 조회.
+        dummy = "2000.01.01"
+        for e in edits[:2]:
+            _u.SendMessageW(e, 0x000C, 0, ctypes.c_wchar_p(dummy))  # WM_SETTEXT
+        b0 = _count_text(lst)
+        _click(_named(sheet, "TButton", "조회"), "조회")
+        _wait(lambda: _count_text(lst) != b0, 3.0, 0.05)
     for e, v in zip(edits[:2], want):
         if _txt(e).strip() != v:
             _u.SendMessageW(e, 0x000C, 0, ctypes.c_wchar_p(v))  # WM_SETTEXT
     if [_txt(e).strip() for e in edits[:2]] != list(want):
         raise Stop("기간을 넣지 못했어요.")
-    radio = _named(sheet, "TRadioButton", "발행일자")
-    if radio and _u.SendMessageW(radio, 0x00F0, 0, None) != 1:  # BM_GETCHECK
-        _click(radio, "발행일자")
-        time.sleep(0.3)
     before = _count_text(lst)
     _click(_named(sheet, "TButton", "조회"), "조회")
-    # 느린 PC 는 조회가 몇 초 걸림(2026-11-25 다른 사무실 PC 실측) → 6초까지. 조건 같으면 안 바뀜 → 시간만
-    _wait(lambda: _count_text(lst) and _count_text(lst) != before, 6.0)
-    time.sleep(0.6)
+    # 느린 PC 는 조회가 몇 초 걸림(2026-11-25 다른 사무실 PC 실측) → 6초까지
+    changed = _wait(lambda: _count_text(lst) and _count_text(lst) != before, 6.0, 0.05)
+    time.sleep(0.25 if changed else 0.6)
     _assert_clean(main, forms_ok=True)
     # 그 기간 명세서가 0건이면 엑셀을 안 누른다 — 누르면 이지폼이 '저장할 자료가 없습니다' 창을 띄워
     # 멈추고 다른 이지폼(주식회사/개인)을 못 봤음(2026-11-23 실제).
@@ -573,7 +583,8 @@ def _export_one(m: dict, year: int, progress, period: "tuple[str, str] | None" =
         sz = os.path.getsize(path) if os.path.exists(path) else -1
         if sz > 0 and sz == last:
             same_since = same_since or time.time()
-            if time.time() - same_since >= 1.0:
+            # 완료창이 떴으면 이미 다 쓴 것 → 0.3초만 확인(예전 1초, 2026-12-14). 안 떴으면 1초.
+            if time.time() - same_since >= (0.3 if pop else 1.0):
                 try:
                     os.close(os.open(path, os.O_RDWR))  # 이지폼이 아직 쓰는 중이면 공유 위반으로 실패
                     break

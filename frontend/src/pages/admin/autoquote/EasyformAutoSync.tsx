@@ -49,7 +49,18 @@ export default function EasyformAutoSync({ token }: { token: string | null | und
     if (!token || isDemoToken(token)) return;
     let alive = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let busy = false;
     const tick = async () => {
+      if (busy) return;
+      busy = true;
+      if (timer) clearTimeout(timer);
+      try {
+        await tickOnce();
+      } finally {
+        busy = false;
+      }
+    };
+    const tickOnce = async () => {
       const r = await pollEfAuto(lastId.current);
       if (!alive) return;
       if (r?.available && !prefetched.current) {
@@ -84,9 +95,18 @@ export default function EasyformAutoSync({ token }: { token: string | null | und
       if (alive) timer = setTimeout(tick, r?.available ? FAST_MS : SLOW_MS);
     };
     tick();
+    // 이지폼 뒤에 가려진 동안 Chrome 이 타이머를 늦춤(최대 1분) → 워처가 이 창을 앞으로 가져오는 순간 바로 확인
+    // (사용자 2026-12-14: 반영 카드가 늦게 뜸)
+    const kick = () => {
+      if (document.visibilityState === 'visible') void tick();
+    };
+    document.addEventListener('visibilitychange', kick);
+    window.addEventListener('focus', kick);
     return () => {
       alive = false;
       if (timer) clearTimeout(timer);
+      document.removeEventListener('visibilitychange', kick);
+      window.removeEventListener('focus', kick);
     };
   }, [token, navigate]);
 

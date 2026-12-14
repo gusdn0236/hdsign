@@ -300,8 +300,8 @@ def _handle_save(form, t_click: float) -> None:
             return
         # 질문창이 떠 있는 동안 미리 — 거래처 찾기(이지폼 목록) + 홈페이지에 발행일 알려 지시서 후보 미리 불러오게.
         # [예]/[아니오] 누르는 순간 바로 지시서 카드가 뜨게(사용자 2026-12-14).
-        pre, pre_t = _start_prefetch(main, form)
-        how = _ask_reflect(form)
+        pre, pre_t, tab_t = _start_prefetch(main, form)
+        how = _ask_reflect(form, pre, tab_t)
         pre_t.join(20)  # 목록 뽑기가 끝나야 이지폼 표를 읽는다(같은 이지폼을 동시에 만지지 않게)
         if how is None:
             logging.info("이지폼 저장 자동반영 — 답 없음/닫힘")
@@ -366,7 +366,22 @@ def _start_prefetch(main, form):
 
     t = threading.Thread(target=run, daemon=True, name="ef-autosync-pre")
     t.start()
-    return pre, t
+
+    def tab():
+        # 관리자 탭을 미리 골라 둔다(질문창이 화면을 덮고 있어 안 보임). 숨은 탭이면 Chrome 이 타이머를 늦춰
+        # 미리 조회 신호를 늦게 받는데 그것도 풀리고, 답한 뒤 홈페이지를 앞으로 가져올 때 탭 찾기(1~2초)가 없어진다.
+        try:
+            with _LOCK:
+                live = time.time() - _STATE["last_poll"] < 2
+            h = True if live else _select_chrome_tab(ADMIN_TAB_MARK, select=True)
+            with _LOCK:
+                pre["tab"] = bool(h)
+        except Exception:
+            logging.exception("이지폼 저장 자동반영 — 관리자 탭 미리 고르기 실패")
+
+    tt = threading.Thread(target=tab, daemon=True, name="ef-autosync-tab")
+    tt.start()
+    return pre, t, tt
 
 
 def _pre_client(pre, date: str, total: str):
@@ -377,7 +392,7 @@ def _pre_client(pre, date: str, total: str):
     return None
 
 
-def _ask_reflect(form) -> "str | None":
+def _ask_reflect(form, pre=None, tab_t=None) -> "str | None":
     """"홈페이지에도 반영할까요?" — 워처 화면이 있으면 큰 카드(화면 어둡게 + 가운데 + 맨 앞, Enter=예/Esc=아니오),
     없으면(GUI 미설치) Windows 확인창. 'now' = [예] 지금 반영 / 'link' = [아니오] 지시서만 골라 연결해 두고 반영은
     나중에 한꺼번에(사용자 2026-12-14) / None = 10분 답 없음·닫힘."""
@@ -390,9 +405,24 @@ def _ask_reflect(form) -> "str | None":
         except Exception:
             pass
         holder = {"ev": threading.Event(), "ans": False}
-        st = _web_status()
-        status = ("✅ 홈페이지 연결됨", True) if st != "none" else             ("⚠ 홈페이지가 꺼져 있거나 로그인이 안 돼 있어요 — [예]를 누르면 홈페이지를 열어요(로그인하면 이어서 진행)", False)
-        ef._EF_UI_QUEUE.put(("auto_ask", holder, info, status))
+        ok_st = ("✅ 홈페이지 연결됨", True)
+        no_st = ("⚠ 홈페이지가 꺼져 있거나 로그인이 안 돼 있어요 — [예]를 누르면 홈페이지를 열어요(로그인하면 이어서 진행)", False)
+        with _LOCK:
+            live = time.time() - _STATE["last_poll"] < 5
+        if live or tab_t is None:
+            status = ok_st if live or _web_status() != "none" else no_st
+            ef._EF_UI_QUEUE.put(("auto_ask", holder, info, status))
+        else:
+            # 질문창은 바로 띄우고, 홈페이지 연결 상태는 미리 고르는 관리자 탭 결과로 나중에 채운다(창이 늦게 뜨지 않게)
+            ef._EF_UI_QUEUE.put(("auto_ask", holder, info, ("홈페이지 확인 중…", True)))
+
+            def fill():
+                tab_t.join(15)
+                with _LOCK:
+                    ok = bool((pre or {}).get("tab")) or time.time() - _STATE["last_poll"] < 5
+                ef._EF_UI_QUEUE.put(("auto_ask_status", holder, ok_st if ok else no_st))
+
+            threading.Thread(target=fill, daemon=True).start()
         if holder["ev"].wait(600):
             ans = holder["ans"]
             return "now" if ans is True else "link" if ans is False else None

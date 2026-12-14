@@ -2524,6 +2524,9 @@ def install(root, accent="#0a9396", accent_dark="#097a7d") -> None:
                     logging.info("이지폼 가져오기 %s — %s", "성공" if ok else "실패/중단", msg)
                 elif cmd[0] == "auto_ask":  # 이지폼 저장 자동반영 — "홈페이지에도 반영할까요?"
                     ask_show(cmd[1], cmd[2] if len(cmd) > 2 else "", cmd[3] if len(cmd) > 3 else None)
+                elif cmd[0] == "auto_ask_status":  # 질문창 뜬 뒤 홈페이지 연결 상태 채우기
+                    if ask_state["holder"] is cmd[1]:
+                        ask_status.config(text=cmd[2][0], fg="#15803d" if cmd[2][1] else "#b45309")
                 elif cmd[0] == "auto_ask_cancel":
                     if ask_state["holder"] is cmd[1]:
                         ask_answer(None)
