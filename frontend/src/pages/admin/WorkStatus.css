@@ -1,7 +1,7 @@
 /* 작업 현황 — 모바일에서 직원이 [작업완료] 누른 지시서를 시각적으로 추적.
    발주관리(OrderAdmin) 카드와 같은 톤으로 가시성 일관성 유지(due-badge 시스템 공유). */
 .work-status-page {
-  max-width: 1200px;
+  max-width: 1360px;
   margin: 0 auto;
   padding: 32px 24px 80px;
 }

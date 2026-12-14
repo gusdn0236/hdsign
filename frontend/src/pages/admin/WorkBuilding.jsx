@@ -114,113 +114,92 @@ function buildSeatWork(seat, members, orders) {
   return { soon, later, done };
 }
 
-// 같은 납기끼리 묶어 그룹 머리표를 끼우기 위한 키.
 const dueGroup = (diff) => (diff < 0 ? "overdue" : diff === 0 ? "today" : diff === 1 ? "tomorrow" : "later");
-const DUE_GROUP_LABEL = { overdue: "납기 지남", today: "오늘", tomorrow: "내일", later: "모레 이후" };
 
-function SheetCard({ item, done, onOpen }) {
-  const { order, diff, at, by } = item;
+// 안 된 지시서 — 썸네일 + 바로 밑 납기 명판(납기 색 띠: 왼쪽 납기, 오른쪽 배송방법) + 거래처.
+function JobCard({ item, onOpen }) {
+  const { order, diff } = item;
   const dv = deliveryOf(order);
   return (
     <button
       type="button"
-      className={`wb-card ${done ? "wb-card--done" : `wb-card--${dueGroup(diff)}`}`}
+      className={`wb-job wb-job--${dueGroup(diff)}`}
       onClick={() => onOpen?.(order)}
-      title={`${order.clientCompanyName || "-"} · ${order.title || order.orderNumber}\n납기 ${dueText(diff)} · ${dv.label}${done ? `\n${by || ""} ${hhmm(at)} 완료` : ""}`}
+      title={`${order.clientCompanyName || "-"}\n${order.title || order.orderNumber}\n납기 ${dueText(diff)} · ${dv.label}`}
     >
-      <div className="wb-card-thumb">
+      <div className="wb-job-thumb">
         <WorksheetThumbnail
           pdfUrl={order.worksheetPdfUrl || null}
           thumbnailUrl={order.worksheetThumbnailUrl || null}
-          fallback={<div className="wb-card-empty">{order.title || "지시서"}</div>}
+          fallback={<div className="wb-thumb-empty">{order.title || "지시서"}</div>}
         />
-        <span className={`wb-dv wb-dv--${dv.tone}`}>{dv.label}</span>
-        {done && (
-          <span className="wb-card-check" aria-hidden="true">
-            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M3.5 8.5l3 3 6-7" />
-            </svg>
-          </span>
-        )}
       </div>
-      <div className="wb-card-company">{order.clientCompanyName || "-"}</div>
-      <div className="wb-card-sub">
-        {done ? (
-          <><b className="wb-card-time">{hhmm(at)}</b> {by}</>
-        ) : (
-          order.title || order.orderNumber
-        )}
+      <div className="wb-job-plate">
+        <span>{dueText(diff)}</span>
+        <span className={dv.tone === "quick" ? "wb-job-quick" : ""}>{dv.label}</span>
       </div>
+      <div className="wb-job-co">{order.clientCompanyName || "-"}</div>
+      <div className="wb-job-title">{order.title || order.orderNumber}</div>
     </button>
   );
 }
 
-// 안 된 것 줄 — 납기가 바뀌는 자리마다 세로 머리표(납기 지남 / 오늘 / 내일 / 모레 이후)를 끼운다.
-function PendingStrip({ items, onOpen }) {
-  const out = [];
-  let prev = null;
-  for (const it of items) {
-    const g = dueGroup(it.diff);
-    if (g !== prev) {
-      const n = items.filter((x) => dueGroup(x.diff) === g).length;
-      out.push(
-        <div key={`g-${g}`} className={`wb-group wb-group--${g}`}>
-          <span>{DUE_GROUP_LABEL[g]}</span>
-          <b>{n}</b>
-        </div>,
-      );
-      prev = g;
-    }
-    out.push(<SheetCard key={it.order.id} item={it} done={false} onOpen={onOpen} />);
-  }
-  return out;
+// 완료된 지시서 — 작게, 흑백 썸네일 + 체크 + 완료 시각.
+function DoneCard({ item, onOpen }) {
+  const { order, at, by } = item;
+  return (
+    <button
+      type="button"
+      className="wb-done"
+      onClick={() => onOpen?.(order)}
+      title={`${order.clientCompanyName || "-"}\n${order.title || order.orderNumber}\n${by || ""} ${hhmm(at)} 완료`}
+    >
+      <div className="wb-done-thumb">
+        <WorksheetThumbnail
+          pdfUrl={order.worksheetPdfUrl || null}
+          thumbnailUrl={order.worksheetThumbnailUrl || null}
+          fallback={<div className="wb-thumb-empty">{order.title || "지시서"}</div>}
+        />
+        <span className="wb-done-check" aria-label="완료">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M3.5 8.5l3 3 6-7" />
+          </svg>
+        </span>
+      </div>
+      <div className="wb-done-co">{order.clientCompanyName || "-"}</div>
+      <div className="wb-done-time">{hhmm(at)}</div>
+    </button>
+  );
 }
 
-function SeatLane({ seat, work, onOpen }) {
+function SeatRow({ seat, work, onOpen }) {
   const { soon, later, done } = work;
   const [showLater, setShowLater] = useState(false);
   const pending = showLater ? [...soon, ...later] : soon;
   return (
-    <div className="wb-lane">
+    <div className="wb-row">
       <div className="wb-dept">
-        <span className="wb-dept-name">{seat.label}</span>
+        {seat.label}
         {seat.qr && <span className="wb-qr" title="이 자리에 QR 기계가 있습니다">QR</span>}
       </div>
-
-      <div className="wb-zone wb-zone--todo">
-        <div className="wb-strip">
-          {pending.length === 0 ? (
-            <div className="wb-zone-empty">오늘·내일 남은 작업 없음</div>
-          ) : (
-            <PendingStrip items={pending} onOpen={onOpen} />
-          )}
-          {later.length > 0 && (
-            <button type="button" className="wb-more" onClick={() => setShowLater((v) => !v)}>
-              {showLater ? "접기" : <>모레 이후<b>+{later.length}</b></>}
-            </button>
-          )}
-        </div>
+      <div className="wb-pending">
+        {pending.length === 0 && <span className="wb-none">오늘·내일 남은 작업 없음</span>}
+        {pending.map((it) => (
+          <JobCard key={it.order.id} item={it} onOpen={onOpen} />
+        ))}
+        {later.length > 0 && (
+          <button type="button" className="wb-later" onClick={() => setShowLater((v) => !v)}>
+            {showLater ? "모레 이후 접기" : `모레 이후 ${later.length}건 보기`}
+          </button>
+        )}
       </div>
-
-      <div className="wb-zone wb-zone--done">
-        <div className="wb-strip">
-          {done.length === 0 ? (
-            <div className="wb-zone-empty">아직 완료 없음</div>
-          ) : (
-            done.map((it) => <SheetCard key={it.order.id} item={it} done onOpen={onOpen} />)
-          )}
-        </div>
+      <div className="wb-donecol">
+        {done.length === 0 ? (
+          <span className="wb-none">아직 없음</span>
+        ) : (
+          done.map((it) => <DoneCard key={it.order.id} item={it} onOpen={onOpen} />)
+        )}
       </div>
-    </div>
-  );
-}
-
-function Kpi({ label, value, tone, sub }) {
-  return (
-    <div className={`wb-kpi wb-kpi--${tone}`}>
-      <div className="wb-kpi-label">{label}</div>
-      <div className="wb-kpi-value">{value}</div>
-      {sub && <div className="wb-kpi-sub">{sub}</div>}
     </div>
   );
 }
@@ -228,31 +207,28 @@ function Kpi({ label, value, tone, sub }) {
 const WEEK = ["일", "월", "화", "수", "목", "금", "토"];
 
 export default function WorkBuilding({ orders, onOpenOrder }) {
-  // 부서별 계산은 한 번에 — 위 요약 숫자와 각 줄이 같은 결과를 쓴다.
+  // 부서별 계산은 한 번에 — 위 집계와 각 줄이 같은 결과를 쓴다.
   const floors = useMemo(
     () =>
       FLOORS.filter((f) => f.seats.length > 0).map((f) => ({
         ...f,
         seats: f.seats.map((seat) => {
           const members = SLOT_TO_WORKERS[seat.slot] || NO_MEMBERS;
-          return { seat, work: { members, ...buildSeatWork(seat, members, orders) } };
+          return { seat, work: buildSeatWork(seat, members, orders) };
         }),
       })),
     [orders],
   );
 
-  const sum = useMemo(() => {
-    let soon = 0, urgent = 0, doneToday = 0, done = 0;
+  const tally = useMemo(() => {
+    const t = { overdue: 0, today: 0, tomorrow: 0, done: 0 };
     for (const f of floors) {
       for (const { work } of f.seats) {
-        soon += work.soon.length;
-        urgent += work.soon.filter((it) => it.diff <= 0).length;
-        done += work.done.length;
-        doneToday += work.done.filter((it) => isToday(it.at)).length;
+        for (const it of work.soon) t[dueGroup(it.diff)] += 1;
+        t.done += work.done.filter((it) => isToday(it.at)).length;
       }
     }
-    const pct = soon + done === 0 ? 100 : Math.round((done / (soon + done)) * 100);
-    return { soon, urgent, doneToday, pct };
+    return t;
   }, [floors]);
 
   const now = new Date();
@@ -261,35 +237,36 @@ export default function WorkBuilding({ orders, onOpenOrder }) {
       <header className="wb-head">
         <div>
           <h2 className="wb-title">작업 현황</h2>
-          <div className="wb-date">
-            {now.getMonth() + 1}월 {now.getDate()}일 ({WEEK[now.getDay()]}) · 오늘·내일 나갈 지시서 기준
-          </div>
+          <p className="wb-date">{now.getMonth() + 1}월 {now.getDate()}일 {WEEK[now.getDay()]}요일</p>
         </div>
-        <div className="wb-kpis">
-          <Kpi label="급함 (지남·오늘)" value={sum.urgent} tone={sum.urgent ? "red" : "mute"} />
-          <Kpi label="남은 작업" value={sum.soon} tone="ink" />
-          <Kpi label="오늘 완료" value={sum.doneToday} tone="ink" />
-          <Kpi label="진행률" value={`${sum.pct}%`} tone="ink" />
+        <div className="wb-tally" aria-label="남은 작업과 오늘 완료">
+          {tally.overdue > 0 && (
+            <span className="wb-tag wb-tag--overdue">납기 지남 <b>{tally.overdue}</b></span>
+          )}
+          <span className="wb-tag wb-tag--today">오늘 <b>{tally.today}</b></span>
+          <span className="wb-tag wb-tag--tomorrow">내일 <b>{tally.tomorrow}</b></span>
+          <span className="wb-tag wb-tag--done">오늘 완료 <b>{tally.done}</b></span>
         </div>
       </header>
 
-      <div className="wb-legend">
-        <span className="wb-legend-dept">부서</span>
-        <span className="wb-legend-todo">아직 안 됨 <small>납기 빠른 순 · 퀵 › 화물/택배 › 납품·찾으러옴 › 지방화물 › 추후결정</small></span>
-        <span className="wb-legend-done">완료 <small>휴대폰 · QR</small></span>
-      </div>
-
-      {floors.map((f) => (
-        <div className="wb-floor" key={f.floor}>
-          <div className="wb-floor-head">
-            <span className="wb-floor-num">{f.floor}층</span>
-            <span className="wb-floor-line" />
-          </div>
-          {f.seats.map(({ seat, work }) => (
-            <SeatLane key={seat.slot} seat={seat} work={work} onOpen={onOpenOrder} />
-          ))}
+      <div className="wb-sheet">
+        <div className="wb-cols" aria-hidden="true">
+          <span />
+          <span />
+          <span>아직 안 됨</span>
+          <span>완료</span>
         </div>
-      ))}
+        {floors.map((f) => (
+          <div className="wb-floor" key={f.floor}>
+            <div className="wb-floor-num" aria-label={`${f.floor}층`}>{f.floor}</div>
+            <div className="wb-floor-rows">
+              {f.seats.map(({ seat, work }) => (
+                <SeatRow key={seat.slot} seat={seat} work={work} onOpen={onOpenOrder} />
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
     </section>
   );
 }
