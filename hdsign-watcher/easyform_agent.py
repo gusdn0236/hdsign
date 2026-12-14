@@ -181,8 +181,18 @@ class _Handler(BaseHTTPRequestHandler):
 
 
 def _serve():
+    import time
     try:
-        HTTPServer(("127.0.0.1", PORT), _Handler).serve_forever()
+        # 관리자 권한으로 다시 켤 때 옛 창이 포트를 막 놓는 중일 수 있어 잠깐 재시도
+        for i in range(10):
+            try:
+                srv = HTTPServer(("127.0.0.1", PORT), _Handler)
+                break
+            except OSError:
+                if i == 9:
+                    raise
+                time.sleep(1)
+        srv.serve_forever()
     except OSError as e:
         logging.warning("포트 %d 바인딩 실패(이미 사용 중? 워처가 떠 있나요): %s", PORT, e)
     except Exception as e:  # noqa: BLE001
@@ -191,6 +201,12 @@ def _serve():
 
 def main():
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
+    try:  # 켜자마자 %LOCALAPPDATA%\HDSignWorksheet\easyform.log 에 기록(다른 PC 무반응 원인 확인용)
+        import easyform_bulk
+        easyform_bulk._ensure_file_log()
+    except Exception:  # noqa: BLE001
+        pass
+    logging.info("명세서 자동작성 에이전트 시작 version=%s", BUILD_VERSION)
 
     ORANGE = "#F57C00"       # 이지폼 컨셉(주황 + 흰글씨)
     ORANGE_DARK = "#E65100"
@@ -198,7 +214,7 @@ def main():
     root = tk.Tk()
     root.title(f"명세서 자동작성  (버전 {BUILD_VERSION})")
     root.resizable(False, False)
-    root.geometry("460x184")
+    root.geometry("460x236")
     root.configure(bg="#ffffff")
     # 상단 주황 헤더 바(로고)
     head = tk.Frame(root, bg=ORANGE, height=int(46))
@@ -214,6 +230,39 @@ def main():
     status = "✅ 이지폼 자동기입 준비됨" if ready else "⚠ 이 PC 에서는 자동기입 불가(Windows 전용)"
     tk.Label(frame, text=status, font=("맑은 고딕", 12, "bold"),
              fg=(ORANGE_DARK if ready else "#b91c1c"), bg="#ffffff").pack(anchor="w", pady=(14, 0))
+
+    # 이지폼이 관리자 권한으로 켜져 있으면 [저장] 감지가 안 됨 → 빨간 안내 + 다시 켜기 버튼
+    warn = tk.Frame(frame, bg="#ffffff")
+    warn_lbl = tk.Label(warn, text="⚠ 이지폼이 '관리자 권한'으로 켜져 있어서\n    [저장]을 눌러도 홈페이지 반영 질문이 안 떠요.",
+                        font=("맑은 고딕", 10, "bold"), fg="#b91c1c", bg="#ffffff", justify="left")
+    warn_lbl.pack(side="left", anchor="w")
+
+    def _relaunch():
+        import easyform_autosync
+        if easyform_autosync.relaunch_elevated():
+            logging.info("관리자 권한으로 다시 켬 — 이 창은 종료")
+            root.destroy()
+
+    tk.Button(warn, text="관리자 권한으로\n다시 켜기", command=_relaunch, font=("맑은 고딕", 9, "bold"),
+              fg="#ffffff", bg="#b91c1c", activebackground="#7f1d1d", relief="flat", padx=8).pack(side="right")
+    warn_state = {"shown": False}
+
+    def _check_elev():
+        try:
+            import easyform_autosync
+            bad = easyform_autosync.easyform_elevation_mismatch()
+        except Exception:  # noqa: BLE001
+            bad = False
+        if bad != warn_state["shown"]:
+            warn_state["shown"] = bad
+            if bad:
+                logging.warning("이지폼이 관리자 권한으로 실행 중 — 이 프로그램은 일반 권한이라 [저장] 감지 불가")
+                warn.pack(fill="x", pady=(10, 0))
+            else:
+                warn.pack_forget()
+        root.after(5000, _check_elev)
+
+    root.after(1500, _check_elev)
 
     threading.Thread(target=_serve, daemon=True).start()
     logging.info("명세서 자동작성 에이전트 — http://127.0.0.1:%d 대기", PORT)

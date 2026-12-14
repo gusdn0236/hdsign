@@ -114,6 +114,15 @@ def _itext(h) -> str:
     return (b.value or "").replace("&", "").strip()
 
 
+def _btn_text(h) -> str:
+    """버튼 글자 — 이지폼 판에 따라 '저장(S)'·'저 장' 처럼 붙는 단축키 표시·공백은 떼고 비교."""
+    t = _itext(h)
+    i = t.find("(")
+    if i > 0:
+        t = t[:i]
+    return t.replace(" ", "").strip()
+
+
 def _ancestor(h, klass: str, depth: int = 12):
     while h and depth > 0:
         if _cls(h) == klass:
@@ -128,11 +137,15 @@ def _classify(h) -> "tuple | None":
     if not h:
         return None
     c = _cls(h)
-    if c == "TBitBtn" and _itext(h) == "저장":
+    if c == "TBitBtn":
+        t = _btn_text(h)
+        if t != "저장":
+            return ("miss", c, t, "") if "저장" in t else None
         form = _ancestor(_u.GetParent(h), "TfrmExchange")
-        if form and _itext(form) == FORM_TITLE:
+        title = _itext(form) if form else ""
+        if form and FORM_TITLE in title:
             return ("save", form)
-        return None
+        return ("miss", c, t, title or "(TfrmExchange 아님)")
     if c == "TButton":
         p = _u.GetParent(h)
         if p and _cls(p) == "TMessageForm":
@@ -150,6 +163,75 @@ def _focus_of_foreground():
     if not _u.GetGUIThreadInfo(tid, ctypes.byref(gi)):
         return None
     return gi.hwndFocus
+
+
+# ── 관리자 권한 불일치 — 이지폼이 '관리자 권한으로 실행'이면 우리(일반 권한)는 그 창의 클릭·키를 훅으로 못 본다(UIPI).
+#    그 PC 에선 [저장] 눌러도 아무 반응이 없음 → 창에 경고 + 관리자 권한으로 다시 켜기 안내(2026-12-14 노트북 무반응).
+def _self_elevated() -> bool:
+    try:
+        return bool(ctypes.windll.shell32.IsUserAnAdmin())
+    except Exception:
+        return False
+
+
+def _pid_elevated(pid: int) -> "bool | None":
+    """그 프로세스가 관리자 권한이면 True. 토큰을 못 열면(권한 거부) = 우리보다 높음 = True. 모르면 None."""
+    adv = ctypes.WinDLL("advapi32", use_last_error=True)
+    adv.OpenProcessToken.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)]
+    adv.GetTokenInformation.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD,
+                                        ctypes.POINTER(wintypes.DWORD)]
+    _k.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    _k.OpenProcess.restype = wintypes.HANDLE
+    _k.CloseHandle.argtypes = [wintypes.HANDLE]
+    hp = _k.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not hp:
+        return None
+    try:
+        tok = wintypes.HANDLE()
+        if not adv.OpenProcessToken(hp, 0x0008, ctypes.byref(tok)):  # TOKEN_QUERY
+            return ctypes.get_last_error() == 5  # ERROR_ACCESS_DENIED
+        try:
+            val = wintypes.DWORD()
+            ln = wintypes.DWORD()
+            if not adv.GetTokenInformation(tok, 20, ctypes.byref(val), 4, ctypes.byref(ln)):  # TokenElevation
+                return None
+            return bool(val.value)
+        finally:
+            _k.CloseHandle(tok)
+    finally:
+        _k.CloseHandle(hp)
+
+
+def easyform_elevation_mismatch() -> bool:
+    """이지폼(TfrmBookMain)은 관리자 권한인데 우리는 아니면 True — 이 상태에선 [저장] 감지가 안 된다."""
+    if not ef.EASYFORM_AVAILABLE or _self_elevated():
+        return False
+    pids: list = []
+
+    def _cb(h, _):
+        if _cls(h) == "TfrmBookMain" and _u.IsWindowVisible(h):
+            pid = wintypes.DWORD()
+            _u.GetWindowThreadProcessId(h, ctypes.byref(pid))
+            pids.append(pid.value)
+        return True
+
+    try:
+        _u.EnumWindows(bulk._ENUM(_cb), 0)
+        # 못 열면(None)도 우리보다 높은 권한으로 본다 — 같은 사용자의 일반 권한 이지폼은 항상 열린다
+        return any(_pid_elevated(p) is not False for p in set(pids))
+    except Exception:
+        return False
+
+
+def relaunch_elevated() -> bool:
+    """지금 프로그램을 관리자 권한으로 다시 켠다(UAC 창). 성공하면 True — 부른 쪽이 자기 자신을 끝낸다."""
+    try:
+        exe = sys.executable
+        args = "" if getattr(sys, "frozen", False) else " ".join(f'"{a}"' for a in sys.argv)
+        r = ctypes.windll.shell32.ShellExecuteW(None, "runas", exe, args, None, 1)
+        return int(r) > 32
+    except Exception:
+        return False
 
 
 # ── 훅(관찰만 — 항상 다음 훅으로 넘김, 아무것도 안 막음) ──────────────────────────────
@@ -220,6 +302,10 @@ def _dispatch_thread():
         try:
             if item[0] == "answer":
                 _ANSWER.update(text=item[1], at=item[2])
+                continue
+            if item[0] == "miss":
+                # 저장 비슷한 버튼을 눌렀는데 조건이 안 맞음 — 다른 PC 에서 '무반응' 원인 보려고 기록만
+                logging.info("이지폼 저장 감지 안 함 — 버튼=%s '%s' 창='%s'", item[1], item[2], item[3])
                 continue
             if item[0] == "save":
                 with _LOCK:
