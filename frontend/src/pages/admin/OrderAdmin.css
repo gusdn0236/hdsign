@@ -3973,3 +3973,33 @@ html:has(.order-admin-page)::-webkit-scrollbar-thumb:hover {
 .oc2-editing-band .oc2-live {
   background: #ffffff;
 }
+
+/* 연결 대기중 — 카드·상세엔 [연결하기]만(사용자 2026-12-14) */
+.oc2-primary.action-eflink {
+  background: #d97706;
+  border-color: #d97706;
+  color: #fff;
+}
+.oc2-primary.action-eflink:hover { background: #b45309; }
+.modal-eflink {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 4px 0 16px;
+  padding: 14px 16px;
+  border: 1px solid #f5d98b;
+  border-radius: 12px;
+  background: #fffaeb;
+}
+.modal-eflink p {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: #92400e;
+}
+.modal-eflink .next-status-btn.action-eflink {
+  background: #d97706;
+  border-color: #d97706;
+  color: #fff;
+}

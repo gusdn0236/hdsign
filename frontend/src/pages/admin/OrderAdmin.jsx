@@ -251,6 +251,13 @@ export default function OrderAdmin({ requestType = "ORDER" }) {
     window.addEventListener("hd:efpending-list", on);
     return () => window.removeEventListener("hd:efpending-list", on);
   }, []);
+  const efNo = (o) => ((o?.orderNumber || "").match(/\d{6}-\d{1,4}/) || [""])[0];  // '주문-261214-02' → '261214-02'
+  const isEfPending = (o) => !!o && !o.easyformUploadedAt && efPendingNos.has(efNo(o));
+  // [연결하기] — 연결 대기중 창을 이 지시서만 체크해서 연다(EasyformPendingSync 가 받음)
+  const openEfLink = (o) => {
+    setSelectedOrderId(null);
+    window.dispatchEvent(new CustomEvent("hd:efpending-open", { detail: efNo(o) }));
+  };
   const isOrderPage = requestType === "ORDER";
   const pageTitle = isOrderPage ? "발주 관리" : "견적 관리";
   const [orders, setOrders] = useState([]);
@@ -1938,7 +1945,7 @@ export default function OrderAdmin({ requestType = "ORDER" }) {
       ? "editing"
       : easyformUploaded
         ? "done"
-        : efPendingNos.has(((order.orderNumber || "").match(/\d{6}-\d{1,4}/) || [""])[0])  // '주문-261214-02' ↔ 대기 목록 '261214-02'
+        : isEfPending(order)
           ? "pending"
           : hasEstimate
             ? "draft"
@@ -2163,7 +2170,25 @@ export default function OrderAdmin({ requestType = "ORDER" }) {
             </span>
           </div>
 
-          {!selecting && (
+          {!selecting && isStatementView && stmtState === "pending" && (
+            <div className="oc2-actions" onClick={(e) => e.stopPropagation()}>
+              <div className="oc2-tools oc2-tools--labeled">
+                <button
+                  type="button"
+                  className="oc2-primary action-eflink"
+                  onClick={() => openEfLink(order)}
+                  title="이지폼에 작성은 완료됐어요. 홈페이지에 연결만 하면 돼요"
+                >
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1" />
+                    <path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" />
+                  </svg>
+                  <span>연결하기</span>
+                </button>
+              </div>
+            </div>
+          )}
+          {!selecting && !(isStatementView && stmtState === "pending") && (
           <div className="oc2-actions" onClick={(e) => e.stopPropagation()}>
             {(fsReady || isStatementView) && (
             <div className={`oc2-tools${iconTools ? "" : " oc2-tools--labeled"}`}>
@@ -3028,7 +3053,17 @@ export default function OrderAdmin({ requestType = "ORDER" }) {
                 {selectedOrder.title || (selectedOrder.requestType === "QUOTE" ? "견적 문의" : "")}
               </h3>
 
-              {(selectedOrder.hasEstimate || selectedOrder.easyformUploadedAt) && (() => {
+              {isStatementView && isEfPending(selectedOrder) && (
+                <div className="modal-eflink">
+                  <span className="oc2-pill oc2-pill--draft">연결 대기중</span>
+                  <p>이지폼에 명세서 작성은 완료되었어요. 홈페이지에 연결만 하면 돼요.</p>
+                  <button type="button" className="next-status-btn action-eflink" onClick={() => openEfLink(selectedOrder)}>
+                    연결하기
+                  </button>
+                </div>
+              )}
+
+              {!(isStatementView && isEfPending(selectedOrder)) && (selectedOrder.hasEstimate || selectedOrder.easyformUploadedAt) && (() => {
                 const author = (selectedOrder.estimateEditorName || "").trim();
                 return (
                   <div className="modal-badges">
@@ -3092,6 +3127,7 @@ export default function OrderAdmin({ requestType = "ORDER" }) {
                 </div>
               )}
 
+              {!(isStatementView && isEfPending(selectedOrder)) && (
               <div className="modal-status-block">
                 <span className="modal-label">작업 상태</span>
                 {selectedOrder.deletedAt ? (
@@ -3176,6 +3212,7 @@ export default function OrderAdmin({ requestType = "ORDER" }) {
                   )}
                 </div>
               </div>
+              )}
 
               <div className="modal-detail-grid">
                 <div className="detail-section">

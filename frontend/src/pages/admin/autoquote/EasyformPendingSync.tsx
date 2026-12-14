@@ -110,6 +110,23 @@ export default function EasyformPendingSync({ token, onSaved }: { token: string 
     };
   }, [reload]);
 
+  // 카드·상세의 [연결하기] = 그 지시서만 체크된 채로 창 열기(사용자 2026-12-14)
+  const [only, setOnly] = useState<string | null>(null);
+  const openWith = useCallback(async (no: string | null) => {
+    const p = await probeEasyformAgent();
+    if (!p?.easyform) {
+      alert("이 PC에서 'HD사인 지시서(사무실)' 프로그램이 꺼져 있어요. 이지폼이 켜진 사무실 PC에서 눌러주세요.");
+      return;
+    }
+    setOnly(no);
+    setOpen(true);
+  }, []);
+  useEffect(() => {
+    const on = (e: Event) => void openWith(((e as CustomEvent).detail as string) || null);
+    window.addEventListener('hd:efpending-open', on);
+    return () => window.removeEventListener('hd:efpending-open', on);
+  }, [openWith]);
+
   if (!items.length && !open) return null;
   return (
     <>
@@ -117,14 +134,7 @@ export default function EasyformPendingSync({ token, onSaved }: { token: string 
         type="button"
         className="efp-btn"
         title="이지폼에 작성은 완료됐고 홈페이지에 연결만 하면 되는 명세서"
-        onClick={async () => {
-          const p = await probeEasyformAgent();
-          if (!p?.easyform) {
-            alert("이 PC에서 'HD사인 지시서(사무실)' 프로그램이 꺼져 있어요. 이지폼이 켜진 사무실 PC에서 눌러주세요.");
-            return;
-          }
-          setOpen(true);
-        }}
+        onClick={() => void openWith(null)}
       >
         🧾 명세서 연결 대기중 <b>{items.length}</b>
       </button>
@@ -132,6 +142,7 @@ export default function EasyformPendingSync({ token, onSaved }: { token: string 
         <PendingModal
           token={token}
           items={items}
+          only={only}
           onSaved={onSaved}
           onChanged={reload}
           onClose={() => {
@@ -147,12 +158,14 @@ export default function EasyformPendingSync({ token, onSaved }: { token: string 
 function PendingModal({
   token,
   items,
+  only,
   onSaved,
   onChanged,
   onClose,
 }: {
   token: string | null | undefined;
   items: EasyformPendingLink[];
+  only?: string | null;
   onSaved?: (id: number) => void;
   onChanged: () => void;
   onClose: () => void;
@@ -190,7 +203,9 @@ function PendingModal({
   const set = (id: number, s: ItemState) => setState((x) => ({ ...x, [id]: s }));
 
   // 체크 해제 = 이번엔 연결 안 함(목록엔 그대로 남음). 휴지통으로 지우면 영영 못 반영해서 체크박스로(사용자 2026-12-14).
-  const [off, setOff] = useState<Set<number>>(new Set());
+  const [off, setOff] = useState<Set<number>>(
+    () => new Set(only ? items.filter((p) => !p.orderNumbers.includes(only)).map((p) => p.id) : []),
+  );
   const toggle = (id: number) =>
     setOff((x) => {
       const n = new Set(x);
