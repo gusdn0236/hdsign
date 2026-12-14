@@ -23,6 +23,29 @@ const FAST_MS = 500; // 워처가 있으면(같은 PC 라 가벼움 — [예] �
 const SLOW_MS = 20000; // 워처가 없거나 옛 버전이면
 const ADMIN_TITLE = 'HD Sign 관리자'; // 워처 ADMIN_TAB_MARK 와 같아야 함
 
+/** [예]/[아니오] 뒤 카드가 뜰 때까지 — 화면 가운데 '지시서를 찾고 있어요' + 뱅글 도는 표시(사용자 2026-12-14). */
+export function EfFinding({ inline = false }: { inline?: boolean }) {
+  const box = (
+    <div className="efas-finding-card">
+      <span className="efas-finding-spin" aria-hidden="true" />
+      <b>지시서를 찾고 있어요</b>
+      <span>이지폼 명세서를 확인하는 중이에요. 잠시만 기다려 주세요.</span>
+    </div>
+  );
+  if (inline) {
+    return (
+      <div className="efas-finding-inline" role="status">
+        {box}
+      </div>
+    );
+  }
+  return (
+    <div className="efas-finding" role="status" aria-live="polite">
+      {box}
+    </div>
+  );
+}
+
 export default function EasyformAutoSync({ token }: { token: string | null | undefined }) {
   const [queue, setQueue] = useState<EfAutoEvent[]>([]);
   const [reading, setReading] = useState(false);
@@ -111,16 +134,9 @@ export default function EasyformAutoSync({ token }: { token: string | null | und
   }, [token, navigate]);
 
   const cur = queue[0];
-  if (!cur) {
-    return reading ? (
-      <div className="efas-reading" role="status">
-        <span className="efas-spin" aria-hidden="true" />
-        이지폼 명세서를 읽고 있어요…
-      </div>
-    ) : null;
-  }
+  if (!cur) return reading ? <EfFinding /> : null;
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<EfFinding />}>
       <EasyformAutoSyncModal
         key={cur.id}
         ev={cur}

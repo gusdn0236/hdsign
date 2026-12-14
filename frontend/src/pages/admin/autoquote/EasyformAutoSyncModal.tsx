@@ -36,6 +36,7 @@ import { clientSim, efRowsToGrid, normClient, rememberClientAlias } from './data
 import { candidatesFor } from './data/efPrefetch';
 import EfAssignRows, { assignPlaces as placesOf, countOwn, initialOwn } from './EfAssignRows';
 import './EasyformAutoSync.css';
+import { EfFinding } from './EasyformAutoSync';
 import { FailCopyButton } from '../../../components/common/FailCopy';
 import { FAIL_COPY_GUIDE, isExpectedMiss } from '../../../utils/failReport';
 
@@ -785,7 +786,7 @@ export default function EasyformAutoSyncModal({ ev, token, more, onClose: drop }
               </span>
             </div>
             {cands === null ? (
-              <p className="efas-empty">지시서를 찾는 중…</p>
+              <EfFinding inline />
             ) : (
               // 명세서 탭(관리자 주문 목록) 카드와 같은 모양 — 눈에 익어 고르기 쉽게(사용자 2026-11-24).
               // FS·폴더·공유·명세서 버튼은 없이 카드만. 누르면 고르고(파란 테두리), 아래 [반영하기].
