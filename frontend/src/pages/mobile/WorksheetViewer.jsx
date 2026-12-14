@@ -1605,7 +1605,7 @@ export default function WorksheetViewer() {
                         <h2>내 정보 설정</h2>
                         <p className="wsv-modal-desc">
                             이 휴대폰을 쓰는 본인 이름을 선택하세요. 워처 분배함의 본인 슬롯에 꽂힌
-                            지시서만 보이고, [작업완료] 누르면 같은 슬롯 동료에게서도 사라집니다.
+                            지시서만 보입니다. [작업완료] 누른 지시서도 목록에 남고 완료 표시가 붙습니다.
                         </p>
                         <div className="wsv-quick-chips">
                             {ALL_WORKERS.map((name) => (

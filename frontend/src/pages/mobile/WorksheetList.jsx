@@ -56,10 +56,6 @@ function preloadWorksheetViewerChunk(immediate = false) {
 // 한 번 풀고 나면 다시 켜기 전까지는 OFF 유지(workerName 저장으로 직원이 바뀌면 다시 default ON).
 const MINE_OFF_KEY = 'hdsign_mine_off_worker';
 
-// "내 지시서만 보기 + 작업완료건도 보이기" 토글 — 기본 OFF(=완료건 숨김).
-// mineOnly OFF 일 때는 전체 노출(완료건도 리본만 띄워 보임)이라 이 토글은 mineOnly ON 일 때만 동작.
-const SHOW_COMPLETED_KEY = 'hdsign_show_completed_mine';
-
 function getStoredMineOffWorker() {
     try {
         const v = localStorage.getItem(MINE_OFF_KEY);
@@ -72,16 +68,6 @@ function setStoredMineOffWorker(value) {
     try {
         if (value) localStorage.setItem(MINE_OFF_KEY, value);
         else localStorage.removeItem(MINE_OFF_KEY);
-    } catch { /* ignore */ }
-}
-function getStoredShowCompleted() {
-    try { return localStorage.getItem(SHOW_COMPLETED_KEY) === '1'; }
-    catch { return false; }
-}
-function setStoredShowCompleted(value) {
-    try {
-        if (value) localStorage.setItem(SHOW_COMPLETED_KEY, '1');
-        else localStorage.removeItem(SHOW_COMPLETED_KEY);
     } catch { /* ignore */ }
 }
 
@@ -190,8 +176,6 @@ export default function WorksheetList() {
         if (!w) return false;
         return getStoredMineOffWorker() !== w;
     });
-    // 내 지시서만 보기에서 본인 완료건도 함께 노출할지(완료 리본 그대로) — 기본 OFF.
-    const [showCompleted, setShowCompleted] = useState(() => getStoredShowCompleted());
     const [showWorkerModal, setShowWorkerModal] = useState(false);
     const [workerDraft, setWorkerDraft] = useState('');
     // 지시서 변경 알림 설정 — 'all' | 'mine' | 'off'.
@@ -268,11 +252,6 @@ export default function WorksheetList() {
         } else {
             setStoredMineOffWorker('');
         }
-    };
-
-    const handleShowCompletedToggle = (next) => {
-        setShowCompleted(next);
-        setStoredShowCompleted(next);
     };
 
     const openWorkerModal = () => {
@@ -440,13 +419,9 @@ export default function WorksheetList() {
     // 슬롯이 비어있는(워처 도입 이전) 지시서는 off 에서만 보여 누락 방지.
     const filtered = useMemo(() => {
         if (!mineOnly || !myWorker) return companyFilteredItems;
-        return companyFilteredItems.filter((it) => {
-            if (!matchesWorker(it.departmentSlots, myWorker)) return false;
-            const done = Array.isArray(it.workerCompletions)
-                && it.workerCompletions.some((c) => c.worker === myWorker);
-            return showCompleted || !done;
-        });
-    }, [companyFilteredItems, mineOnly, myWorker, showCompleted]);
+        // [작업완료] 눌러도 목록에서 사라지지 않는다(사용자 2026-12-14) — 완료건은 썸네일 완료 리본으로만 구분.
+        return companyFilteredItems.filter((it) => matchesWorker(it.departmentSlots, myWorker));
+    }, [companyFilteredItems, mineOnly, myWorker]);
 
     // 토글 라벨용 카운트(본인 슬롯이 매칭된, 본인이 아직 안 끝낸 지시서 개수).
     const myCount = useMemo(() => {
@@ -582,21 +557,6 @@ export default function WorksheetList() {
                         )}
                     </div>
                 </div>
-
-                {/* 내 지시서만 보기 체크 시에만 노출 — 본인 완료건도 함께 보기. 완료건은 리본이 떠 시각 구분. */}
-                {mineOnly && myWorker && (
-                    <div className="ws-personal-sub-row">
-                        <label className="ws-mine-toggle ws-mine-sub">
-                            <input
-                                type="checkbox"
-                                className="ws-mine-checkbox"
-                                checked={showCompleted}
-                                onChange={(e) => handleShowCompletedToggle(e.target.checked)}
-                            />
-                            <span className="ws-mine-text">작업완료건 보이기</span>
-                        </label>
-                    </div>
-                )}
 
                 <p className="ws-list-meta">
                     <span className="ws-list-meta-count">{filtered.length}건</span>
