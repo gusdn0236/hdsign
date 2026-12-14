@@ -1,258 +1,317 @@
-/* 작업현황 — 층별 부서 표. 도형처럼 간결하게: 얇은 테두리 상자 + 층 구분선. 위가 5층. */
-.wb-building {
-  margin: 0 auto 32px;
-  max-width: 1200px;
-  border: 1px solid #e4e4e7;
+/* 작업현황 — 부서별 작업판.
+   위: 제목 + 요약 숫자. 아래: 층 머리줄 + 부서 한 줄(레인)씩.
+   레인 = [부서 이름] [아직 안 됨 — 흰 바탕] [완료 — 회색 바탕].
+   납기 색은 발주관리(OrderAdmin.css .due-badge)와 같은 규칙:
+     지남=빨강 #dc2626 · 오늘=초록 #16a34a · 내일=주황 #f59e0b.
+   초록이 '오늘'이라, 완료는 색 대신 검은 체크 + 흐린 썸네일로 표시. */
+
+.wb {
+  --line: #ececef;
+  --ink: #18181b;
+  --sub: #71717a;
+  --faint: #a1a1aa;
+  --overdue: #dc2626;
+  --today: #16a34a;
+  --tomorrow: #f59e0b;
+  --dept-w: 132px;
+  max-width: 1280px;
+  margin: 0 auto;
+}
+
+/* ── 머리: 제목 + 요약 ───────────────────────── */
+.wb-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 20px;
+}
+.wb-title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 800;
+  color: var(--ink);
+  letter-spacing: -0.02em;
+}
+.wb-date {
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--sub);
+}
+.wb-kpis {
+  display: flex;
+  gap: 8px;
+}
+.wb-kpi {
+  min-width: 104px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
   border-radius: 12px;
-  overflow: hidden;
   background: #fff;
 }
-
-/* 칸 제목 — 층 · 부서 · 안 된 것 · 완료 */
-.wb-legend {
-  display: grid;
-  grid-template-columns: 48px 150px minmax(0, 1fr) minmax(0, 1fr);
-  gap: 0 12px;
-  padding: 8px 12px 8px 0;
-  border-bottom: 1px solid #e4e4e7;
-  background: #fafafa;
-  color: #71717a;
-  font-size: 12px;
-  font-weight: 700;
-}
-.wb-legend-done { padding-left: 13px; }
-
-.wb-floor {
-  display: grid;
-  grid-template-columns: 48px 1fr;
-  border-bottom: 1px solid #e4e4e7;
-}
-.wb-floor:last-child { border-bottom: none; }
-.wb-floor-tag {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-right: 1px solid #e4e4e7;
-  background: #fafafa;
-  color: #18181b;
-  font-size: 15px;
-  font-weight: 800;
-}
-.wb-floor-body { min-width: 0; }
-.wb-floor-empty {
-  padding: 14px 12px;
-  color: #d4d4d8;
-}
-
-/* 부서 한 줄 — [부서] [왼쪽 절반: 안 된 것] [오른쪽 절반: 완료]. 줄 사이는 얇은 선만. */
-.wb-row {
-  display: grid;
-  grid-template-columns: 150px minmax(0, 1fr) minmax(0, 1fr);
-  gap: 12px;
-  padding: 8px 12px;
-  border-top: 1px solid #f4f4f5;
-}
-.wb-row:first-child { border-top: none; }
-
-/* 상태 점 — 지났거나 오늘 남음=빨강, 내일만 남음=노랑, 다 끝남=초록 */
-.wb-person-name::before {
-  content: "";
-  display: inline-block;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  margin-right: 6px;
-  vertical-align: 2px;
-  background: #fbbf24;
-}
-.wb-row.is-urgent .wb-person-name::before { background: #ef4444; }
-.wb-row.is-clear .wb-person-name::before { background: #22c55e; }
-
-.wb-person {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-}
-.wb-person-name {
-  font-size: 14px;
-  font-weight: 700;
-  color: #18181b;
-}
-/* QR 기계 있는 자리 표시 */
-.wb-qr-tag {
-  margin-left: 6px;
-  padding: 1px 5px;
-  border-radius: 4px;
-  border: 1px solid #d4d4d8;
-  color: #71717a;
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  vertical-align: 2px;
-}
-.wb-members {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 8px;
-  margin: 3px 0 6px;
-}
-.wb-member {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
+.wb-kpi-label {
   font-size: 11.5px;
   font-weight: 600;
-  color: #52525b;
+  color: var(--sub);
 }
-.wb-member i {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
+.wb-kpi-value {
+  margin-top: 2px;
+  font-size: 26px;
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
 }
-.wb-member--none { color: #a1a1aa; }
-.wb-counts { display: flex; gap: 6px; }
-.wb-count {
-  font-size: 11px;
-  font-weight: 700;
-  padding: 2px 7px;
-  border-radius: 99px;
-}
-.wb-count--todo { background: #fef3c7; color: #92400e; }
-.wb-count--done { background: #dcfce7; color: #166534; }
+.wb-kpi--red { border-color: #fecaca; background: #fef2f2; }
+.wb-kpi--red .wb-kpi-value { color: var(--overdue); }
+.wb-kpi--mute .wb-kpi-value { color: var(--faint); }
 
-/* 절반 영역 — 가로로 길게, 넘치면 가로 스크롤 */
-.wb-half { min-width: 0; }
-.wb-half--done {
-  border-left: 1px solid #e4e4e7;
-  padding-left: 12px;
+/* ── 칸 제목 ─────────────────────────────────── */
+.wb-legend {
+  display: grid;
+  grid-template-columns: var(--dept-w) minmax(0, 1fr) minmax(0, 1fr);
+  padding: 0 1px 6px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--sub);
+}
+.wb-legend > span { padding-left: 14px; }
+.wb-legend small {
+  margin-left: 6px;
+  font-weight: 500;
+  color: var(--faint);
+}
+
+/* ── 층 ─────────────────────────────────────── */
+.wb-floor { margin-bottom: 18px; }
+.wb-floor-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 8px;
+}
+.wb-floor-num {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--ink);
+}
+.wb-floor-line {
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+
+/* ── 부서 한 줄 ─────────────────────────────── */
+.wb-lane {
+  display: grid;
+  grid-template-columns: var(--dept-w) minmax(0, 1fr) minmax(0, 1fr);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+  overflow: hidden;
+  margin-bottom: 8px;
+}
+.wb-dept {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 14px;
+  border-right: 1px solid var(--line);
+}
+.wb-dept-name {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink);
+  letter-spacing: -0.01em;
+}
+.wb-qr {
+  padding: 0 4px;
+  border: 1px solid #d4d4d8;
+  border-radius: 4px;
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 14px;
+  color: var(--faint);
+}
+
+.wb-zone { min-width: 0; }
+.wb-zone--done {
+  background: #fafafa;
+  border-left: 1px solid var(--line);
 }
 .wb-strip {
   display: flex;
-  gap: 8px;
+  align-items: stretch;
+  gap: 10px;
+  padding: 12px 14px;
   overflow-x: auto;
-  padding: 2px 2px 4px;
-  min-height: 100px;
-  align-items: flex-start;
+  min-height: 132px;
+  scrollbar-width: thin;
 }
-.wb-strip-empty {
+.wb-zone-empty {
   align-self: center;
-  color: #a1a1aa;
   font-size: 12.5px;
+  color: #c4c4c8;
   white-space: nowrap;
 }
-.wb-strip-more {
+
+/* 납기 머리표 — 납기가 바뀌는 자리에 세로 막대. 발주관리 배지처럼 꽉 찬 색 + 흰 글씨 */
+.wb-group {
   flex: none;
-  width: 64px;
-  height: 66px;
-  border: 1px solid #e4e4e7;
-  border-radius: 6px;
+  width: 28px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  writing-mode: vertical-rl;
+  letter-spacing: 0.1em;
+}
+.wb-group b {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0;
+  text-combine-upright: all;
+}
+.wb-group--overdue { background: var(--overdue); }
+.wb-group--today { background: var(--today); }
+.wb-group--tomorrow { background: var(--tomorrow); }
+.wb-group--later { background: #e4e4e7; color: var(--sub); }
+
+.wb-more {
+  flex: none;
+  width: 72px;
+  border: 1px dashed #d4d4d8;
+  border-radius: 10px;
   background: #fff;
-  color: #52525b;
+  color: var(--sub);
   font-size: 11px;
   font-weight: 700;
   cursor: pointer;
-  line-height: 1.4;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
 }
-.wb-strip-more b { font-size: 14px; color: #18181b; }
+.wb-more b { font-size: 15px; color: var(--ink); }
+.wb-more:hover { border-color: #a1a1aa; }
 
-.wb-sheet {
+/* ── 지시서 카드 ─────────────────────────────── */
+.wb-card {
   flex: none;
-  width: 96px;
+  width: 112px;
   border: none;
-  background: none;
   padding: 0;
-  cursor: pointer;
+  background: none;
   text-align: left;
-  animation: wb-in 0.35s ease both;
+  cursor: pointer;
 }
-@keyframes wb-in {
-  from { opacity: 0; transform: translateY(4px); }
-  to { opacity: 1; transform: none; }
-}
-.wb-sheet-thumb {
+.wb-card-thumb {
   position: relative;
-  width: 96px;
-  height: 66px;
-  border-radius: 6px;
+  height: 78px;
+  border-radius: 8px;
   overflow: hidden;
-  border: 1.5px solid #e4e4e7;
   background: #fff;
-  transition: transform 0.12s ease;
+  border: 1px solid #e4e4e7;
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
 }
-.wb-sheet:hover .wb-sheet-thumb { transform: translateY(-2px); }
-.wb-sheet--overdue .wb-sheet-thumb { border-color: #ef4444; }
-.wb-sheet--today .wb-sheet-thumb { border-color: #f97316; }
-.wb-sheet--tomorrow .wb-sheet-thumb { border-color: #fcd34d; }
-.wb-sheet--done .wb-sheet-thumb { border-color: #86efac; }
-.wb-sheet-thumb img,
-.wb-sheet-thumb canvas {
+.wb-card:hover .wb-card-thumb {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.08);
+}
+.wb-card--overdue { --due: var(--overdue); }
+.wb-card--today { --due: var(--today); }
+.wb-card--tomorrow { --due: var(--tomorrow); }
+.wb-card-thumb img,
+.wb-card-thumb canvas {
   width: 100%;
   height: 100%;
   object-fit: cover;
 }
-.wb-sheet-empty {
+/* 납기 색 띠 — 썸네일 맨 위 3px */
+.wb-card-thumb::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 3px;
+  background: var(--due, transparent);
+}
+.wb-card-empty {
   width: 100%;
   height: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 10px;
-  color: #71717a;
-  padding: 4px;
+  padding: 6px;
+  font-size: 10.5px;
+  color: var(--faint);
   text-align: center;
   overflow: hidden;
 }
-.wb-sheet-check {
+.wb-dv {
   position: absolute;
-  inset: 0;
+  left: 4px;
+  bottom: 4px;
+  padding: 0 5px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 16px;
+  background: rgba(24, 24, 27, 0.72);
+  color: #fff;
+}
+.wb-dv--quick { background: var(--overdue); }
+
+.wb-card--done .wb-card-thumb > :not(.wb-card-check):not(.wb-dv) { opacity: 0.45; }
+.wb-card-check {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--ink);
+  color: #fff;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(34, 197, 94, 0.35);
-  color: #fff;
 }
-.wb-sheet-check svg {
-  width: 26px;
-  height: 26px;
-  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.35));
-}
-.wb-sheet-name {
-  display: block;
-  margin-top: 3px;
-  font-size: 11px;
+.wb-card-check svg { width: 12px; height: 12px; }
+
+.wb-card-company {
+  margin-top: 6px;
+  font-size: 12px;
   font-weight: 700;
-  color: #3f3f46;
+  color: var(--ink);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.wb-sheet-meta {
-  display: flex;
-  gap: 3px;
-  margin-top: 2px;
-  flex-wrap: wrap;
-}
-.wb-due,
-.wb-dv {
-  font-size: 10px;
-  font-weight: 800;
-  padding: 0 4px;
-  border-radius: 3px;
-  line-height: 15px;
+.wb-card--done .wb-card-company { color: var(--sub); }
+.wb-card-sub {
+  margin-top: 1px;
+  font-size: 11px;
+  color: var(--sub);
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-.wb-due--overdue { background: #ef4444; color: #fff; }
-.wb-due--today { background: #f97316; color: #fff; }
-.wb-due--tomorrow { background: #fde68a; color: #78350f; }
-.wb-due--later { background: #f4f4f5; color: #52525b; }
-.wb-due--done { background: #dcfce7; color: #166534; }
-.wb-dv { background: #f4f4f5; color: #52525b; }
-.wb-dv--quick { background: #fee2e2; color: #b91c1c; }
-.wb-dv--cargo { background: #e0e7ff; color: #3730a3; }
+.wb-card-time { color: var(--ink); font-weight: 700; }
 
-@media (max-width: 860px) {
+/* ── 좁은 화면: 부서 이름 위, 두 칸 아래로 ─────── */
+@media (max-width: 900px) {
   .wb-legend { display: none; }
-  .wb-row { grid-template-columns: 1fr; }
-  .wb-half--done { border-left: none; padding-left: 0; border-top: 1px solid #e4e4e7; padding-top: 6px; }
+  .wb-lane { grid-template-columns: 1fr; }
+  .wb-dept { padding: 10px 14px 0; border-right: none; }
+  .wb-zone--done { border-left: none; border-top: 1px solid var(--line); }
+  .wb-kpis { width: 100%; }
+  .wb-kpi { flex: 1; min-width: 0; }
 }

@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import WorksheetThumbnail from "../../components/common/WorksheetThumbnail.jsx";
-import { SLOT_TO_WORKERS, getWorkerHue } from "../../data/workers.js";
+import { SLOT_TO_WORKERS } from "../../data/workers.js";
 
 // 작업현황 — 건물 보기.
 // 1~5층 건물을 크게 그리고, 층마다 부서(자리)를 한 줄씩. 한 줄 = 그 부서에 배정된 지시서를 가로로 나열:
@@ -114,94 +114,98 @@ function buildSeatWork(seat, members, orders) {
   return { soon, later, done };
 }
 
+// 같은 납기끼리 묶어 그룹 머리표를 끼우기 위한 키.
+const dueGroup = (diff) => (diff < 0 ? "overdue" : diff === 0 ? "today" : diff === 1 ? "tomorrow" : "later");
+const DUE_GROUP_LABEL = { overdue: "납기 지남", today: "오늘", tomorrow: "내일", later: "모레 이후" };
+
 function SheetCard({ item, done, onOpen }) {
   const { order, diff, at, by } = item;
   const dv = deliveryOf(order);
-  const dueKind = diff < 0 ? "overdue" : diff === 0 ? "today" : diff === 1 ? "tomorrow" : "later";
   return (
     <button
       type="button"
-      className={`wb-sheet ${done ? "wb-sheet--done" : `wb-sheet--${dueKind}`}`}
+      className={`wb-card ${done ? "wb-card--done" : `wb-card--${dueGroup(diff)}`}`}
       onClick={() => onOpen?.(order)}
       title={`${order.clientCompanyName || "-"} · ${order.title || order.orderNumber}\n납기 ${dueText(diff)} · ${dv.label}${done ? `\n${by || ""} ${hhmm(at)} 완료` : ""}`}
     >
-      <div className="wb-sheet-thumb">
+      <div className="wb-card-thumb">
         <WorksheetThumbnail
           pdfUrl={order.worksheetPdfUrl || null}
           thumbnailUrl={order.worksheetThumbnailUrl || null}
-          fallback={<div className="wb-sheet-empty">{order.title || "지시서"}</div>}
+          fallback={<div className="wb-card-empty">{order.title || "지시서"}</div>}
         />
+        <span className={`wb-dv wb-dv--${dv.tone}`}>{dv.label}</span>
         {done && (
-          <span className="wb-sheet-check" aria-hidden="true">
-            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round">
+          <span className="wb-card-check" aria-hidden="true">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
               <path d="M3.5 8.5l3 3 6-7" />
             </svg>
           </span>
         )}
       </div>
-      <span className="wb-sheet-name">{order.clientCompanyName || "-"}</span>
-      <span className="wb-sheet-meta">
-        <span className={`wb-due wb-due--${done ? "done" : dueKind}`}>{done ? `✓ ${hhmm(at)}` : dueText(diff)}</span>
-        <span className={`wb-dv wb-dv--${dv.tone}`}>{dv.label}</span>
-      </span>
+      <div className="wb-card-company">{order.clientCompanyName || "-"}</div>
+      <div className="wb-card-sub">
+        {done ? (
+          <><b className="wb-card-time">{hhmm(at)}</b> {by}</>
+        ) : (
+          order.title || order.orderNumber
+        )}
+      </div>
     </button>
   );
 }
 
-function SeatRow({ seat, orders, onOpen }) {
-  const members = SLOT_TO_WORKERS[seat.slot] || NO_MEMBERS;
-  const { soon, later, done } = useMemo(() => buildSeatWork(seat, members, orders), [seat, members, orders]);
+// 안 된 것 줄 — 납기가 바뀌는 자리마다 세로 머리표(납기 지남 / 오늘 / 내일 / 모레 이후)를 끼운다.
+function PendingStrip({ items, onOpen }) {
+  const out = [];
+  let prev = null;
+  for (const it of items) {
+    const g = dueGroup(it.diff);
+    if (g !== prev) {
+      const n = items.filter((x) => dueGroup(x.diff) === g).length;
+      out.push(
+        <div key={`g-${g}`} className={`wb-group wb-group--${g}`}>
+          <span>{DUE_GROUP_LABEL[g]}</span>
+          <b>{n}</b>
+        </div>,
+      );
+      prev = g;
+    }
+    out.push(<SheetCard key={it.order.id} item={it} done={false} onOpen={onOpen} />);
+  }
+  return out;
+}
+
+function SeatLane({ seat, work, onOpen }) {
+  const { soon, later, done } = work;
   const [showLater, setShowLater] = useState(false);
-  const urgent = soon.some((it) => it.diff <= 0);
   const pending = showLater ? [...soon, ...later] : soon;
   return (
-    <div className={`wb-row ${urgent ? "is-urgent" : soon.length === 0 ? "is-clear" : ""}`}>
-      {/* 부서 이름 + 직원 */}
-      <div className="wb-person">
-        <div className="wb-person-name">
-          {seat.label}
-          {seat.qr && <span className="wb-qr-tag" title="이 자리에 QR 기계가 있습니다">QR</span>}
-        </div>
-        <div className="wb-members">
-          {members.length === 0 ? (
-            <span className="wb-member wb-member--none">담당 없음</span>
-          ) : (
-            members.map((m) => (
-              <span key={m} className="wb-member">
-                <i style={{ background: `hsl(${getWorkerHue(m)}, 60%, 46%)` }} />
-                {m}
-              </span>
-            ))
-          )}
-        </div>
-        <div className="wb-counts">
-          <span className="wb-count wb-count--todo">남음 <b>{soon.length}</b></span>
-          <span className="wb-count wb-count--done">완료 <b>{done.length}</b></span>
-        </div>
+    <div className="wb-lane">
+      <div className="wb-dept">
+        <span className="wb-dept-name">{seat.label}</span>
+        {seat.qr && <span className="wb-qr" title="이 자리에 QR 기계가 있습니다">QR</span>}
       </div>
 
-      {/* 왼쪽 절반 — 오늘·내일 나갈 것 중 아직 안 된 것 */}
-      <div className="wb-half wb-half--todo">
+      <div className="wb-zone wb-zone--todo">
         <div className="wb-strip">
-          {pending.length === 0 && (
-            <div className="wb-strip-empty">오늘·내일 남은 작업 없음</div>
+          {pending.length === 0 ? (
+            <div className="wb-zone-empty">오늘·내일 남은 작업 없음</div>
+          ) : (
+            <PendingStrip items={pending} onOpen={onOpen} />
           )}
-          {pending.map((it) => (
-            <SheetCard key={it.order.id} item={it} done={false} onOpen={onOpen} />
-          ))}
           {later.length > 0 && (
-            <button type="button" className="wb-strip-more" onClick={() => setShowLater((v) => !v)}>
-              {showLater ? "접기" : <>모레 이후<br /><b>+{later.length}</b></>}
+            <button type="button" className="wb-more" onClick={() => setShowLater((v) => !v)}>
+              {showLater ? "접기" : <>모레 이후<b>+{later.length}</b></>}
             </button>
           )}
         </div>
       </div>
 
-      {/* 오른쪽 절반 — 완료 */}
-      <div className="wb-half wb-half--done">
+      <div className="wb-zone wb-zone--done">
         <div className="wb-strip">
           {done.length === 0 ? (
-            <div className="wb-strip-empty">아직 완료 없음</div>
+            <div className="wb-zone-empty">아직 완료 없음</div>
           ) : (
             done.map((it) => <SheetCard key={it.order.id} item={it} done onOpen={onOpen} />)
           )}
@@ -211,27 +215,79 @@ function SeatRow({ seat, orders, onOpen }) {
   );
 }
 
-export default function WorkBuilding({ orders, onOpenOrder }) {
+function Kpi({ label, value, tone, sub }) {
   return (
-    <section className="wb-building" aria-label="층별 작업 현황">
-      <div className="wb-legend">
-        <span />
-        <span>부서</span>
-        <span>오늘·내일 나갈 것 — 아직 안 됨</span>
-        <span className="wb-legend-done">완료</span>
-      </div>
-      {FLOORS.map((f) => (
-        <div className="wb-floor" key={f.floor}>
-          <div className="wb-floor-tag">{f.floor}F</div>
-          <div className="wb-floor-body">
-            {f.seats.length === 0 ? (
-              <div className="wb-floor-empty">—</div>
-            ) : (
-              f.seats.map((seat) => (
-                <SeatRow key={seat.slot} seat={seat} orders={orders} onOpen={onOpenOrder} />
-              ))
-            )}
+    <div className={`wb-kpi wb-kpi--${tone}`}>
+      <div className="wb-kpi-label">{label}</div>
+      <div className="wb-kpi-value">{value}</div>
+      {sub && <div className="wb-kpi-sub">{sub}</div>}
+    </div>
+  );
+}
+
+const WEEK = ["일", "월", "화", "수", "목", "금", "토"];
+
+export default function WorkBuilding({ orders, onOpenOrder }) {
+  // 부서별 계산은 한 번에 — 위 요약 숫자와 각 줄이 같은 결과를 쓴다.
+  const floors = useMemo(
+    () =>
+      FLOORS.filter((f) => f.seats.length > 0).map((f) => ({
+        ...f,
+        seats: f.seats.map((seat) => {
+          const members = SLOT_TO_WORKERS[seat.slot] || NO_MEMBERS;
+          return { seat, work: { members, ...buildSeatWork(seat, members, orders) } };
+        }),
+      })),
+    [orders],
+  );
+
+  const sum = useMemo(() => {
+    let soon = 0, urgent = 0, doneToday = 0, done = 0;
+    for (const f of floors) {
+      for (const { work } of f.seats) {
+        soon += work.soon.length;
+        urgent += work.soon.filter((it) => it.diff <= 0).length;
+        done += work.done.length;
+        doneToday += work.done.filter((it) => isToday(it.at)).length;
+      }
+    }
+    const pct = soon + done === 0 ? 100 : Math.round((done / (soon + done)) * 100);
+    return { soon, urgent, doneToday, pct };
+  }, [floors]);
+
+  const now = new Date();
+  return (
+    <section className="wb" aria-label="부서별 작업 현황">
+      <header className="wb-head">
+        <div>
+          <h2 className="wb-title">작업 현황</h2>
+          <div className="wb-date">
+            {now.getMonth() + 1}월 {now.getDate()}일 ({WEEK[now.getDay()]}) · 오늘·내일 나갈 지시서 기준
           </div>
+        </div>
+        <div className="wb-kpis">
+          <Kpi label="급함 (지남·오늘)" value={sum.urgent} tone={sum.urgent ? "red" : "mute"} />
+          <Kpi label="남은 작업" value={sum.soon} tone="ink" />
+          <Kpi label="오늘 완료" value={sum.doneToday} tone="ink" />
+          <Kpi label="진행률" value={`${sum.pct}%`} tone="ink" />
+        </div>
+      </header>
+
+      <div className="wb-legend">
+        <span className="wb-legend-dept">부서</span>
+        <span className="wb-legend-todo">아직 안 됨 <small>납기 빠른 순 · 퀵 › 화물/택배 › 납품·찾으러옴 › 지방화물 › 추후결정</small></span>
+        <span className="wb-legend-done">완료 <small>휴대폰 · QR</small></span>
+      </div>
+
+      {floors.map((f) => (
+        <div className="wb-floor" key={f.floor}>
+          <div className="wb-floor-head">
+            <span className="wb-floor-num">{f.floor}층</span>
+            <span className="wb-floor-line" />
+          </div>
+          {f.seats.map(({ seat, work }) => (
+            <SeatLane key={seat.slot} seat={seat} work={work} onOpen={onOpenOrder} />
+          ))}
         </div>
       ))}
     </section>
