@@ -1,6 +1,6 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import WorksheetThumbnail from "../../components/common/WorksheetThumbnail.jsx";
-import { SLOT_TO_WORKERS } from "../../data/workers.js";
+import { SLOT_TO_WORKERS, OFFICE_WORKERS } from "../../data/workers.js";
 
 // 작업현황 — 날짜별 한 화면. 그 날 나갈 지시서만.
 // 한 줄 = [발주관리 작업지시서 카드(FS·폴더·공유 버튼 뺀 것)] + [그 지시서에 배정된 부서들 점 한 줄].
@@ -21,7 +21,7 @@ const DEPARTMENTS = [
   { key: "rubber", label: "고무스카시", floor: 3, slots: ["고무스카시(CNC)"] },
   { key: "frame", label: "후레임실", floor: 1, slots: ["후레임실"] },
   { key: "paint", label: "도장실", floor: 1, slots: ["도장실"] },
-  { key: "delivery", label: "배송팀", floor: null, slots: ["배송1팀", "배송2팀", "이휘원실장"] },
+  { key: "delivery", label: "배송팀", floor: 1, slots: ["배송1팀", "배송2팀", "이휘원실장"] },
 ].map((d) => ({
   ...d,
   members: Array.from(new Set(d.slots.flatMap((s) => SLOT_TO_WORKERS[s] || []))),
@@ -197,6 +197,160 @@ function DeptTrack({ steps }) {
   );
 }
 
+// QR 기계 배치 — 자리마다 1대(2026-12-14 사용자). 기계는 그 자리 사람에 묶인다:
+// 찍으면 그 사람 이름으로 완료 → 그 사람이 속한 부서 점이 초록.
+const QR_SEATS = [
+  { floor: 5, label: "아크릴부(레이져)", slot: "아크릴부(레이져)" },
+  { floor: 4, label: "캡/일체형", slot: "캡/일체형작업실" },
+  { floor: 4, label: "시트커팅실", slot: "시트/도안실" },
+  { floor: 4, label: "에폭시", slot: "에폭시실" },
+  { floor: 4, label: "LED조립", slot: "LED조립" },
+  { floor: 1, label: "도장실", slot: "도장실" },
+  { floor: 1, label: "배송1팀", slot: "배송1팀" },
+];
+
+const FLOOR_GROUPS = [5, 4, 3, 1];
+const floorName = (f) => (f == null ? "층 없음" : `${f}층`);
+
+function InfoModal({ title, onClose, children }) {
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === "Escape") onClose(); };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  return (
+    <div className="wt-modal-back" onMouseDown={onClose}>
+      <div className="wt-modal" role="dialog" aria-modal="true" aria-label={title} onMouseDown={(e) => e.stopPropagation()}>
+        <div className="wt-modal-head">
+          <h3>{title}</h3>
+          <button type="button" className="wt-modal-close" onClick={onClose} aria-label="닫기">✕</button>
+        </div>
+        <div className="wt-modal-body">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+function QrPlacement() {
+  return (
+    <>
+      <p className="wt-modal-note">
+        자리마다 1대씩 둡니다. 기계는 그 자리 사람에 연결돼서, 찍으면 그 사람이 속한 부서 점이 모두 초록이 됩니다.
+      </p>
+      <table className="wt-table">
+        <thead>
+          <tr><th>층</th><th>자리</th><th>연결된 사람</th><th>그 사람이 속한 부서</th></tr>
+        </thead>
+        <tbody>
+          {QR_SEATS.map((q) => {
+            const people = SLOT_TO_WORKERS[q.slot] || [];
+            return (
+              <tr key={q.slot}>
+                <td className="wt-td-floor">{floorName(q.floor)}</td>
+                <td className="wt-td-strong">{q.label}</td>
+                <td>{people.length ? people.join(", ") : <span className="wt-td-none">없음</span>}</td>
+                <td className="wt-td-muted">
+                  {Array.from(new Set(people.flatMap((w) => DEPARTMENTS.filter((d) => d.members.includes(w)).map((d) => d.label)))).join(", ")}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <p className="wt-modal-foot">총 {QR_SEATS.length}대 · 기계 도착 후 설치 예정</p>
+    </>
+  );
+}
+
+function StaffRoster() {
+  const people = Array.from(new Set(DEPARTMENTS.flatMap((d) => d.members))).sort((a, b) => a.localeCompare(b, "ko"));
+  return (
+    <>
+      <h4 className="wt-modal-sub">부서별</h4>
+      <table className="wt-table">
+        <thead>
+          <tr><th>층</th><th>부서</th><th>직원</th></tr>
+        </thead>
+        <tbody>
+          {FLOOR_GROUPS.flatMap((f) =>
+            DEPARTMENTS.filter((d) => d.floor === f).map((d, i, arr) => (
+              <tr key={d.key} className={i === 0 ? "wt-tr-group" : ""}>
+                {i === 0 && <td className="wt-td-floor" rowSpan={arr.length}>{floorName(f)}</td>}
+                <td className="wt-td-strong">
+                  {d.label}
+                  {QR_SEATS.some((q) => d.slots.includes(q.slot)) && <span className="wt-qr-mini">QR</span>}
+                </td>
+                <td>{d.members.length ? d.members.join(", ") : <span className="wt-td-none">없음</span>}</td>
+              </tr>
+            )),
+          )}
+        </tbody>
+      </table>
+
+      <h4 className="wt-modal-sub">사람별</h4>
+      <table className="wt-table">
+        <thead>
+          <tr><th>직원</th><th>속한 부서</th></tr>
+        </thead>
+        <tbody>
+          {people.map((w) => (
+            <tr key={w}>
+              <td className="wt-td-strong">{w}</td>
+              <td>{DEPARTMENTS.filter((d) => d.members.includes(w)).map((d) => d.label).join(", ")}</td>
+            </tr>
+          ))}
+          {OFFICE_WORKERS.map((w) => (
+            <tr key={w}>
+              <td className="wt-td-strong">{w}</td>
+              <td className="wt-td-muted">사무실</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </>
+  );
+}
+
+// 오른쪽 위 드롭다운 — QR 기계 배치 현황 / 직원 명단.
+function InfoMenu() {
+  const [open, setOpen] = useState(false);
+  const [view, setView] = useState(null);
+  const ref = useRef(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    const onDown = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
+    const onKey = (e) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+  const pick = (v) => { setView(v); setOpen(false); };
+  return (
+    <div className="wt-info" ref={ref}>
+      <button type="button" className="wt-info-btn" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+        배치·명단 <span aria-hidden="true">▾</span>
+      </button>
+      {open && (
+        <div className="wt-info-menu" role="menu">
+          <button type="button" role="menuitem" className="wt-info-item" onClick={() => pick("qr")}>
+            <strong>QR 기계 배치 현황</strong>
+            <small>어느 자리에 기계가 있고 누구에게 연결됐는지</small>
+          </button>
+          <button type="button" role="menuitem" className="wt-info-item" onClick={() => pick("staff")}>
+            <strong>직원 명단</strong>
+            <small>부서별·사람별 소속</small>
+          </button>
+        </div>
+      )}
+      {view === "qr" && <InfoModal title="QR 기계 배치 현황" onClose={() => setView(null)}><QrPlacement /></InfoModal>}
+      {view === "staff" && <InfoModal title="직원 명단" onClose={() => setView(null)}><StaffRoster /></InfoModal>}
+    </div>
+  );
+}
+
 export default function WorkBuilding({ orders, onOpenOrder }) {
   const [day, setDay] = useState(() => {
     const t = new Date();
@@ -251,8 +405,11 @@ export default function WorkBuilding({ orders, onOpenOrder }) {
             <button type="button" className="wt-gotoday" onClick={goToday}>오늘로</button>
           )}
         </div>
-        <div className="wt-summary">
-          나갈 지시서 <b>{rows.length}</b>건 · 모든 부서 끝남 <b className="wt-summary-done">{doneCount}</b>건
+        <div className="wt-head-right">
+          <div className="wt-summary">
+            나갈 지시서 <b>{rows.length}</b>건 · 모든 부서 끝남 <b className="wt-summary-done">{doneCount}</b>건
+          </div>
+          <InfoMenu />
         </div>
       </header>
 
