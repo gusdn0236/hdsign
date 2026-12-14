@@ -1938,7 +1938,7 @@ export default function OrderAdmin({ requestType = "ORDER" }) {
       ? "editing"
       : easyformUploaded
         ? "done"
-        : efPendingNos.has(order.orderNumber)
+        : efPendingNos.has(((order.orderNumber || "").match(/\d{6}-\d{1,4}/) || [""])[0])  // '주문-261214-02' ↔ 대기 목록 '261214-02'
           ? "pending"
           : hasEstimate
             ? "draft"
