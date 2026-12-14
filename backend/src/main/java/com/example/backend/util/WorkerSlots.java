@@ -18,7 +18,7 @@ public final class WorkerSlots {
 
     private static final Map<String, List<String>> SLOT_TO_WORKERS = Map.ofEntries(
             Map.entry("캡/일체형작업실", List.of("김명수", "김진섭")),
-            Map.entry("시트/도안실", List.of("김기수", "김현우")),
+            Map.entry("시트/도안실", List.of("김기수", "김현우", "정숙자")),
             Map.entry("에폭시실", List.of("김순희", "이경숙")),
             Map.entry("아크릴/실리콘네온", List.of("신문식")),
             Map.entry("후레임실", List.of("박철진", "김철호")),
