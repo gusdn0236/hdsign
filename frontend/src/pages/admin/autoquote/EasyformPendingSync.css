@@ -511,3 +511,35 @@
 .efp-state {
   min-width: 70px;
 }
+
+/* 썸네일 안 잘리게 — 지시서는 세로 A4 비율(ws-thumb-frame 1:1.414)이라 높이는 틀에 맡기고 창도 큼직하게(사용자 2026-12-14) */
+.efp-card {
+  width: min(900px, 100%);
+}
+.efp-thumb {
+  width: 130px;
+  height: auto;
+  border: 0;
+  border-radius: 0;
+  overflow: visible;
+  background: none;
+}
+.efp-thumb .ws-thumb-frame {
+  width: 100%;
+}
+.efp-item {
+  gap: 18px;
+  padding: 14px 16px;
+}
+.efp-client {
+  font-size: 17px;
+}
+.efp-date {
+  font-size: 14px;
+}
+.efp-detail .efp-amt {
+  font-size: 16px;
+}
+.efp-detail {
+  font-size: 13px;
+}
