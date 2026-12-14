@@ -17,21 +17,21 @@ public final class WorkerSlots {
     private WorkerSlots() {}
 
     private static final Map<String, List<String>> SLOT_TO_WORKERS = Map.ofEntries(
-            Map.entry("캡/일체형작업실", List.of("김진섭", "김명수")),
-            Map.entry("시트/도안실", List.of("김현우")),
-            Map.entry("에폭시실", List.of("이경숙", "김순희")),
+            Map.entry("캡/일체형작업실", List.of("김명수", "김진섭")),
+            Map.entry("시트/도안실", List.of("김기수", "김현우")),
+            Map.entry("에폭시실", List.of("김순희", "이경숙")),
             Map.entry("아크릴/실리콘네온", List.of("신문식")),
-            Map.entry("후레임실", List.of("박철진")),
+            Map.entry("후레임실", List.of("박철진", "김철호")),
             Map.entry("도장실", List.of("왕종길")),
-            Map.entry("레이져용접", List.of("김길수")),
+            Map.entry("레이져용접", List.of("김민우", "김길수")),
             Map.entry("최창영부장", List.of("김민우")),
-            Map.entry("조립부", List.of("이휘원")),
+            Map.entry("조립부", List.of("김현우")),
             Map.entry("아크릴부(레이져)", List.of("이재호")),
-            Map.entry("배송1팀", List.of("이창율")),
-            Map.entry("배송2팀", List.of()),
+            Map.entry("배송1팀", List.of("이휘원")),
+            Map.entry("배송2팀", List.of("이휘원")),
             Map.entry("홍철웅팀장", List.of()),
             Map.entry("LED조립", List.of("정숙자")),
-            Map.entry("고무스카시(CNC)", List.of("신문식")),
+            Map.entry("고무스카시(CNC)", List.of("신문식", "김민우")),
             Map.entry("이휘원실장", List.of("이휘원"))
     );
 

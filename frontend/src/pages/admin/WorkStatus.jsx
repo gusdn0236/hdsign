@@ -10,6 +10,8 @@ import {
 } from "../../data/workers.js";
 import "./OrderAdmin.css";
 import "./WorkStatus.css";
+import WorkBuilding from "./WorkBuilding.jsx";
+import "./WorkBuilding.css";
 
 const BASE_URL = import.meta.env.VITE_API_URL || "http://localhost:8080";
 const WEEKDAY_KO = ["일", "월", "화", "수", "목", "금", "토"];
@@ -398,6 +400,9 @@ export default function WorkStatus() {
   // 한 worksheet = 카드 1개. 카드 안에 완료자/대기자 두 그룹을 큼직한 칩으로 묶어 표시.
   // 한 명이라도 완료한 worksheet 만 작업현황에 노출(아직 아무도 안 누른 건 발주관리에 있음).
   const [cards, setCards] = useState([]);
+  // 건물 보기용 원본 주문 목록 + 건물에서 연 지시서 상세(완료 카드 목록과 별개라 이전/다음 없음).
+  const [orders, setOrders] = useState([]);
+  const [buildingDetail, setBuildingDetail] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [period, setPeriod] = useState("today");
@@ -413,6 +418,7 @@ export default function WorkStatus() {
       if (!res.ok) throw new Error("작업 목록을 불러오지 못했습니다.");
       const data = await res.json();
       const list = Array.isArray(data) ? data : [];
+      setOrders(list);
       const built = [];
       for (const o of list) {
         if (o.requestType !== "ORDER") continue;
@@ -509,6 +515,18 @@ export default function WorkStatus() {
 
   return (
     <div className="work-status-page">
+      <WorkBuilding
+        orders={orders}
+        onOpenOrder={(o) => {
+          const wcs = Array.isArray(o.workerCompletions) ? o.workerCompletions : [];
+          const completed = wcs
+            .filter((c) => c?.worker && c?.completedAt)
+            .sort((a, b) => new Date(a.completedAt).getTime() - new Date(b.completedAt).getTime());
+          const slotWorkers = getWorkersForSlots(o.departmentSlots);
+          const extras = completed.filter((c) => !slotWorkers.includes(c.worker)).map((c) => c.worker);
+          setBuildingDetail({ order: o, completed, roster: [...slotWorkers, ...extras] });
+        }}
+      />
       <div className="ws-tabs">
         {PERIOD_TABS.map((t) => (
           <button
@@ -695,6 +713,17 @@ export default function WorkStatus() {
           onPrev={() => setDetailOrderId(visible[detailIndex - 1]?.order.id ?? null)}
           onNext={() => setDetailOrderId(visible[detailIndex + 1]?.order.id ?? null)}
           onClose={() => setDetailOrderId(null)}
+        />
+      )}
+
+      {buildingDetail && (
+        <WorkStatusDetailModal
+          card={buildingDetail}
+          hasPrev={false}
+          hasNext={false}
+          onPrev={() => {}}
+          onNext={() => {}}
+          onClose={() => setBuildingDetail(null)}
         />
       )}
     </div>
