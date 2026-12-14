@@ -895,8 +895,7 @@ export default function WorksheetViewer() {
         }
     };
 
-    // [작업완료] — 본인 작업이 끝났음을 신고. 성공 시 다음 지시서로 자동 이동(검토 흐름 유지).
-    // 다음이 없으면 이전, 둘 다 없으면 목록으로. 완료한 건은 siblings 에서 제거해 다시 잡지 않음.
+    // [작업완료] — 본인 작업이 끝났음을 신고. 성공해도 이 지시서에 그대로 머물고 버튼만 '완료됨'.
     // confirm 다이얼로그는 호출 측(CompletionConfirmModal) 에서 처리한다.
     const handleWorkerComplete = async () => {
         if (completing) return;
@@ -920,16 +919,16 @@ export default function WorksheetViewer() {
                 const body = await res.json().catch(() => ({}));
                 throw new Error(body.message || '작업완료 신고에 실패했습니다.');
             }
-            const filteredSiblings = siblings.filter((s) => s !== orderNumber);
-            const nextOrder = nextSibling || prevSibling;
-            if (nextOrder) {
-                navigate(`/m/worksheets/${encodeURIComponent(nextOrder)}`, {
-                    state: { siblings: filteredSiblings },
-                    replace: true,
-                });
-            } else {
-                navigate('/m/worksheets');
-            }
+            // 완료해도 그 지시서에 그대로 머문다(사용자 2026-12-14) — 예전엔 다음 지시서로 자동 이동했다.
+            // 버튼은 바로 '완료됨'으로 바뀌도록 화면의 완료 기록만 먼저 채운다(목록은 다음 갱신 때 반영).
+            const completedAt = new Date().toISOString();
+            setDetail((d) => (d ? {
+                ...d,
+                workerCompletions: [
+                    ...(Array.isArray(d.workerCompletions) ? d.workerCompletions.filter((c) => c.worker !== worker) : []),
+                    { worker, completedAt },
+                ],
+            } : d));
         } catch (err) {
             setCompleteError(err.message || '작업완료 처리 중 오류');
         } finally {
