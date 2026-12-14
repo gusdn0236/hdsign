@@ -243,6 +243,14 @@ function getNextStatus(status) {
 // 으로 좁혀져 분기 코드를 최소화할 수 있다.
 export default function OrderAdmin({ requestType = "ORDER" }) {
   const { token } = useAuth();
+  // 이지폼 [아니오]로 지시서만 연결해 둔(연결 대기중) 주문번호 — 카드를 임시저장처럼 노랗게(사용자 2026-12-14).
+  // 목록은 EasyformPendingSync 가 불러와 'hd:efpending-list' 로 알려 줌.
+  const [efPendingNos, setEfPendingNos] = useState(() => new Set(window.__hdEfPendingNos || []));
+  useEffect(() => {
+    const on = (e) => setEfPendingNos(new Set(e.detail || []));
+    window.addEventListener("hd:efpending-list", on);
+    return () => window.removeEventListener("hd:efpending-list", on);
+  }, []);
   const isOrderPage = requestType === "ORDER";
   const pageTitle = isOrderPage ? "발주 관리" : "견적 관리";
   const [orders, setOrders] = useState([]);
@@ -1930,9 +1938,11 @@ export default function OrderAdmin({ requestType = "ORDER" }) {
       ? "editing"
       : easyformUploaded
         ? "done"
-        : hasEstimate
-          ? "draft"
-          : "none";
+        : efPendingNos.has(order.orderNumber)
+          ? "pending"
+          : hasEstimate
+            ? "draft"
+            : "none";
     const showStmtStatus = isStatementView || stmtState !== "none";
     // [확인요청] — 임시저장&확인필요(사용자 2026-11-26). 카드 색은 임시저장 그대로, 우측 상단 빨간 느낌표만.
     // 작성완료(초록)여도 느낌표만 붙음(사용자 2026-11-26)
@@ -1946,7 +1956,7 @@ export default function OrderAdmin({ requestType = "ORDER" }) {
       <div
         key={order.id}
         data-order-company={order.clientCompanyName || ""}
-        className={`order-card order-card--v2 order-card--${typeKey} oc2-st-${isStatementView ? stmtState : "none"} ${editingHolder ? "oc2-editing" : ""} ${isTrash ? "order-card--trash" : ""} ${checked ? "order-card--checked" : ""}`}
+        className={`order-card order-card--v2 order-card--${typeKey} oc2-st-${isStatementView ? (stmtState === "pending" ? "draft oc2-st-pending" : stmtState) : "none"} ${editingHolder ? "oc2-editing" : ""} ${isTrash ? "order-card--trash" : ""} ${checked ? "order-card--checked" : ""}`}
         onClick={openCard}
         role="button"
         tabIndex={0}
@@ -2088,6 +2098,14 @@ export default function OrderAdmin({ requestType = "ORDER" }) {
                     <path d="M8 1.5a6.5 6.5 0 0 1 0 13z" fill="currentColor" />
                   </svg>
                   {needsReview ? "임시저장&확인필요" : "임시저장"}
+                </span>
+              ) : stmtState === "pending" ? (
+                <span className="oc2-pill oc2-pill--draft" title="이지폼에 작성은 완료됐고, 홈페이지에 연결만 하면 돼요">
+                  <svg viewBox="0 0 16 16" aria-hidden="true">
+                    <circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" strokeWidth="2" />
+                    <path d="M8 4.5V8l2.3 1.6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+                  </svg>
+                  연결 대기중
                 </span>
               ) : stmtState === "editing" ? (
                 <span className="oc2-pill oc2-pill--editing" title={`${editingHolder}님이 명세서를 작성 중입니다`}>

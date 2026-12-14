@@ -88,7 +88,12 @@ export default function EasyformPendingSync({ token, onSaved }: { token: string 
 
   const reload = useCallback(async () => {
     try {
-      setItems(await getEasyformPending(token));
+      const xs = await getEasyformPending(token);
+      setItems(xs);
+      // 지시서 카드 '연결 대기중' 노란 표시용(OrderAdmin 이 받음, 사용자 2026-12-14)
+      const nos = xs.flatMap((x) => x.orderNumbers);
+      (window as unknown as { __hdEfPendingNos?: string[] }).__hdEfPendingNos = nos;
+      window.dispatchEvent(new CustomEvent('hd:efpending-list', { detail: nos }));
     } catch {
       /* 다음에 다시 */
     }
