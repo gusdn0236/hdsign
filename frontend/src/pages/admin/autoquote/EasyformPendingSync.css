@@ -411,7 +411,7 @@
 .efp-foot {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: center;
   gap: 8px;
   padding: 14px 24px;
   border-top: 1px solid #f1f5f9;
@@ -460,4 +460,54 @@
 .efp-b:disabled {
   opacity: 0.45;
   cursor: default;
+}
+
+/* 체크박스 줄 — 왼쪽 사진·거래처·발행일 / 오른쪽 세부(사용자 2026-12-14) */
+.efp-item {
+  cursor: default;
+}
+.efp-check {
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: #0a7d8c;
+  cursor: pointer;
+}
+.efp-item:has(.efp-check) {
+  cursor: pointer;
+}
+.efp-item.off {
+  opacity: 0.45;
+}
+.efp-info {
+  gap: 4px;
+}
+.efp-client {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 15px;
+  font-weight: 700;
+  color: #111827;
+}
+.efp-date {
+  font-size: 13px;
+  color: #6b7280;
+}
+.efp-detail {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  flex-shrink: 0;
+  font-size: 12px;
+  color: #9ca3af;
+  text-align: right;
+}
+.efp-detail .efp-amt {
+  font-size: 14px;
+}
+.efp-state {
+  min-width: 70px;
 }

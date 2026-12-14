@@ -111,7 +111,7 @@ export default function EasyformPendingSync({ token, onSaved }: { token: string 
       <button
         type="button"
         className="efp-btn"
-        title="이지폼에서 [아니오]로 지시서만 연결해 둔 명세서를 한꺼번에 홈페이지에 반영해요"
+        title="이지폼에 작성은 했는데 홈페이지에는 나중에 연결하기로 한 명세서"
         onClick={async () => {
           const p = await probeEasyformAgent();
           if (!p?.easyform) {
@@ -121,7 +121,7 @@ export default function EasyformPendingSync({ token, onSaved }: { token: string 
           setOpen(true);
         }}
       >
-        🧾 반영 대기 <b>{items.length}</b>
+        🧾 명세서 연결 대기중 <b>{items.length}</b>
       </button>
       {open && (
         <PendingModal
@@ -184,16 +184,16 @@ function PendingModal({
 
   const set = (id: number, s: ItemState) => setState((x) => ({ ...x, [id]: s }));
 
-  const remove = async (p: EasyformPendingLink) => {
-    if (!confirm(`${fmtDay(p.efDate)} ${p.efClient || ''} ${won(p.efTotal)} 명세서를 반영 대기에서 뺄까요?\n(이지폼·홈페이지는 그대로예요)`)) return;
-    try {
-      await deleteEasyformPending(token, p.id);
-      setList((xs) => xs.filter((x) => x.id !== p.id));
-      onChanged();
-    } catch (e) {
-      alert((e as Error).message);
-    }
-  };
+  // 체크 해제 = 이번엔 연결 안 함(목록엔 그대로 남음). 휴지통으로 지우면 영영 못 반영해서 체크박스로(사용자 2026-12-14).
+  const [off, setOff] = useState<Set<number>>(new Set());
+  const toggle = (id: number) =>
+    setOff((x) => {
+      const n = new Set(x);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
+  const pickN = list.filter((p) => !off.has(p.id)).length;
 
   /** 워처 일괄 작업 하나 — 끝날 때까지 상태를 넘겨 준다. */
   const runJob = async (body: Parameters<typeof startEfBulk>[0], onStatus?: (st: EfBulkStatus) => Promise<void> | void) => {
@@ -223,7 +223,7 @@ function PendingModal({
     stopRef.current = false;
     setPhase('run');
     setFatal('');
-    const todo = [...list];
+    const todo = list.filter((p) => !off.has(p.id));
     todo.forEach((p) => set(p.id, { kind: 'wait' }));
     try {
       // ① 목록 뽑기 — 대기 건 발행일 범위만
@@ -383,28 +383,15 @@ function PendingModal({
   const running = phase === 'run' || phase === 'assign';
 
   return (
-    <div className="efp-overlay" role="dialog" aria-modal="true" aria-label="반영 대기 한꺼번에 반영">
+    <div className="efp-overlay" role="dialog" aria-modal="true" aria-label="연결 대기중">
       <div className={`efp-card${phase === 'assign' ? ' wide' : ''}`}>
         <header className="efp-head">
           <div className="efp-head-main">
             <h2>
-              반영 대기 <em>{list.length}</em>건
+              연결 대기중 <em>{list.length}</em>
             </h2>
             {phase === 'list' ? (
-              <>
-                <p>지시서만 연결해 둔 이지폼 명세서예요. 반영을 시작하면 한 건씩 이렇게 진행돼요.</p>
-                <ol className="efp-steps">
-                  <li>
-                    <i>1</i>이지폼에서 열어 읽기
-                  </li>
-                  <li>
-                    <i>2</i>비고에 주문번호 적기
-                  </li>
-                  <li>
-                    <i>3</i>홈페이지 명세서에 반영
-                  </li>
-                </ol>
-              </>
+              <p>이지폼에 작성은 했는데 홈페이지에는 나중에 연결하기로 한 것들이에요.</p>
             ) : phase === 'done' ? (
               <p className={`efp-sum${fails.length ? ' warn' : ''}`}>
                 {fails.length
@@ -447,7 +434,21 @@ function PendingModal({
               const s = state[p.id];
               const client = p.efClient || orders.get(p.orderNumbers[0])?.clientCompanyName || '거래처 모름';
               return (
-                <li key={p.id} className={`efp-item${s ? ` ${s.kind}` : ''}`}>
+                <li
+                  key={p.id}
+                  className={`efp-item${s ? ` ${s.kind}` : ''}${off.has(p.id) ? ' off' : ''}`}
+                  onClick={phase === 'list' ? () => toggle(p.id) : undefined}
+                >
+                  {phase === 'list' && (
+                    <input
+                      type="checkbox"
+                      className="efp-check"
+                      checked={!off.has(p.id)}
+                      onChange={() => toggle(p.id)}
+                      onClick={(e) => e.stopPropagation()}
+                      aria-label={`${client} 연결하기`}
+                    />
+                  )}
                   <div className="efp-thumbs">
                     {p.orderNumbers.map((no) => {
                       const o = orders.get(no);
@@ -463,26 +464,16 @@ function PendingModal({
                     })}
                   </div>
                   <div className="efp-info">
-                    <div className="efp-title">
-                      <b>{client}</b>
-                      <span className={`efp-biz ${p.efBiz}`}>{bizLabel(p.efBiz)}</span>
-                      {p.orderNumbers.length > 1 && <span className="efp-merged">합친 명세서</span>}
-                    </div>
-                    <div className="efp-facts">
-                      <span>{fmtDay(p.efDate)} 발행</span>
-                      <span className="efp-amt">{won(p.efTotal)}</span>
-                    </div>
-                    <div className="efp-meta">
-                      <span className="efp-nos">{p.orderNumbers.join(' · ')}</span>
-                      {(p.editorName || p.createdAt) && (
-                        <span>
-                          {[p.editorName, p.createdAt ? p.createdAt.replace('T', ' ').slice(5, 16).replace('-', '/') : '']
-                            .filter(Boolean)
-                            .join(' · ')}{' '}
-                          연결
-                        </span>
-                      )}
-                    </div>
+                    <b className="efp-client">{client}</b>
+                    <span className="efp-date">{fmtDay(p.efDate)} 발행</span>
+                  </div>
+                  <div className="efp-detail">
+                    <span className="efp-amt">{won(p.efTotal)}</span>
+                    <span>
+                      {bizLabel(p.efBiz)}
+                      {p.orderNumbers.length > 1 ? ` · 합친 명세서` : ''}
+                    </span>
+                    <span className="efp-nos">{p.orderNumbers.join(' · ')}</span>
                   </div>
                   {s && (
                     <div className={`efp-state ${s.kind}`}>
@@ -493,24 +484,10 @@ function PendingModal({
                       {s.kind === 'ok' && s.warn && <small>{s.warn}</small>}
                     </div>
                   )}
-                  {phase === 'list' && (
-                    <button type="button" className="efp-del" onClick={() => remove(p)} title="반영 대기에서 빼기" aria-label="반영 대기에서 빼기">
-                      <svg viewBox="0 0 24 24" aria-hidden="true">
-                        <path
-                          d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 002 2h6a2 2 0 002-2l1-12M9 7V5a1 1 0 011-1h4a1 1 0 011 1v2"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="1.8"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                        />
-                      </svg>
-                    </button>
-                  )}
                 </li>
               );
             })}
-            {!list.length && <li className="efp-empty">반영 대기 명세서가 없어요.</li>}
+            {!list.length && <li className="efp-empty">연결 대기중인 명세서가 없어요.</li>}
           </ul>
         )}
 
@@ -536,18 +513,11 @@ function PendingModal({
         <footer className="efp-foot">
           {phase === 'list' ? (
             <>
-              <span className="efp-note">
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" strokeWidth="1.8" />
-                  <path d="M12 8v5M12 16.5v.01" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-                </svg>
-                이지폼 명세서 창은 모두 닫고 시작해 주세요. 진행 중엔 이지폼을 만지지 마세요.
-              </span>
+              <button type="button" className="efp-b primary" disabled={!pickN} onClick={() => void start()}>
+                연결하기{pickN && pickN < list.length ? ` (${pickN}건)` : ''}
+              </button>
               <button type="button" className="efp-b ghost" onClick={onClose}>
                 닫기
-              </button>
-              <button type="button" className="efp-b primary" disabled={!list.length} onClick={() => void start()}>
-                {list.length}건 반영 시작
               </button>
             </>
           ) : phase === 'assign' && assigning ? (
