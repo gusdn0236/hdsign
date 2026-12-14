@@ -533,11 +533,6 @@ body:has(.wsv-page) {
 .wsv-caret { width: 12px !important; height: 12px !important; opacity: 0.7; transition: transform 0.15s ease; }
 .wsv-action-photo.is-open .wsv-caret { transform: rotate(180deg); }
 /* 위로 펼쳐지는 사진 메뉴 */
-.wsv-photo-menu-backdrop {
-    position: fixed;
-    inset: 0;
-    z-index: 1;
-}
 .wsv-photo-menu {
     position: absolute;
     left: 0;

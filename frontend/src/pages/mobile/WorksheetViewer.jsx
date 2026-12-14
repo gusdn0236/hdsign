@@ -136,6 +136,8 @@ export default function WorksheetViewer() {
     const [chromeVisible, setChromeVisible] = useState(true);
     // 하단 [사진 ▾] 메뉴 — 사진보기/사진찍기/사진선택을 한 버튼으로 묶음(사용자 2026-12-14).
     const [photoMenuOpen, setPhotoMenuOpen] = useState(false);
+    // 메뉴를 닫으려고 누른 탭이 지시서 탭(위아래 바 숨기기)으로도 처리되지 않게 하는 표시.
+    const photoMenuDismissRef = useRef(false);
     const stageTapTimerRef = useRef(null);
     const [worker, setWorker] = useState(() => getStoredWorker());
     const [showWorkerModal, setShowWorkerModal] = useState(false);
@@ -332,12 +334,33 @@ export default function WorksheetViewer() {
         if (stageTapTimerRef.current) clearTimeout(stageTapTimerRef.current);
     }, []);
 
+    // [사진 ▾] 메뉴가 열려 있을 때 메뉴 밖 아무 곳이나 누르면 닫는다.
+    // (투명 덮개는 하단바의 backdrop-filter 때문에 하단바 크기만 덮어서 지시서 쪽 탭을 못 받았음.)
+    useEffect(() => {
+        if (!photoMenuOpen) return undefined;
+        const onDown = (e) => {
+            const t = e.target;
+            if (t instanceof Element && t.closest('.wsv-photo-menu-wrap')) return;
+            setPhotoMenuOpen(false);
+            photoMenuDismissRef.current = true;
+            // 지시서가 아닌 곳(상단바 등)을 눌러 닫았으면 표시가 남지 않게 잠시 뒤 풀어 준다.
+            // (메뉴가 닫히며 이 effect 가 정리돼도 이 타이머는 그대로 돌아야 하므로 정리하지 않음)
+            setTimeout(() => { photoMenuDismissRef.current = false; }, 700);
+        };
+        document.addEventListener('pointerdown', onDown, true);
+        return () => document.removeEventListener('pointerdown', onDown, true);
+    }, [photoMenuOpen]);
+
     // PDF 영역 한 번 탭 → 상단/하단 chrome(주문번호바, 액션바) 토글.
     // react-zoom-pan-pinch 가 패닝/핀치 중에는 click 합성을 막아주므로 여기엔 단순 탭만 들어온다.
     // 더블탭(줌 토글) 과 충돌하지 않도록 280ms 디바운스: 두 번째 탭이 빠르게 오면 단발 탭 액션은
     // 취소(=라이브러리가 doubleClick 줌으로 처리하도록 양보).
     // 스와이프로 인해 발생한 합성 click 은 swipeNavigatedRef 로 차단.
     const handleStageTap = useCallback((e) => {
+        if (photoMenuDismissRef.current) {
+            photoMenuDismissRef.current = false;
+            return;
+        }
         if (swipeNavigatedRef.current) {
             swipeNavigatedRef.current = false;
             return;
@@ -1242,11 +1265,6 @@ export default function WorksheetViewer() {
                 <div className="wsv-photo-menu-wrap">
                     {photoMenuOpen && (
                         <>
-                            <div
-                                className="wsv-photo-menu-backdrop"
-                                onClick={() => setPhotoMenuOpen(false)}
-                                onTouchEnd={tapHandler(() => setPhotoMenuOpen(false))}
-                            />
                             <div className="wsv-photo-menu" role="menu">
                                 <button
                                     type="button"
