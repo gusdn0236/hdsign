@@ -16,6 +16,7 @@ import FitWorksheet from '../scrap/FitWorksheet';
 import '../OrderAdmin.css'; // 지시서 고르기 카드 = 명세서 탭 카드와 같은 모양
 import { useAuth } from '../../../context/AuthContext';
 import {
+  createEasyformPending,
   findOrdersByNumbers,
   getEasyformCandidates,
   getEstimate,
@@ -31,7 +32,8 @@ import {
   stampEfAuto,
   type EfAutoEvent,
 } from './data/easyformClient';
-import { bandOwners, clientSim, efRowsToGrid, normClient, rememberClientAlias } from './data/efMatch';
+import { clientSim, efRowsToGrid, normClient, rememberClientAlias } from './data/efMatch';
+import EfAssignRows, { assignPlaces as placesOf, countOwn, initialOwn } from './EfAssignRows';
 import './EasyformAutoSync.css';
 import { FailCopyButton } from '../../../components/common/FailCopy';
 import { FAIL_COPY_GUIDE, isExpectedMiss } from '../../../utils/failReport';
@@ -115,11 +117,6 @@ function sameSig(r: any): string {
   return [t(r?.품목코드), t(r?.품목), t(r?.규격), q, p].join('\u0001');
 }
 
-/** 내용 있는 줄(워처 bulk._has_content 와 같은 규칙) — 빈 줄은 시작 줄로 못 고름 */
-function hasContent(r: { item_code?: string; item?: string; spec?: string; unit_price?: string }): boolean {
-  return [r.item_code, r.item, r.spec].some((v) => (v || '').trim()) || !['', '0'].includes((r.unit_price || '').trim());
-}
-
 interface Ranked {
   o: EasyformCandidateOrder;
   sim: number;
@@ -146,7 +143,9 @@ export default function EasyformAutoSyncModal({ ev, token, more, onClose: drop }
   const tk = token || ctxToken;
   // 비고에 번호가 있어도 바로 반영하지 않고 매번 지시서를 확인(사용자 2026-11-24) — 같은 지시서면 그대로,
   // 이 명세서를 같이 쓰는 지시서가 있으면 더 골라 합친 명세서로 묶는다.
-  const [phase, setPhase] = useState<Phase>(ev.nos.length ? 'confirm' : 'pick');
+  // ev.quick = 이지폼 질문창에서 [아니오] — 표는 안 읽었고 지시서만 골라 연결해 둔다(반영은 나중에 한꺼번에, 사용자 2026-12-14)
+  const quick = !!ev.quick;
+  const [phase, setPhase] = useState<Phase>(ev.nos.length && !quick ? 'confirm' : 'pick');
   const [cands, setCands] = useState<EasyformCandidateOrder[] | null>(null); // null = 불러오는 중
   const [days, setDays] = useState(7);
   const [showAll, setShowAll] = useState(false);
@@ -194,7 +193,6 @@ export default function EasyformAutoSyncModal({ ev, token, more, onClose: drop }
     [ev.rows],
   );
   const grid = useMemo(() => pairs.map((p) => p.g), [pairs]);
-  const contentRows = useMemo(() => ev.rows.map((r, i) => ({ r, i })).filter(({ r }) => hasContent(r)), [ev.rows]);
   const sum = useMemo(() => grid.reduce((a, r) => a + (Number(r.공급가액) || 0), 0), [grid]);
 
   // 이 창이 떠 있는 동안 뒤 홈페이지는 스크롤 안 되게(끝까지 내리면 뒤가 따라 내려가던 것 — 사용자 2026-11-24)
@@ -296,6 +294,41 @@ export default function EasyformAutoSyncModal({ ev, token, more, onClose: drop }
     },
     [ev, tk],
   );
+
+  /** [아니오] 경로 — 지시서만 연결해 둔다(표 읽기·비고 적기·홈페이지 반영은 나중에 [반영 대기]에서 한꺼번에). */
+  const linkSave = useCallback(
+    async (orders: EasyformCandidateOrder[]) => {
+      setPhase('saving');
+      const nos = orders.map((o) => orderNoCore(o.orderNumber));
+      try {
+        await createEasyformPending(tk, {
+          efBiz: ev.biz,
+          efBizName: ev.bizName,
+          efDate: ev.date,
+          efTotal: ev.total,
+          efClient: ev.client,
+          efBizNo: ev.bizNo,
+          firstItem: ev.firstItem,
+          orderNumbers: nos,
+        });
+        if (ev.client && orders.length === 1) rememberClientAlias(orders[0].clientCompanyName, ev.client);
+        window.dispatchEvent(new CustomEvent('hd:efpending-changed'));
+        setMsg({ main: '지시서를 연결해 뒀어요', sub: `${nos.join(', ')} · 반영은 명세서 탭 [반영 대기]에서 한꺼번에 해요` });
+        setPhase('done');
+      } catch (e) {
+        setMsg({ main: '연결을 저장하지 못했어요', sub: (e as Error).message });
+        setPhase('error');
+      }
+    },
+    [ev, tk],
+  );
+
+  // 연결만 한 건은 빨리 이지폼으로 돌려보낸다(급할 때 쓰는 길이라 — 사용자 2026-12-14). 실패는 그대로 둠.
+  useEffect(() => {
+    if (!quick || phase !== 'done') return undefined;
+    const t = setTimeout(onClose, 1200);
+    return () => clearTimeout(t);
+  }, [quick, phase, onClose]);
 
   // ① 비고에 번호 → 홈페이지 저장본과 비교: 밑에 번호 없는 새 줄이 붙었으면 묻고, 아니면 바로 반영.
   useEffect(() => {
@@ -458,6 +491,10 @@ export default function EasyformAutoSyncModal({ ev, token, more, onClose: drop }
     }
     if (phase === 'pick') {
       if (!extra.length) return;
+      if (quick) {
+        void linkSave(extra); // 여러 개여도 줄 나누기는 나중에(한꺼번에 반영할 때)
+        return;
+      }
       const nos = extra.map((o) => orderNoCore(o.orderNumber));
       if (extra.length > 1) {
         startAssign(extra, nos);
@@ -476,71 +513,11 @@ export default function EasyformAutoSyncModal({ ev, token, more, onClose: drop }
 
   // ── 지시서마다 시작 줄 고르기 ──
   function startAssign(orders: EasyformCandidateOrder[], orderNumbers: string[]) {
-    // 비고에 이미 적힌 구간(그 번호부터 다음 번호 전까지 / 여러 줄에 적힌 번호는 그 줄들)을 미리 골라 둔다
-    const nos = orders.map((o) => orderNoCore(o.orderNumber));
-    const band = bandOwners(ev.rows.map((r) => r.remark || ''), nos);
-    const own: Record<number, number> = {};
-    contentRows.forEach(({ i }) => {
-      const k = band[i] ? nos.indexOf(band[i] as string) : -1;
-      if (k >= 0) own[i] = k;
-    });
-    setAssign({ orders, own, step: 0, orderNumbers });
+    setAssign({ orders, own: initialOwn(ev.rows, orders), step: 0, orderNumbers });
     setPhase('assign');
   }
-  // 드래그 — 누른 줄(anchor)부터 지금 줄까지(표 순서). 놓을 때 적용: 그 범위가 전부 이 지시서면 해제, 아니면 전부 선택.
-  const [drag, setDrag] = useState<{ a: number; b: number } | null>(null);
-  const dragRef = useRef<{ a: number; b: number } | null>(null);
-  const applyRange = (a: number, b: number) =>
-    setAssign((x) => {
-      if (!x) return x;
-      const lo = Math.min(a, b);
-      const hi = Math.max(a, b);
-      const rows = contentRows.slice(lo, hi + 1).map((c) => c.i);
-      const own = { ...x.own };
-      const allMine = rows.every((i) => own[i] === x.step);
-      rows.forEach((i) => {
-        if (allMine) delete own[i];
-        else own[i] = x.step; // 다른 지시서 줄이었으면 이 지시서로 옮김
-      });
-      return { ...x, own };
-    });
-  useEffect(() => {
-    if (!drag) return undefined;
-    const up = () => {
-      const d = dragRef.current;
-      dragRef.current = null;
-      setDrag(null);
-      if (d) applyRange(d.a, d.b);
-    };
-    window.addEventListener('mouseup', up);
-    return () => window.removeEventListener('mouseup', up);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [!!drag]);
-  const owners = useMemo(() => {
-    const out = new Map<number, number>();
-    if (assign) Object.entries(assign.own).forEach(([i, k]) => out.set(Number(i), k));
-    return out;
-  }, [assign]);
-  const countOf = (k: number) => (assign ? Object.values(assign.own).filter((x) => x === k).length : 0);
+  const countOf = (k: number) => (assign ? countOwn(assign.own, k) : 0);
   const assignDone = !!assign && assign.orders.every((_, k) => countOf(k) > 0);
-  /** 이지폼 비고에 적을 곳. 지시서 줄이 한 덩어리이고 바로 밑이 끝이거나 다른 지시서 줄이면 첫 줄에만(밑으로 이어짐),
-   *  아니면(떨어져 있거나 밑에 안 고른 줄) 고른 줄마다 적는다 — 명세서 화면 구간(bandOwners)과 같은 규칙. */
-  const assignPlaces = (a: Assign) => {
-    const pos = new Map(contentRows.map((c, n) => [c.i, n]));
-    const places: { row: number; no: string }[] = [];
-    a.orders.forEach((o, k) => {
-      const no = orderNoCore(o.orderNumber);
-      const rows = contentRows.filter((c) => a.own[c.i] === k).map((c) => c.i);
-      if (!rows.length) return;
-      const first = pos.get(rows[0]) as number;
-      const last = pos.get(rows[rows.length - 1]) as number;
-      const oneRun = last - first + 1 === rows.length;
-      const next = contentRows[last + 1];
-      const closed = !next || a.own[next.i] != null;
-      (oneRun && closed ? [rows[0]] : rows).forEach((row) => places.push({ row, no }));
-    });
-    return places.sort((x, y) => x.row - y.row);
-  };
   const assignNext = () => {
     if (!assign) return;
     if (assign.step < assign.orders.length - 1) {
@@ -551,7 +528,7 @@ export default function EasyformAutoSyncModal({ ev, token, more, onClose: drop }
       setAssign({ ...assign, step: assign.orders.findIndex((_, k) => countOf(k) === 0) });
       return;
     }
-    const places = assignPlaces(assign);
+    const places = placesOf(ev.rows, assign.orders, assign.own);
     // 비고 번호 자리가 지금과 똑같으면(구간 안 바꿈) 적을 게 없음 → 예전처럼 내용만 비교(같으면 '이미 같아요')
     const nos = assign.orders.map((o) => orderNoCore(o.orderNumber));
     const unchanged = ev.rows.every((r, i) => {
@@ -570,14 +547,18 @@ export default function EasyformAutoSyncModal({ ev, token, more, onClose: drop }
   const choosing = phase === 'pick' || phase === 'confirm' || (phase === 'added' && other); // 지시서 카드 목록을 보여줄 때
   const title =
     phase === 'pick' || phase === 'confirm'
-      ? '명세서에 포함된 지시서를 모두 골라주세요.'
+      ? quick
+        ? '명세서에 포함된 지시서를 골라주세요 — 연결만 해 둬요'
+        : '명세서에 포함된 지시서를 모두 골라주세요.'
       : phase === 'assign' && assign
         ? `${assign.step + 1}번째 지시서 — 해당되는 줄을 클릭 or 드래그해서 선택해주세요`
         : phase === 'added'
         ? `추가한 ${added?.count}줄은 어느 지시서 건가요?`
         : phase === 'done' || phase === 'error'
           ? msg.main
-          : '홈페이지에 반영하는 중…';
+          : quick
+            ? '연결하는 중…'
+            : '홈페이지에 반영하는 중…';
   const who = ev.client || added?.base.clientCompanyName || '';
   const price = (v: string) => (v ? `${Number(v.replace(/,/g, '')).toLocaleString('ko-KR')}원` : '');
   const preview = useMemo(
@@ -736,118 +717,14 @@ export default function EasyformAutoSyncModal({ ev, token, more, onClose: drop }
             </table>
           </section>
         ) : phase === 'pick' || phase === 'confirm' ? null : phase === 'assign' && assign ? (
-          <section className="efas-assign" aria-label="지시서마다 시작 줄 고르기">
-            <div className="efas-assign-steps">
-              {assign.orders.map((o, k) => (
-                <button
-                  key={o.id}
-                  type="button"
-                  aria-pressed={k === assign.step}
-                  className={`efas-step c${k % 6}${k === assign.step ? ' on' : ''}${countOf(k) > 0 ? ' set' : ''}`}
-                  onClick={() => setAssign({ ...assign, step: k })}
-                >
-                  <i>{k + 1}</i>
-                  {orderNoCore(o.orderNumber)}
-                  {countOf(k) > 0 && <small>{countOf(k)}줄</small>}
-                </button>
-              ))}
-            </div>
-            <div className="efas-assign-body">
-              <div className="efas-assign-ws">
-                <div className="efas-assign-wsimg">
-                  <FitWorksheet
-                    key={assign.orders[assign.step].id}
-                    pdfUrl={assign.orders[assign.step].worksheetPdfUrl}
-                    thumbUrl={assign.orders[assign.step].worksheetThumbnailUrl}
-                    title={assign.orders[assign.step].title}
-                  />
-                  <button
-                    type="button"
-                    className="efas-zoombtn"
-                    onClick={() => setZoom(assign.orders[assign.step])}
-                    aria-label="지시서 크게 보기"
-                    title="크게 보기"
-                  >
-                    🔍
-                  </button>
-                </div>
-                <p className="efas-assign-name">
-                  <span className={`efas-tagchip c${assign.step % 6}`}>{assign.step + 1}</span>
-                  <b>{orderNoCore(assign.orders[assign.step].orderNumber)}</b>
-                  {assign.orders[assign.step].title ? ` · ${assign.orders[assign.step].title}` : ''}
-                </p>
-              </div>
-              <div className="efas-assign-stmt">
-                <p className="efas-assign-help">
-                  해당되는 줄을 <b>클릭 or 드래그</b>해서 선택해주세요. 다시 클릭하면 해제, 이미 고른 줄을 드래그하면 그 줄들이 해제돼요.
-                </p>
-                <div className="efas-assign-table">
-                  <table>
-                    <thead>
-                      <tr>
-                        <th className="num">행</th>
-                        <th>품목</th>
-                        <th>규격</th>
-                        <th className="num">수량</th>
-                        <th className="num">단가</th>
-                        <th>지시서</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {contentRows.map(({ r, i }, n) => {
-                        const own = owners.get(i);
-                        const prevOwn = n > 0 ? owners.get(contentRows[n - 1].i) : undefined;
-                        const head = own != null && own !== prevOwn; // 이 지시서 덩어리의 첫 줄
-                        const inDrag = !!drag && n >= Math.min(drag.a, drag.b) && n <= Math.max(drag.a, drag.b);
-                        return (
-                          <tr
-                            key={i}
-                            className={`${own != null ? `own c${own % 6}` : ''}${head ? ' start' : ''}${own === assign.step ? ' mine' : ''}${inDrag ? ' dragging' : ''}`}
-                            onMouseDown={(e) => {
-                              if (e.button !== 0) return;
-                              e.preventDefault(); // 글자 선택 안 되게
-                              dragRef.current = { a: n, b: n };
-                              setDrag({ a: n, b: n });
-                            }}
-                            onMouseEnter={() => {
-                              if (!dragRef.current) return;
-                              dragRef.current = { ...dragRef.current, b: n };
-                              setDrag({ ...dragRef.current });
-                            }}
-                            tabIndex={0}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter' || e.key === ' ') {
-                                e.preventDefault();
-                                applyRange(n, n);
-                              }
-                            }}
-                          >
-                            <td className="num">{i + 1}</td>
-                            <td>{r.item || r.item_code}</td>
-                            <td>{r.spec}</td>
-                            <td className="num">{r.qty}</td>
-                            <td className="num">{price(r.unit_price || '')}</td>
-                            <td className="tag">
-                              {head ? (
-                                <span className={`efas-tagchip c${(own as number) % 6}`}>
-                                  {(own as number) + 1} · {orderNoCore(assign.orders[own as number].orderNumber)}
-                                </span>
-                              ) : own != null ? (
-                                <span className="efas-tagdot">{own + 1}</span>
-                              ) : null}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-                {owners.size > 0 && owners.size < contentRows.length && (
-                  <p className="efas-assign-warn">{contentRows.length - owners.size}줄이 어느 지시서에도 안 들어가 있어요.</p>
-                )}
-              </div>
-            </div>
-          </section>
+          <EfAssignRows
+            orders={assign.orders}
+            rows={ev.rows}
+            own={assign.own}
+            step={assign.step}
+            onChange={(own, step) => setAssign((x) => (x ? { ...x, own, step } : x))}
+            onZoom={setZoom}
+          />
         ) : (
           <section className="efas-stmt" aria-label="이지폼 명세서">
             <div className="efas-stmt-meta">
@@ -885,6 +762,8 @@ export default function EasyformAutoSyncModal({ ev, token, more, onClose: drop }
               <span className="efas-hint">
                 {phase === 'confirm' ? (
                   '추가한 줄도 이 지시서로 반영돼요. 다른 지시서 줄이 있으면 그 지시서도 같이 골라 묶어요'
+                ) : phase === 'pick' && quick ? (
+                  '고르기만 하면 끝나요 — 표 읽기·반영은 나중에 명세서 탭 [반영 대기]에서 한꺼번에. 여러 지시서가 같이 쓰면 여러 개 골라요'
                 ) : phase === 'pick' ? (
                   '여러 지시서가 같이 쓰는 명세서면 여러 개 골라 묶어요'
                 ) : phase === 'added' && added ? (
@@ -956,7 +835,7 @@ export default function EasyformAutoSyncModal({ ev, token, more, onClose: drop }
           </section>
         )}
 
-        {busy && <div className="efas-busy">{phase === 'check' ? '확인하는 중…' : '반영하는 중…'}</div>}
+        {busy && <div className="efas-busy">{phase === 'check' ? '확인하는 중…' : quick ? '연결하는 중…' : '반영하는 중…'}</div>}
 
         <footer className="efas-foot">
           {phase === 'assign' && assign ? (
@@ -998,7 +877,7 @@ export default function EasyformAutoSyncModal({ ev, token, more, onClose: drop }
                 </button>
               ) : (
                 <button type="button" className="efas-btn ghost" onClick={onClose}>
-                  반영 안 함
+                  {quick ? '연결 안 하고 닫기' : '반영 안 함'}
                 </button>
               )}
               {phase === 'confirm' ? (
@@ -1007,7 +886,15 @@ export default function EasyformAutoSyncModal({ ev, token, more, onClose: drop }
                 </button>
               ) : phase === 'pick' ? (
                 <button type="button" className="efas-btn primary" disabled={!extra.length} onClick={confirm}>
-                  {!extra.length ? '지시서를 골라주세요' : extra.length > 1 ? `지시서 ${extra.length}개 묶어서 반영` : '반영하기'}
+                  {!extra.length
+                    ? '지시서를 골라주세요'
+                    : quick
+                      ? extra.length > 1
+                        ? `지시서 ${extra.length}개 연결해 두기`
+                        : '연결해 두기'
+                      : extra.length > 1
+                        ? `지시서 ${extra.length}개 묶어서 반영`
+                        : '반영하기'}
                 </button>
               ) : (
                 <button type="button" className="efas-btn primary" disabled={!picked} onClick={confirm}>

@@ -298,9 +298,12 @@ def _handle_save(form, t_click: float) -> None:
         logging.info("이지폼 저장 감지 — %s", why)
         if not ok:
             return
-        if not _ask_reflect(form):
-            logging.info("이지폼 저장 자동반영 — 사람이 [아니오]")
+        how = _ask_reflect(form)
+        if how is None:
+            logging.info("이지폼 저장 자동반영 — 답 없음/닫힘")
             return
+        if how == "link":
+            logging.info("이지폼 저장 자동반영 — [아니오] = 지시서만 연결(나중에 반영)")
         if bulk._shown(form) and bulk._popups(main):
             # 이지폼 질문창이 늦게 뜬 경우(느린 PC) — 사람이 답할 때까지 기다렸다가 저장됐을 때만 이어감
             ok2, why2 = _wait_saved(main, t_click)
@@ -319,7 +322,7 @@ def _handle_save(form, t_click: float) -> None:
             _STATE["reading"] = True
         threading.Thread(target=_front_admin, daemon=True).start()
         try:
-            ev = _read_saved(main, form)
+            ev = _quick_header(main, form) if how == "link" else _read_saved(main, form)
         finally:
             with _LOCK:
                 _STATE["reading"] = False
@@ -334,9 +337,10 @@ def _handle_save(form, t_click: float) -> None:
             _STATE["busy"] = False
 
 
-def _ask_reflect(form) -> bool:
+def _ask_reflect(form) -> "str | None":
     """"홈페이지에도 반영할까요?" — 워처 화면이 있으면 큰 카드(화면 어둡게 + 가운데 + 맨 앞, Enter=예/Esc=아니오),
-    없으면(GUI 미설치) Windows 확인창. 10분 답 없으면 아니오."""
+    없으면(GUI 미설치) Windows 확인창. 'now' = [예] 지금 반영 / 'link' = [아니오] 지시서만 골라 연결해 두고 반영은
+    나중에 한꺼번에(사용자 2026-12-14) / None = 10분 답 없음·닫힘."""
     if getattr(ef, "EF_ASK_READY", False):
         info = ""
         try:
@@ -350,11 +354,14 @@ def _ask_reflect(form) -> bool:
         status = ("✅ 홈페이지 연결됨", True) if st != "none" else             ("⚠ 홈페이지가 꺼져 있거나 로그인이 안 돼 있어요 — [예]를 누르면 홈페이지를 열어요(로그인하면 이어서 진행)", False)
         ef._EF_UI_QUEUE.put(("auto_ask", holder, info, status))
         if holder["ev"].wait(600):
-            return bool(holder["ans"])
+            ans = holder["ans"]
+            return "now" if ans is True else "link" if ans is False else None
         ef._EF_UI_QUEUE.put(("auto_ask_cancel", holder))
-        return False
-    return ef.ef_confirm("이지폼에 명세서를 저장했어요.\n\n홈페이지에도 반영할까요?\n\n"
-                         "[예]를 누르면 명세서를 읽는 동안(2~3초) 마우스가 잠깁니다.", "홈페이지 반영")
+        return None
+    ok = ef.ef_confirm("이지폼에 명세서를 저장했어요.\n\n홈페이지에도 반영할까요?\n\n"
+                       "[예] = 지금 반영(명세서를 읽는 동안 마우스가 잠깁니다)\n"
+                       "[아니오] = 지시서만 골라 두고 반영은 나중에 한꺼번에", "홈페이지 반영")
+    return "now" if ok else "link"
 
 
 def _overlay(text: "str | None", sub: "str | None" = None) -> None:
@@ -441,7 +448,22 @@ def _read_saved(main, form) -> "dict | None":
             "rows": rows, "nos": nos, "form": int(form)}
 
 
-def _client_from_list(main, date: str, total: str, rows: list) -> "tuple[str, str]":
+def _quick_header(main, form) -> "dict | None":
+    """[아니오] = 지시서만 연결 — 표는 안 읽고(순회·잠금 없음) 발행일·합계(창 글자)와 목록의 거래처만.
+    실제 반영(표 읽기·비고 적기·홈페이지 저장)은 나중에 명세서 탭 [반영 대기 한꺼번에 반영]에서(사용자 2026-12-14)."""
+    date, total = bulk._form_header(form)
+    if not date or not bulk._digits(total):
+        ef.ef_messagebox("명세서 발행일·합계를 못 읽어서 연결하지 못했어요.\n명세서를 다시 열고 [저장]을 눌러주세요.",
+                         "홈페이지 반영")
+        return None
+    biz, name = _biz_of(main)
+    client, biz_no, first = _client_from_list(main, date, total, [], with_first=True)
+    logging.info("이지폼 저장 자동반영(연결만) — %s %s원 거래처(목록)='%s' %s", date, total, client, biz_no)
+    return {"biz": biz, "bizName": name, "client": client, "bizNo": biz_no, "date": date, "total": total,
+            "rows": [], "nos": [], "form": int(form), "quick": True, "firstItem": first}
+
+
+def _client_from_list(main, date: str, total: str, rows: list, with_first: bool = False):
     """거래처명·사업자번호 = 이지폼 목록(엑셀)에 적힌 그대로(사용자 2026-11-24: OCR 금지 — '건화'를 '건하'로 읽은 일).
     그날 목록에서 합계(+첫 품목)가 같은 명세서가 한 거래처뿐일 때만. 애매하거나 못 뽑으면 빈칸(틀린 이름보다 나음)."""
     try:
@@ -454,12 +476,14 @@ def _client_from_list(main, date: str, total: str, rows: list) -> "tuple[str, st
         if len({r.get("bizNo") for r in hit}) > 1 and first:
             hit = [r for r in hit if (r.get("firstItem") or "").strip() == first]
         if hit and len({r.get("bizNo") for r in hit}) == 1:
-            return hit[0].get("client", ""), hit[0].get("bizNo", "")
+            out = (hit[0].get("client", ""), hit[0].get("bizNo", ""))
+            first_item = (hit[0].get("firstItem") or "").strip() if len(hit) == 1 else ""
+            return out + (first_item,) if with_first else out
     except bulk.Stop as e:
         logging.warning("이지폼 저장 자동반영 — 목록에서 거래처 못 찾음: %s", e)
     except Exception:
         logging.exception("이지폼 저장 자동반영 — 목록에서 거래처 찾기 실패")
-    return "", ""
+    return ("", "", "") if with_first else ("", "")
 
 
 def _front_admin() -> bool:

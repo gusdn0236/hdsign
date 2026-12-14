@@ -698,3 +698,48 @@ export async function findOrdersByNumbers(
   const j = await res.json();
   return Array.isArray(j?.items) ? j.items : [];
 }
+
+// ── 이지폼 저장 → '지시서만 연결'(반영 대기) — 사용자 2026-12-14 ──────────────────────
+// 이지폼에서 [저장] → [아니오] → 지시서만 골라 연결해 두고, 나중에 명세서 탭 [반영 대기 한꺼번에 반영]으로 반영.
+export interface EasyformPendingLink {
+  id: number;
+  efBiz: 'corp' | 'personal' | string;
+  efBizName?: string | null;
+  efDate: string; // 'YYYY.MM.DD'
+  efTotal: string; // 숫자
+  efClient?: string | null;
+  efBizNo?: string | null;
+  firstItem?: string | null;
+  orderNumbers: string[]; // 맨 앞 = 대표
+  editorName?: string | null;
+  createdAt?: string | null;
+}
+
+export async function getEasyformPending(token: string | null | undefined): Promise<EasyformPendingLink[]> {
+  const res = await fetch(`${BASE_URL}/api/admin/orders/estimate/easyform-pending`, { headers: authHeaders(token) });
+  if (!res.ok) throw new Error(`반영 대기 목록을 못 불러왔어요 (${res.status})`);
+  const j = await res.json();
+  return Array.isArray(j?.items) ? j.items : [];
+}
+
+export async function createEasyformPending(
+  token: string | null | undefined,
+  body: Omit<EasyformPendingLink, 'id' | 'editorName' | 'createdAt'>,
+): Promise<EasyformPendingLink> {
+  const res = await fetch(`${BASE_URL}/api/admin/orders/estimate/easyform-pending${editorNameQuery()}`, {
+    method: 'POST',
+    headers: authHeaders(token, true),
+    body: JSON.stringify(body),
+  });
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(j?.message || `연결을 저장하지 못했어요 (${res.status})`);
+  return j;
+}
+
+export async function deleteEasyformPending(token: string | null | undefined, id: number): Promise<void> {
+  const res = await fetch(`${BASE_URL}/api/admin/orders/estimate/easyform-pending/${id}`, {
+    method: 'DELETE',
+    headers: authHeaders(token),
+  });
+  if (!res.ok) throw new Error(`반영 대기에서 빼지 못했어요 (${res.status})`);
+}

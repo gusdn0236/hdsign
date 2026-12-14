@@ -324,6 +324,11 @@ export interface EfStampItem {
   rowCount?: number; // 명세서 줄 수 — 워처가 비고 칸만 훑어 이미 적혔는지 확인
   force?: boolean; // 사람이 범위를 다시 정함 — 다른 줄에 번호가 있어도 이 줄에 적는다(이 줄에 이미 있으면 건너뜀)
   clear?: { row: number; item: string; remark: string }[]; // 같은 번호가 있던 다른 줄 — 거기선 지운다(옮겨 적기)
+  // mode 'link' = 반영 대기 한꺼번에 반영: 열어서 읽고 → 비고 적고 → 저장, 결과 rows 로 돌려줌(사용자 2026-12-14).
+  // 지시서 1개면 비고 빈 첫 줄, 여러 개면 places(사람이 나눈 줄) — expect(그때 읽은 표)와 같을 때만
+  mode?: 'link';
+  places?: { row: number; no: string }[];
+  expect?: EasyformPulledRow[];
 }
 
 /** 홈페이지 → 이지폼 기존 명세서 반영 — 무엇이 바뀌는지(워처가 이지폼 표와 홈페이지 표를 비교). row = 이지폼 줄 번호(0부터). */
@@ -380,7 +385,7 @@ export interface EfBulkStatus {
 
 export async function startEfBulk(
   body:
-    | { phase: 'export'; year?: number }
+    | { phase: 'export'; year?: number; from?: string; to?: string }
     | { phase: 'read'; items: (EfListRow & { key: string })[]; keepOrder?: boolean }
     | { phase: 'stamp'; items: EfStampItem[] }
     // 홈페이지 수정 → 이지폼 기존 명세서: 지문(date+total)이 있으면 그날 하루치, 없으면 from~to+client 를 비고 주문번호로 확인
@@ -508,6 +513,10 @@ export interface EfAutoEvent {
   rows: EasyformPulledRow[];
   nos: string[]; // 비고에 이미 적힌 홈페이지 주문번호
   at: number;
+  // [아니오] = 지시서만 연결(나중에 반영) — 표는 안 읽음(rows·nos 빔). 사용자 2026-12-14
+  quick?: boolean;
+  bizNo?: string;
+  firstItem?: string;
 }
 
 export async function pollEfAuto(

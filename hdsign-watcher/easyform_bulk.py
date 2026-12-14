@@ -1219,6 +1219,45 @@ def _stamp_row_fast(main, form, it: dict, nos: list, text: str) -> dict:
     return res
 
 
+def _link_form(main, form, it: dict) -> dict:
+    """반영 대기(지시서만 연결해 둔 명세서) 한꺼번에 반영 — 열린 명세서 1장을 읽고, 비고에 주문번호를 적고 저장.
+    결과 rows = 비고 반영된 줄들(홈페이지는 이걸로 저장). 사용자 2026-12-14.
+      · 지시서 1개: '위에서부터 비고가 빈 첫 줄'에 번호(저장 자동반영과 같은 규칙, 이미 있으면 안 건드림)
+      · 지시서 여러 개: places=[{row,no}] (사람이 줄을 나눈 것) — expect(그때 읽은 표)와 지금 표가 같을 때만 적음"""
+    import easyform_autosync as A
+    rows = _read_form(form)
+    nos = [str(n) for n in (it.get("nos") or []) if n]
+    places = []
+    for p in (it.get("places") or []):
+        try:
+            places.append((int(p.get("row")), str(p.get("no"))))
+        except (TypeError, ValueError, AttributeError):
+            pass
+    if places:
+        exp = it.get("expect")
+        if isinstance(exp, list):
+            def sig(r):
+                return tuple((r.get(k) or "").strip() for k in ("item_code", "item", "spec", "qty", "unit_price"))
+            if [sig(r) for r in exp] != [sig(r) for r in rows]:
+                return {"ok": False, "rows": rows,
+                        "message": "줄을 나눈 뒤에 이지폼 명세서가 바뀌어서 비고엔 안 적었어요"}
+        res, edits, _row = A._plan_places(rows, places)
+    elif len(nos) == 1:
+        res, edits, _row = A._plan(rows, nos, True, None)
+    elif nos:
+        res, edits, _row = A._plan(rows, nos, False, None)
+    else:
+        return {"ok": False, "rows": rows, "message": "적을 주문번호가 없어요"}
+    if edits:
+        r2 = A._apply(main, form, edits)
+        if r2.get("ok"):
+            A._commit_rows(rows, edits)
+        res = r2
+    res = dict(res)
+    res["rows"] = rows
+    return res
+
+
 def _locked_items(items, progress):
     """명세서 한 건씩 — 그 건을 열고·읽고(적고)·닫는 동안만 화면 가림 + 마우스·키보드 잠금(사용자 2026-11-24).
     건과 건 사이(일시정지·정지 확인)는 풀려 있다(풀기는 0.5초 늦춰 연달아 할 때 깜빡이지 않게 — easyform_push._lock_*)."""
@@ -1282,6 +1321,8 @@ def _stamp_items(items: list, progress, on_result) -> None:
         try:
             if date != it.get("date") or _digits(tot) != _digits(want_total):
                 res["message"] = f"목록이 바뀌어서 다른 명세서({date} {tot}원)가 열렸어요 — 안 적었어요"
+            elif it.get("mode") == "link":
+                res.update(_link_form(main, form, it))
             else:
                 res.update(_stamp_form(main, form, it))
         finally:
@@ -1330,9 +1371,11 @@ def _run(phase: str, jid: int, body: dict) -> None:
             if not ms:
                 raise Stop("켜져 있는 이지폼이 없어요.")
             lists = []
+            # from/to('YYYY.MM.DD') = 그 기간만(반영 대기 한꺼번에 반영 — 연말·연초가 섞여도, 목록이 짧아 빠름)
+            period = (str(body["from"]), str(body["to"])) if body.get("from") and body.get("to") else None
             for m in ms:
                 _pause_point(progress)
-                rows = _export_one(m, year, progress)
+                rows = _export_one(m, year, progress, period=period)
                 lists.append({"biz": m["biz"], "name": m["name"], "rows": rows})
                 _LAST_LISTS[m["biz"]] = rows
                 with _LOCK:

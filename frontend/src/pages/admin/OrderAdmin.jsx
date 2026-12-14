@@ -22,6 +22,8 @@ import { lazyWithRetry } from "../../utils/lazyWithRetry.js";
 const AutoQuote = lazyWithRetry(() => import("./autoquote/AutoQuote.tsx"));
 // 명세서 탭 [이지폼에서 가져오기] — 비어 있는 명세서를 이지폼에서 찾아 일괄 입력. 누를 때만 로드.
 const EasyformBulkImport = lazyWithRetry(() => import("./autoquote/EasyformBulkImport.tsx"));
+// 반영 대기 한꺼번에 반영 — 이지폼 [아니오]로 지시서만 연결해 둔 명세서(사용자 2026-12-14)
+const EasyformPendingSync = lazyWithRetry(() => import("./autoquote/EasyformPendingSync.tsx"));
 
 const BASE_URL = import.meta.env.VITE_API_URL || "http://localhost:8080";
 
@@ -2495,6 +2497,12 @@ export default function OrderAdmin({ requestType = "ORDER" }) {
                 />
                 명세서 안 끊은 것만
               </label>
+              {/* 반영 대기 n건 — 대기 건이 있을 때만 보임(사용자 2026-12-14) */}
+              {isOrderPage && (
+                <Suspense fallback={null}>
+                  <EasyformPendingSync token={token} onSaved={(id) => markEasyformDone(id)} />
+                </Suspense>
+              )}
               {/* 한꺼번에 불러오기는 이제 안 씀 — 숨김(사용자 2026-11-24). 다시 쓰려면 SHOW_EF_BULK 를 true 로. */}
               {SHOW_EF_BULK && isOrderPage && (
                 <>

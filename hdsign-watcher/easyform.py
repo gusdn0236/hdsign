@@ -2236,13 +2236,14 @@ def install(root, accent="#0a9396", accent_dark="#097a7d") -> None:
     ask_status.pack(anchor="w", pady=(int(8 * s), 0))
     tk.Label(ask_in, text="홈페이지에도 반영할까요?", font=("맑은 고딕", int(24 * s), "bold"),
              fg="#111827", bg="#ffffff").pack(anchor="w", pady=(int(14 * s), int(6 * s)))
-    tk.Label(ask_in, text="[예]를 누르면 명세서를 읽는 동안(2~3초) 마우스가 잠깁니다.",
-             font=("맑은 고딕", int(11 * s)), fg="#6b7280", bg="#ffffff").pack(anchor="w")
+    tk.Label(ask_in, text="[예]를 누르면 지금 바로 반영해요 — 명세서를 읽는 동안 마우스가 잠깁니다.\n"
+                          "[아니오]를 누르면 지시서만 골라 두고, 반영은 나중에 한꺼번에 해요(바로 끝나요).",
+             font=("맑은 고딕", int(11 * s)), fg="#6b7280", bg="#ffffff", justify="left").pack(anchor="w")
     ask_btns = tk.Frame(ask_in, bg="#ffffff")
     ask_btns.pack(fill="x", pady=(int(22 * s), 0))
     ask_state = {"holder": None}
 
-    def ask_answer(ans: bool):
+    def ask_answer(ans):  # True = 지금 반영 / False = 지시서만 연결(나중에) / None = 그냥 닫힘
         h = ask_state["holder"]
         ask_state["holder"] = None
         ask.withdraw()
@@ -2251,12 +2252,12 @@ def install(root, accent="#0a9396", accent_dark="#097a7d") -> None:
             h["ans"] = ans
             h["ev"].set()
 
-    ask_yes = tk.Button(ask_btns, text="예, 반영할게요  (Enter)", font=("맑은 고딕", int(15 * s), "bold"),
+    ask_yes = tk.Button(ask_btns, text="예, 지금 반영  (Enter)", font=("맑은 고딕", int(15 * s), "bold"),
                         bg=accent, fg="white", activebackground=accent_dark, activeforeground="white",
                         relief="flat", bd=0, padx=int(22 * s), pady=int(12 * s), cursor="hand2",
                         command=lambda: ask_answer(True))
     ask_yes.pack(side="left", expand=True, fill="x", padx=(0, int(10 * s)))
-    tk.Button(ask_btns, text="아니오  (Esc)", font=("맑은 고딕", int(13 * s)), bg="#e5e7eb", fg="#374151",
+    tk.Button(ask_btns, text="아니오 · 지시서만 고르기  (Esc)", font=("맑은 고딕", int(13 * s)), bg="#e5e7eb", fg="#374151",
               activebackground="#d1d5db", relief="flat", bd=0, padx=int(18 * s), pady=int(12 * s),
               cursor="hand2", command=lambda: ask_answer(False)).pack(side="left")
     ask.bind("<Return>", lambda _e: ask_answer(True))
@@ -2287,9 +2288,9 @@ def install(root, accent="#0a9396", accent_dark="#097a7d") -> None:
         root.after(300, ask_keep_on_top)
 
     def ask_show(holder, client="", status=None):
-        if ask_state["holder"]:  # 앞 질문이 남아 있으면 아니오로 정리
+        if ask_state["holder"]:  # 앞 질문이 남아 있으면 '그냥 닫힘'으로 정리
             old = ask_state["holder"]
-            old["ans"] = False
+            old["ans"] = None
             old["ev"].set()
         ask_state["holder"] = holder
         ask_client.config(text=client)  # '11월 20일 발행 · 합계 1원'
@@ -2525,7 +2526,7 @@ def install(root, accent="#0a9396", accent_dark="#097a7d") -> None:
                     ask_show(cmd[1], cmd[2] if len(cmd) > 2 else "", cmd[3] if len(cmd) > 3 else None)
                 elif cmd[0] == "auto_ask_cancel":
                     if ask_state["holder"] is cmd[1]:
-                        ask_answer(False)
+                        ask_answer(None)
                 elif cmd[0] == "auto_overlay":  # 이지폼 저장 자동반영(easyform_autosync) — 읽는/적는 동안 잠금 안내
                     if not busy["v"]:
                         show_overlay(cmd[1], cmd[2] if len(cmd) > 2 else None)
