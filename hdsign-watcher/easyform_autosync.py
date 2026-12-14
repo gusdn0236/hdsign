@@ -302,8 +302,8 @@ def _handle_save(form, t_click: float) -> None:
         # [예]/[아니오] 누르는 순간 바로 지시서 카드가 뜨게(사용자 2026-12-14).
         pre, pre_t, tab_t = _start_prefetch(main, form)
         how = _ask_reflect(form, pre, tab_t)
-        pre_t.join(20)  # 목록 뽑기가 끝나야 이지폼 표를 읽는다(같은 이지폼을 동시에 만지지 않게)
         if how is None:
+            pre_t.join(20)  # 다음 저장과 목록 뽑기가 겹치지 않게
             logging.info("이지폼 저장 자동반영 — 답 없음/닫힘")
             return
         if how == "link":
@@ -326,6 +326,10 @@ def _handle_save(form, t_click: float) -> None:
             _STATE["reading"] = True
         threading.Thread(target=_front_admin, daemon=True).start()
         try:
+            # 홈페이지를 먼저 앞으로('지시서를 찾고 있어요') 띄운 뒤에 거래처 찾기 끝을 기다린다 — 예전엔 기다린 다음에
+            # 띄워서 답하고 몇 초 아무것도 안 보이다 갑자기 선택창이 떴음(사용자 2026-12-14).
+            # 목록 뽑기가 끝나야 이지폼 표를 읽는다(같은 이지폼을 동시에 만지지 않게).
+            pre_t.join(20)
             ev = _quick_header(main, form, pre) if how == "link" else _read_saved(main, form, pre)
         finally:
             with _LOCK:

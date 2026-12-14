@@ -488,16 +488,6 @@ def _export_one(m: dict, year: int, progress, period: "tuple[str, str] | None" =
     if radio and _u.SendMessageW(radio, 0x00F0, 0, None) != 1:  # BM_GETCHECK
         _click(radio, "발행일자")
         time.sleep(0.3)
-    same_query = [_txt(e).strip() for e in edits[:2]] == list(want)
-    if same_query and _count_text(lst):
-        # 조회 조건이 지난번과 같으면 결과 건수 글자가 안 바뀌어(예: 같은 날 명세서를 고쳐 저장) '조회 끝'을 몰라
-        # 6초를 꽉 기다렸다(2026-12-14 실측 7.5초). → 자료 없는 날짜로 한 번 조회해 건수를 바꿔 두고 진짜 조회.
-        dummy = "2000.01.01"
-        for e in edits[:2]:
-            _u.SendMessageW(e, 0x000C, 0, ctypes.c_wchar_p(dummy))  # WM_SETTEXT
-        b0 = _count_text(lst)
-        _click(_named(sheet, "TButton", "조회"), "조회")
-        _wait(lambda: _count_text(lst) != b0, 3.0, 0.05)
     for e, v in zip(edits[:2], want):
         if _txt(e).strip() != v:
             _u.SendMessageW(e, 0x000C, 0, ctypes.c_wchar_p(v))  # WM_SETTEXT
@@ -505,9 +495,13 @@ def _export_one(m: dict, year: int, progress, period: "tuple[str, str] | None" =
         raise Stop("기간을 넣지 못했어요.")
     before = _count_text(lst)
     _click(_named(sheet, "TButton", "조회"), "조회")
-    # 느린 PC 는 조회가 몇 초 걸림(2026-11-25 다른 사무실 PC 실측) → 6초까지
-    changed = _wait(lambda: _count_text(lst) and _count_text(lst) != before, 6.0, 0.05)
-    time.sleep(0.25 if changed else 0.6)
+    # 조회 끝 = 이지폼 화면 스레드가 다시 대답할 때(조회하는 동안엔 바빠서 대답 못 함). 예전엔 건수 글자가 바뀌길
+    # 기다렸는데, 같은 날을 다시 조회하면(같은 명세서를 고쳐 저장) 글자가 그대로라 6초를 꽉 기다렸다(2026-12-14).
+    # 대답을 못 받으면(느린 PC 등) 예전처럼 건수 글자 6초까지.
+    time.sleep(0.1)
+    responsive = _settle(lst)
+    changed = _wait(lambda: _count_text(lst) and _count_text(lst) != before, 0.8 if responsive else 6.0, 0.05)
+    time.sleep(0.25 if changed or responsive else 0.6)
     _assert_clean(main, forms_ok=True)
     # 그 기간 명세서가 0건이면 엑셀을 안 누른다 — 누르면 이지폼이 '저장할 자료가 없습니다' 창을 띄워
     # 멈추고 다른 이지폼(주식회사/개인)을 못 봤음(2026-11-23 실제).
@@ -617,6 +611,19 @@ def _export_one(m: dict, year: int, progress, period: "tuple[str, str] | None" =
     if _popups(main) or _kids(main, "TfrmSavePath"):
         raise Stop("엑셀 저장 뒤에 이지폼 창이 남아 있어서 멈췄어요. 직접 닫아주세요.")
     return rows
+
+
+def _settle(h, timeout_ms: int = 8000) -> bool:
+    """이지폼 화면 스레드가 하던 일(예: 조회)을 끝내고 메시지를 받을 때까지 기다림(WM_NULL). 대답하면 True."""
+    try:
+        fn = _u.SendMessageTimeoutW
+        fn.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM, wintypes.UINT, wintypes.UINT,
+                       ctypes.POINTER(ctypes.c_size_t)]
+        fn.restype = ctypes.c_size_t
+        out = ctypes.c_size_t(0)
+        return bool(fn(h, 0x0000, 0, 0, 0x0002, timeout_ms, ctypes.byref(out)))  # SMTO_ABORTIFHUNG
+    except Exception:
+        return False
 
 
 def _delete_csv(path: str) -> None:
