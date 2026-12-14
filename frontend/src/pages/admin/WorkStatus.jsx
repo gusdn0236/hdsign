@@ -3,11 +3,7 @@ import { useAuth } from "../../context/AuthContext";
 import WorksheetThumbnail from "../../components/common/WorksheetThumbnail.jsx";
 import PdfViewer from "../../components/common/PdfViewer.jsx";
 import PhotoLightbox from "../../components/common/PhotoLightbox.jsx";
-import {
-  ALL_WORKERS,
-  getWorkersForSlots,
-  getWorkerHue,
-} from "../../data/workers.js";
+import { getWorkersForSlots } from "../../data/workers.js";
 import "./OrderAdmin.css";
 import "./WorkStatus.css";
 import WorkBuilding from "./WorkBuilding.jsx";
@@ -15,23 +11,6 @@ import "./WorkBuilding.css";
 
 const BASE_URL = import.meta.env.VITE_API_URL || "http://localhost:8080";
 const WEEKDAY_KO = ["일", "월", "화", "수", "목", "금", "토"];
-
-// 발주관리와 동일한 납기 컬러 시스템 — overdue/today/tomorrow 만 컬러, 나머지는 텍스트.
-function getDueBadge(dateStr) {
-  if (!dateStr) return null;
-  const ymd = String(dateStr).split("T")[0];
-  const [y, m, d] = ymd.split("-").map(Number);
-  if (!y || !m || !d) return null;
-  const dt = new Date(y, m - 1, d);
-  if (Number.isNaN(dt.getTime())) return null;
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const diff = Math.round((dt.getTime() - today.getTime()) / 86400000);
-  if (diff < 0) return { kind: "overdue", text: `${-diff}일 지남` };
-  if (diff === 0) return { kind: "today", text: "오늘" };
-  if (diff === 1) return { kind: "tomorrow", text: "내일" };
-  return null;
-}
 
 function formatDueShort(dateStr) {
   if (!dateStr) return "-";
@@ -76,48 +55,6 @@ const DELIVERY_LABELS = {
   PICKUP: "찾으러오심",
   LOCAL_CARGO: "지방화물차 배송",
 };
-
-// 직원 컬러 dot — workers.js 의 hue 해시로 안정적인 색.
-function WorkerDot({ name }) {
-  const hue = getWorkerHue(name);
-  const style = {
-    background: `hsl(${hue}, 65%, 48%)`,
-    boxShadow: `0 0 0 2px hsl(${hue}, 65%, 88%)`,
-  };
-  return <span className="ws-worker-dot" style={style} aria-hidden="true" />;
-}
-
-// 기간 토글 — 오늘/이번주/이번달/전체. completedAt 기준으로 필터.
-function periodMatches(iso, period) {
-  if (period === "all") return true;
-  if (!iso) return false;
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return false;
-  const now = new Date();
-  if (period === "today") {
-    const start = new Date(now);
-    start.setHours(0, 0, 0, 0);
-    return d.getTime() >= start.getTime();
-  }
-  if (period === "week") {
-    const start = new Date(now);
-    start.setDate(start.getDate() - start.getDay()); // 일요일 00:00
-    start.setHours(0, 0, 0, 0);
-    return d.getTime() >= start.getTime();
-  }
-  if (period === "month") {
-    const start = new Date(now.getFullYear(), now.getMonth(), 1);
-    return d.getTime() >= start.getTime();
-  }
-  return true;
-}
-
-const PERIOD_TABS = [
-  { key: "today", label: "오늘" },
-  { key: "week", label: "이번주" },
-  { key: "month", label: "이번달" },
-  { key: "all", label: "전체" },
-];
 
 // 작업현황 전용 상세 모달 — 발주관리로 이동하지 않고 이 탭에서 바로 띄운다(완조립 사진/지시서 확인용).
 // 읽기 전용: 지시서 PDF + 완료 사진 캐러셀 + 주문 정보 + 배부 인원. 상태 변경은 발주관리에서.
@@ -395,21 +332,13 @@ function WorkStatusDetailModal({ card, hasPrev, hasNext, onPrev, onNext, onClose
 
 export default function WorkStatus() {
   const { token } = useAuth();
-  // 카드 클릭 → 이 탭에서 바로 상세 모달(완조립 사진/지시서 확인용). 닫으면 작업현황 그대로.
-  const [detailOrderId, setDetailOrderId] = useState(null);
-  // 한 worksheet = 카드 1개. 카드 안에 완료자/대기자 두 그룹을 큼직한 칩으로 묶어 표시.
-  // 한 명이라도 완료한 worksheet 만 작업현황에 노출(아직 아무도 안 누른 건 발주관리에 있음).
-  const [cards, setCards] = useState([]);
-  // 건물 보기용 원본 주문 목록 + 건물에서 연 지시서 상세(완료 카드 목록과 별개라 이전/다음 없음).
+  // 층별 부서 표에 쓰는 원본 주문 목록 + 표에서 누른 지시서 상세.
   const [orders, setOrders] = useState([]);
-  const [buildingDetail, setBuildingDetail] = useState(null);
+  const [detail, setDetail] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [period, setPeriod] = useState("today");
-  const [workerFilter, setWorkerFilter] = useState("ALL");
 
   const loadOrders = async () => {
-    setLoading(true);
     setError("");
     try {
       const res = await fetch(`${BASE_URL}/api/admin/orders`, {
@@ -417,26 +346,7 @@ export default function WorkStatus() {
       });
       if (!res.ok) throw new Error("작업 목록을 불러오지 못했습니다.");
       const data = await res.json();
-      const list = Array.isArray(data) ? data : [];
-      setOrders(list);
-      const built = [];
-      for (const o of list) {
-        if (o.requestType !== "ORDER") continue;
-        const wcs = Array.isArray(o.workerCompletions) ? o.workerCompletions : [];
-        const completed = wcs
-          .filter((c) => c?.worker && c?.completedAt)
-          .sort((a, b) => new Date(a.completedAt).getTime() - new Date(b.completedAt).getTime());
-        if (completed.length === 0) continue;
-        const slotWorkers = getWorkersForSlots(o.departmentSlots);
-        const slotSet = new Set(slotWorkers);
-        // 슬롯 순서 우선 + 슬롯 외 완료자(드문 경우: 슬롯이 바뀌었는데 과거에 완료한 사람)는 끝에.
-        const extras = completed.filter((c) => !slotSet.has(c.worker)).map((c) => c.worker);
-        const roster = [...slotWorkers, ...extras];
-        // 카드 정렬 기준 — 가장 최근 완료 시각(마지막 도장 찍힌 시점). 기간 필터도 동일.
-        const lastCompletedAt = completed[completed.length - 1].completedAt;
-        built.push({ order: o, completed, roster, lastCompletedAt });
-      }
-      setCards(built);
+      setOrders(Array.isArray(data) ? data : []);
     } catch (err) {
       setError(err.message || "오류가 발생했습니다.");
     } finally {
@@ -447,64 +357,13 @@ export default function WorkStatus() {
   useEffect(() => {
     if (!token) return;
     loadOrders();
-    // 1분마다 폴링 — 모바일에서 실시간으로 [작업완료] 누르면 자동 반영.
+    // 1분마다 폴링 — 모바일 [작업완료]·QR 찍기가 자동 반영.
     const t = setInterval(loadOrders, 60000);
     return () => clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token]);
 
-  // 기간 필터 — 카드의 마지막 완료 시각 기준.
-  const periodFiltered = useMemo(
-    () => cards.filter((c) => periodMatches(c.lastCompletedAt, period)),
-    [cards, period],
-  );
-
-  // 직원별 건수 — 그 직원이 완료한 worksheet 수. 한 worksheet 에 여러 명이 완료해도 각 직원당 +1.
-  const workerCounts = useMemo(() => {
-    const m = new Map();
-    for (const w of ALL_WORKERS) m.set(w, 0);
-    for (const card of periodFiltered) {
-      for (const wc of card.completed) {
-        m.set(wc.worker, (m.get(wc.worker) || 0) + 1);
-      }
-    }
-    return Array.from(m.entries())
-      .filter(([, n]) => n > 0)
-      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "ko"));
-  }, [periodFiltered]);
-
-  // 직원 필터 + 최근 완료순 정렬. 필터된 카드도 안에는 다른 직원의 완료/대기 정보 그대로 보임.
-  const visible = useMemo(() => {
-    const list = workerFilter === "ALL"
-      ? periodFiltered
-      : periodFiltered.filter((c) => c.completed.some((wc) => wc.worker === workerFilter));
-    return [...list].sort((a, b) => {
-      const ta = a.lastCompletedAt ? new Date(a.lastCompletedAt).getTime() : 0;
-      const tb = b.lastCompletedAt ? new Date(b.lastCompletedAt).getTime() : 0;
-      return tb - ta;
-    });
-  }, [periodFiltered, workerFilter]);
-
-  // 직원 필터가 0건이 되면 자동으로 ALL 로 리셋(예: 기간 변경 시).
-  useEffect(() => {
-    if (workerFilter === "ALL") return;
-    if (!workerCounts.some(([n]) => n === workerFilter)) {
-      setWorkerFilter("ALL");
-    }
-  }, [workerCounts, workerFilter]);
-
-  // 상세 모달 — 현재 보이는 카드 목록(visible) 안에서 인덱스로 이전/다음 이동.
-  const detailIndex = useMemo(
-    () => (detailOrderId == null ? -1 : visible.findIndex((c) => c.order.id === detailOrderId)),
-    [visible, detailOrderId],
-  );
-  const detailCard = detailIndex >= 0 ? visible[detailIndex] : null;
-  // 데이터가 갱신돼 카드가 사라지면(예: 폴링) 모달도 닫는다.
-  useEffect(() => {
-    if (detailOrderId != null && detailIndex < 0) setDetailOrderId(null);
-  }, [detailOrderId, detailIndex]);
-
-  // 맨 위로 버튼 — 카드가 많아 스크롤이 길어진 경우에만 노출. 400px 넘게 스크롤되면 페이드인.
+  // 맨 위로 버튼 — 400px 넘게 스크롤되면 페이드인.
   const [showScrollTop, setShowScrollTop] = useState(false);
   useEffect(() => {
     const onScroll = () => setShowScrollTop(window.scrollY > 400);
@@ -513,182 +372,24 @@ export default function WorkStatus() {
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
+  const openDetail = (o) => {
+    const wcs = Array.isArray(o.workerCompletions) ? o.workerCompletions : [];
+    const completed = wcs
+      .filter((c) => c?.worker && c?.completedAt)
+      .sort((a, b) => new Date(a.completedAt).getTime() - new Date(b.completedAt).getTime());
+    const slotWorkers = getWorkersForSlots(o.departmentSlots);
+    const extras = completed.filter((c) => !slotWorkers.includes(c.worker)).map((c) => c.worker);
+    setDetail({ order: o, completed, roster: [...slotWorkers, ...extras] });
+  };
+
   return (
     <div className="work-status-page">
-      <WorkBuilding
-        orders={orders}
-        onOpenOrder={(o) => {
-          const wcs = Array.isArray(o.workerCompletions) ? o.workerCompletions : [];
-          const completed = wcs
-            .filter((c) => c?.worker && c?.completedAt)
-            .sort((a, b) => new Date(a.completedAt).getTime() - new Date(b.completedAt).getTime());
-          const slotWorkers = getWorkersForSlots(o.departmentSlots);
-          const extras = completed.filter((c) => !slotWorkers.includes(c.worker)).map((c) => c.worker);
-          setBuildingDetail({ order: o, completed, roster: [...slotWorkers, ...extras] });
-        }}
-      />
-      <div className="ws-tabs">
-        {PERIOD_TABS.map((t) => (
-          <button
-            key={t.key}
-            type="button"
-            className={`ws-tab ${period === t.key ? "active" : ""}`}
-            onClick={() => setPeriod(t.key)}
-          >
-            {t.label}
-          </button>
-        ))}
-        <span className="ws-tab-count">총 {periodFiltered.length}건</span>
-      </div>
-
-      {workerCounts.length > 0 && (
-        <div className="ws-worker-chips">
-          <button
-            type="button"
-            className={`ws-worker-chip ws-worker-chip--all ${workerFilter === "ALL" ? "active" : ""}`}
-            onClick={() => setWorkerFilter("ALL")}
-          >
-            <span className="ws-worker-chip-name">전체</span>
-            <span className="ws-worker-chip-count">{periodFiltered.length}</span>
-          </button>
-          {workerCounts.map(([name, count]) => (
-            <button
-              key={name}
-              type="button"
-              className={`ws-worker-chip ${workerFilter === name ? "active" : ""}`}
-              onClick={() => setWorkerFilter(name)}
-            >
-              <WorkerDot name={name} />
-              <span className="ws-worker-chip-name">{name}</span>
-              <span className="ws-worker-chip-count">{count}</span>
-            </button>
-          ))}
-        </div>
-      )}
-
       {loading ? (
         <div className="ws-empty">불러오는 중…</div>
-      ) : error ? (
+      ) : error && orders.length === 0 ? (
         <div className="ws-empty error">{error}</div>
-      ) : visible.length === 0 ? (
-        <div className="ws-empty">
-          {period === "today"
-            ? "오늘 완료 처리된 작업이 아직 없습니다."
-            : "표시할 완료 작업이 없습니다."}
-        </div>
       ) : (
-        <div className="ws-status-grid">
-          {visible.map((card) => {
-            const o = card.order;
-            const dueBadge = getDueBadge(o.dueDate);
-            const hasPhotos = !!o.evidenceLastUploadedAt;
-            const worksheetChangeNote = (o.worksheetChangeNote || "").trim();
-            // 변경 태그 — 영구 신호 worksheetRevisedAt 우선. 옛 주문(메모만 남은 건) 호환.
-            const hasWorksheetChange = !!o.worksheetRevisedAt || !!worksheetChangeNote;
-            const worksheetChangeTitle = worksheetChangeNote
-              ? `지시서 변경 메모: ${worksheetChangeNote}`
-              : "지시서가 변경되었습니다";
-            return (
-              <div
-                className="ws-status-card"
-                key={o.id}
-                onClick={() => setDetailOrderId(o.id)}
-                role="button"
-                tabIndex={0}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    setDetailOrderId(o.id);
-                  }
-                }}
-                title="클릭 — 상세(완조립 사진/지시서) 보기"
-              >
-                <div className="ws-status-thumb">
-                  <WorksheetThumbnail
-                    pdfUrl={o.worksheetPdfUrl || null}
-                    thumbnailUrl={o.worksheetThumbnailUrl || null}
-                    fallback={
-                      <div className="ws-status-thumb-empty">
-                        <span>{o.title || "지시서 없음"}</span>
-                      </div>
-                    }
-                  />
-                  {(hasPhotos || hasWorksheetChange) && (
-                    <div className="ws-status-thumb-badges">
-                      {hasPhotos && (
-                        <span className="row-badge badge-evidence" title="작업 사진이 등록되어 있습니다">사진</span>
-                      )}
-                      {hasWorksheetChange && (
-                        <span className="row-badge badge-worksheet" title={worksheetChangeTitle}>변경</span>
-                      )}
-                    </div>
-                  )}
-                </div>
-                <div className="ws-status-body">
-                  <div className="ws-status-meta-row">
-                    <span className="ws-status-company">
-                      {o.clientCompanyName || "-"}
-                    </span>
-                    <span className="ws-status-due">
-                      {dueBadge && (
-                        <span className={`due-badge due-badge--${dueBadge.kind}`}>
-                          {dueBadge.text}
-                        </span>
-                      )}
-                      <span className="ws-status-due-text">{formatDueShort(o.dueDate)}</span>
-                    </span>
-                  </div>
-                  <h3 className="ws-status-title">{o.title || o.orderNumber}</h3>
-                  <div className="ws-status-foot">
-                    <span className="ws-status-num">{o.orderNumber}</span>
-                    <span className="ws-status-completed">
-                      최근 완료 · {formatCompletedAt(card.lastCompletedAt)}
-                    </span>
-                  </div>
-
-                  {/* 배부된 인원 — 슬롯 순서대로 왼쪽부터 일렬, 각자에 ✓/○ 마킹.
-                      오른쪽 끝에 "완료 N/M" 진행 라벨. */}
-                  {card.roster.length > 0 && (() => {
-                    const completedMap = new Map(
-                      card.completed.map((wc) => [wc.worker, wc.completedAt]),
-                    );
-                    return (
-                      <div className="ws-roster-row">
-                        <div className="ws-roster-list">
-                          {card.roster.map((name) => {
-                            const at = completedMap.get(name);
-                            const done = !!at;
-                            return (
-                              <span
-                                key={name}
-                                className={`ws-roster-chip ws-roster-chip--${done ? "done" : "pending"}`}
-                                title={done ? `${name} · ${formatCompletedAt(at)}` : `${name} · 대기`}
-                              >
-                                {done ? (
-                                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                                    <path d="M3.5 8.5l3 3 6-7" />
-                                  </svg>
-                                ) : (
-                                  <span className="ws-roster-pin" aria-hidden="true" />
-                                )}
-                                {name}
-                              </span>
-                            );
-                          })}
-                        </div>
-                        <span className="ws-roster-progress">
-                          완료 <strong>{card.completed.length}</strong>
-                          <span className="ws-roster-progress-sep">/</span>
-                          {card.roster.length}
-                        </span>
-                      </div>
-                    );
-                  })()}
-                </div>
-              </div>
-            );
-          })}
-        </div>
+        <WorkBuilding orders={orders} onOpenOrder={openDetail} />
       )}
 
       <button
@@ -705,25 +406,14 @@ export default function WorkStatus() {
         </svg>
       </button>
 
-      {detailCard && (
+      {detail && (
         <WorkStatusDetailModal
-          card={detailCard}
-          hasPrev={detailIndex > 0}
-          hasNext={detailIndex >= 0 && detailIndex < visible.length - 1}
-          onPrev={() => setDetailOrderId(visible[detailIndex - 1]?.order.id ?? null)}
-          onNext={() => setDetailOrderId(visible[detailIndex + 1]?.order.id ?? null)}
-          onClose={() => setDetailOrderId(null)}
-        />
-      )}
-
-      {buildingDetail && (
-        <WorkStatusDetailModal
-          card={buildingDetail}
+          card={detail}
           hasPrev={false}
           hasNext={false}
           onPrev={() => {}}
           onNext={() => {}}
-          onClose={() => setBuildingDetail(null)}
+          onClose={() => setDetail(null)}
         />
       )}
     </div>

@@ -9,7 +9,7 @@ import { SLOT_TO_WORKERS, getWorkerHue } from "../../data/workers.js";
 // slot = 워처 분배함 슬롯 라벨(data/workers.js SLOT_TO_WORKERS 키와 같은 글자). 직원은 거기서 가져온다.
 // qr: true = QR 기계(M5Stack ATOM)가 놓이는 자리. 나머지 자리는 지금처럼 모바일 [작업완료]로 완료.
 // 층이 따로 없는 자리(배송1·2팀, 이휘원실장)는 1층에 둔다. 홍철웅팀장(비활성)은 안 그린다.
-export const FLOORS = [
+const FLOORS = [
   { floor: 5, seats: [
     { slot: "아크릴부(레이져)", label: "아크릴부(레이져)", qr: true },
   ] },
@@ -36,6 +36,23 @@ export const FLOORS = [
   ] },
 ];
 
+
+const NO_MEMBERS = [];
+
+function isToday(iso) {
+  if (!iso) return false;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return false;
+  const t = new Date();
+  return d.getFullYear() === t.getFullYear() && d.getMonth() === t.getMonth() && d.getDate() === t.getDate();
+}
+
+function hhmm(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
 
 // 배송방법 우선순위 — 같은 날 나가는 것끼리 왼쪽부터 이 순서로.
 // 1 퀵 · 2 화물/택배 · 3 우리가 납/찾으러오심 · 4 지방화물차 · 5 추후결정(그 외)
@@ -132,7 +149,7 @@ function SheetCard({ item, done, onOpen }) {
 }
 
 function SeatRow({ seat, orders, onOpen }) {
-  const members = SLOT_TO_WORKERS[seat.slot] || [];
+  const members = SLOT_TO_WORKERS[seat.slot] || NO_MEMBERS;
   const { soon, later, done } = useMemo(() => buildSeatWork(seat, members, orders), [seat, members, orders]);
   const [showLater, setShowLater] = useState(false);
   const urgent = soon.some((it) => it.diff <= 0);
