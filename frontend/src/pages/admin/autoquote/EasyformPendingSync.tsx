@@ -111,7 +111,7 @@ export default function EasyformPendingSync({ token, onSaved }: { token: string 
       <button
         type="button"
         className="efp-btn"
-        title="이지폼에 작성은 했는데 홈페이지에는 나중에 연결하기로 한 명세서"
+        title="이지폼에 작성은 완료됐고 홈페이지에 연결만 하면 되는 명세서"
         onClick={async () => {
           const p = await probeEasyformAgent();
           if (!p?.easyform) {
@@ -391,7 +391,7 @@ function PendingModal({
               연결 대기중 <em>{list.length}</em>
             </h2>
             {phase === 'list' ? (
-              <p>이지폼에 작성은 했는데 홈페이지에는 나중에 연결하기로 한 것들이에요.</p>
+              <p>이지폼에 작성은 완료되었어요. 홈페이지에 연결만 하면 돼요.</p>
             ) : phase === 'done' ? (
               <p className={`efp-sum${fails.length ? ' warn' : ''}`}>
                 {fails.length
