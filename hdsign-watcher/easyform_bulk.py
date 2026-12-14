@@ -822,6 +822,28 @@ def _read_form(form) -> list:
     return rows
 
 
+def _close_open_forms(main) -> None:
+    """열려 있는 명세서 창을 ESC 로 닫고 진행(사용자 2026-12-14: 보통 저장하고 다음 작업으로 넘어가니 닫아도 됨).
+    저장 안 한 새로작성이라 이지폼이 저장할지 묻는 창을 띄우면 아무것도 안 누르고 멈춘다(작업자 것 안 버림)."""
+    pressed = False
+    for _ in range(3):
+        forms = [f for f in _kids(main, "TfrmExchange") if _shown(f)]
+        if not forms or _popups(main):
+            break
+        pressed = True
+        for form in forms:
+            fgrid = next(iter(_kids(form, "TAdvStringGrid")), None)
+            target = next(iter(_kids(fgrid, "TAdvInplaceEdit")), None) if fgrid else None
+            _key(target or fgrid or form, 0x1B)
+        t_end = time.time() + 2.0
+        while time.time() < t_end and not _popups(main) and any(_shown(f) for f in forms):
+            time.sleep(0.05)
+        logging.info("이지폼 일괄: 열려 있던 명세서 창 %d개 닫음", len(forms))
+    if pressed and _popups(main):
+        raise Stop("이지폼에 저장 안 한 명세서가 있어서 저장할지 묻는 창이 떴어요. 매크로는 아무것도 안 눌렀어요 — "
+                   "이지폼에서 직접 저장(또는 취소)한 뒤 다시 해주세요.")
+
+
 def _close_left_forms(main, keep: set) -> None:
     """정지로 멈췄을 때 우리가 열어 둔 명세서(TfrmExchange) 창을 ESC 로 닫는다.
     keep = 시작 때 이미 열려 있던 창(사람 것) — 절대 안 건드림. 나머지는 우리가 연 것(읽기만, 수정 없음).
@@ -1309,6 +1331,7 @@ def _stamp_items(items: list, progress, on_result) -> None:
             continue
         main = m["hwnd"]
         progress(f"이지폼 비고에 주문번호 적는 중 {n + 1}/{len(items)} · {it.get('date', '')} {it.get('client', '')}")
+        _close_open_forms(main)
         _assert_clean(main)
         lst = _open_list(main)
         _sheet, grid = _ensure_period_tab(lst)
