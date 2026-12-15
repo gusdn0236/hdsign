@@ -21,10 +21,6 @@ import time
 import tkinter as tk
 import unicodedata
 import uuid
-try:
-    import winsound  # Windows 표준 — 새 주문 알림음 재생. 다른 OS 에서 import 단계에서 죽지 않게 가드.
-except Exception:
-    winsound = None  # type: ignore
 from datetime import date, timedelta
 from tkinter import filedialog, messagebox, ttk
 import io
@@ -2177,56 +2173,6 @@ def open_qr_create_dialog_async(*, print_routing_context: dict | None = None):
     _ui_queue.put(("run", _open_safe))
 
 
-# ── 새 발주/견적 알림 ───────────────────────────────────────────────────────
-# 백엔드 /api/admin/orders 를 30초 간격으로 폴링해 새 주문(발주/견적)이 들어오면
-# 작업장 PC 에서 사운드 + 창 raise + 빨간 배너로 즉시 인지하게 한다.
-# 첫 실행 시 baseline 만 잡아서 과거 주문이 한꺼번에 알림으로 쏟아지지 않도록.
-_ORDER_ALERT_STATE_FILE = WATCH_DIR / "state" / "order_alert.json"
-_ORDER_ALERT_INTERVAL_SEC = 30
-
-
-def _load_alert_state() -> dict:
-    try:
-        return json.loads(_ORDER_ALERT_STATE_FILE.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        return {}
-    except Exception as e:
-        ui_log(f"order_alert state 로드 실패: {e}")
-        return {}
-
-
-def _save_alert_state(state: dict) -> None:
-    try:
-        _ORDER_ALERT_STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
-        tmp = _ORDER_ALERT_STATE_FILE.with_suffix(".tmp")
-        tmp.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
-        tmp.replace(_ORDER_ALERT_STATE_FILE)
-    except Exception as e:
-        ui_log(f"order_alert state 저장 실패: {e}")
-
-
-def _get_notify_enabled() -> bool:
-    val = _load_config().get("notify_orders")
-    return True if val is None else bool(val)
-
-
-def _set_notify_enabled(enabled: bool) -> None:
-    cfg = _load_config()
-    cfg["notify_orders"] = bool(enabled)
-    _save_config(cfg)
-
-
-def _get_notify_sound_enabled() -> bool:
-    val = _load_config().get("notify_sound")
-    return True if val is None else bool(val)
-
-
-def _set_notify_sound_enabled(enabled: bool) -> None:
-    cfg = _load_config()
-    cfg["notify_sound"] = bool(enabled)
-    _save_config(cfg)
-
-
 # ── 카톡 자동 보내기(사용자 2026-11-26) ──────────────────────────────────────────
 # 지시서 웹반영(인쇄)이 끝나면 PC 카톡의 고른 방(1개+)에 '지시서 사진 + 거래처명'. PC마다 각자 설정(config.json).
 # 카톡 꺼짐·로그아웃·업데이트로 창 인식 실패·방 이름 바뀜 → 안 보내고 알림만(사용자 요청).
@@ -2778,84 +2724,6 @@ def _create_qr_only_order(client_id: int,
     except Exception as e:
         ui_log(f"빈 주문 생성 실패: {e}")
         return None
-
-
-def play_alert_sound() -> None:
-    """시스템 알림음 비동기 재생. winsound 없는 환경(예: 다른 OS)에서는 무시."""
-    if winsound is None:
-        return
-    try:
-        winsound.PlaySound("SystemExclamation",
-                           winsound.SND_ALIAS | winsound.SND_ASYNC)
-    except Exception:
-        pass
-
-
-def _request_type_label(req_type: str | None) -> str:
-    return {
-        "QUOTE": "견적요청",
-        "ORDER": "발주",
-    }.get((req_type or "").upper(), "신규 작업")
-
-
-def format_order_alert(order: dict) -> tuple[str, str]:
-    """주문 dict → (배너 제목, 본문) 튜플.
-    제목엔 발주/견적 구분, 본문엔 거래처 · 작업명 · 주문번호."""
-    rt = _request_type_label(order.get("requestType"))
-    company = (order.get("clientCompanyName") or "").strip() or "(거래처 미상)"
-    title_text = (order.get("title") or "").strip()
-    order_no = (order.get("orderNumber") or "").strip()
-    parts = [company]
-    if title_text:
-        parts.append(title_text)
-    if order_no:
-        parts.append(f"#{order_no}")
-    return f"새 {rt}", " · ".join(parts)
-
-
-def start_order_alert_loop():
-    """30초 간격으로 admin orders 폴링 → 새 주문 감지 시 UI 큐로 알림 전달.
-    config 의 admin_username/password 가 없으면 조용히 대기. 설정 추가 후 자동 활성."""
-    def _run():
-        # baseline: state 파일이 비어 있으면 첫 폴링에서 현재 최신 id 만 잡고 알림은 생략.
-        state = _load_alert_state()
-        last_seen_id = state.get("last_seen_id")
-        first_pass = last_seen_id is None
-
-        while True:
-            try:
-                if not _get_notify_enabled():
-                    time.sleep(_ORDER_ALERT_INTERVAL_SEC)
-                    continue
-                orders = _fetch_admin_orders()
-                if not orders:
-                    time.sleep(_ORDER_ALERT_INTERVAL_SEC)
-                    continue
-
-                # createdAt 내림차순 — orders[0] 이 최신.
-                top_id = orders[0].get("id") or 0
-                if first_pass:
-                    last_seen_id = top_id
-                    _save_alert_state({"last_seen_id": last_seen_id})
-                    first_pass = False
-                else:
-                    new_orders = [
-                        o for o in orders
-                        if (o.get("id") or 0) > (last_seen_id or 0)
-                        and not o.get("deletedAt")
-                    ]
-                    if new_orders:
-                        # 오래된 → 최신 순으로 알림(작업 흐름이 자연스럽도록).
-                        for o in reversed(new_orders):
-                            title_text, body = format_order_alert(o)
-                            _ui_queue.put(("notify_order", title_text, body))
-                        last_seen_id = top_id
-                        _save_alert_state({"last_seen_id": last_seen_id})
-            except Exception as e:
-                ui_log(f"새 주문 알림 루프 오류: {e}")
-            time.sleep(_ORDER_ALERT_INTERVAL_SEC)
-
-    threading.Thread(target=_run, daemon=True).start()
 
 
 # ── 작업 완료 알림 ──────────────────────────────────────────────────────────
@@ -9314,8 +9182,6 @@ class App(tk.Tk):
         self._observer = None
         self._has_logs = False
         self._log_count = 0
-        self._alert_banner: tk.Frame | None = None
-        self._alert_banner_after_id: str | None = None
         # 개발자 로그(메인 화면엔 안 보임) + 작업 완료 목록 + 오른쪽 아래 팝업
         self._dev_logs: list[str] = []
         self._dev_log_win = None
@@ -9548,52 +9414,6 @@ class App(tk.Tk):
         )
         self._kakao_auto_cb.pack(side="left")
         self.refresh_kakao_label()
-
-        # 새 발주/견적 알림 토글 — config.json 에 영속. 폴러 스레드가 매 사이클 _get_notify_enabled 를 읽어
-        # 즉시 반영된다. 테스트 버튼은 사운드/배너 동작을 한 번 확인할 때 쓴다.
-        notify_cfg = _load_config()
-        self._notify_orders_var = tk.BooleanVar(
-            value=True if notify_cfg.get("notify_orders") is None
-            else bool(notify_cfg.get("notify_orders")))
-        self._notify_sound_var = tk.BooleanVar(
-            value=True if notify_cfg.get("notify_sound") is None
-            else bool(notify_cfg.get("notify_sound")))
-
-        # 사용자 2026-11-26: [새 주문 알림]·[알림음]·[테스트] 는 화면에서 숨김(만들기만 하고 pack 안 함).
-        # 알림 자체는 저장된 설정(기본 켜짐)대로 계속 동작.
-        notify_row = tk.Frame(self._card, bg=self.CARD)
-
-        tk.Checkbutton(
-            notify_row, text="🔔 새 주문 알림",
-            variable=self._notify_orders_var,
-            bg=self.CARD, fg="#3f3f46",
-            activebackground=self.CARD,
-            selectcolor=self.CARD,
-            font=("맑은 고딕", 9),
-            bd=0, highlightthickness=0,
-            command=self._on_toggle_notify,
-        ).pack(side="left")
-
-        tk.Checkbutton(
-            notify_row, text="알림음",
-            variable=self._notify_sound_var,
-            bg=self.CARD, fg="#3f3f46",
-            activebackground=self.CARD,
-            selectcolor=self.CARD,
-            font=("맑은 고딕", 9),
-            bd=0, highlightthickness=0,
-            command=self._on_toggle_sound,
-        ).pack(side="left", padx=(12, 0))
-
-        tk.Button(
-            notify_row, text="테스트",
-            bg=self.CARD, fg="#71717a",
-            activebackground="#f4f4f5",
-            font=("맑은 고딕", 8),
-            relief="flat", bd=0, highlightthickness=0,
-            cursor="hand2", padx=8, pady=2,
-            command=self._test_alert,
-        ).pack(side="right")
 
         # Divider
         tk.Frame(self._card, bg="#e4e4e7", height=1).pack(fill="x", padx=24, pady=(20, 0))
@@ -9839,14 +9659,6 @@ class App(tk.Tk):
             w.bind("<Enter>", lambda _e: set_bg(hover_bg), add="+")
             w.bind("<Leave>", lambda _e: set_bg(self.CARD), add="+")
 
-    # ── 새 주문 알림 ──
-
-    def _on_toggle_notify(self):
-        _set_notify_enabled(self._notify_orders_var.get())
-
-    def _on_toggle_sound(self):
-        _set_notify_sound_enabled(self._notify_sound_var.get())
-
     # ── 카톡 자동 보내기 ──
 
     def _on_toggle_kakao(self):
@@ -9873,75 +9685,6 @@ class App(tk.Tk):
             self._kakao_auto_cb.config(state="normal" if _get_kakao_enabled() else "disabled")
         except Exception:
             pass
-
-    def _test_alert(self):
-        """[테스트] 버튼 — 실제 폴러를 거치지 않고 알림 표시만 즉시 확인."""
-        self._handle_order_alert("새 발주 (테스트)",
-                                  "테스트 거래처 · 알림 동작 확인 · #TEST-000")
-
-    def _handle_order_alert(self, title_text: str, body: str):
-        """새 주문 폴러가 큐로 보낸 알림을 처리. 사운드 + 창 raise + 배너 + 별도 도착 섹션."""
-        if _get_notify_sound_enabled():
-            play_alert_sound()
-        self._raise_window()
-        self._show_alert_banner(title_text, body)
-        ui_log(f"{title_text}: {body}")
-
-    def _raise_window(self):
-        """최소화 해제 + 맨 앞으로 + 잠시 topmost 후 해제. 작업 중 거슬리지 않도록 짧게."""
-        try:
-            if self.state() == "iconic":
-                self.deiconify()
-            self.lift()
-            self.attributes("-topmost", True)
-            self.focus_force()
-            self.after(500, lambda: self.attributes("-topmost", False))
-        except Exception:
-            pass
-
-    def _show_alert_banner(self, title_text: str, body: str):
-        """헤더와 카드 사이에 빨간 배너를 8초간 띄움. 클릭(또는 X)으로 즉시 닫기.
-        이미 떠 있는 배너가 있으면 교체 — 같은 시간대에 새 알림이 또 오면 최신 정보 우선."""
-        if self._alert_banner is not None and self._alert_banner.winfo_exists():
-            self._alert_banner.destroy()
-        if self._alert_banner_after_id is not None:
-            try:
-                self.after_cancel(self._alert_banner_after_id)
-            except Exception:
-                pass
-            self._alert_banner_after_id = None
-
-        banner = tk.Frame(self, bg="#dc2626")
-        # before=self._card — 카드가 expand=True 라 명시적으로 카드 위에 끼워야 함.
-        banner.pack(fill="x", before=self._card)
-
-        inner = tk.Frame(banner, bg="#dc2626")
-        inner.pack(fill="x", padx=20, pady=(8, 8))
-
-        tk.Label(
-            inner, text=f"🔔  {title_text}",
-            bg="#dc2626", fg="white",
-            font=("맑은 고딕", 11, "bold"),
-        ).pack(anchor="w")
-        tk.Label(
-            inner, text=body,
-            bg="#dc2626", fg="#fee2e2",
-            font=("맑은 고딕", 9),
-            wraplength=360, justify="left",
-        ).pack(anchor="w")
-
-        close_btn = tk.Label(
-            banner, text="✕",
-            bg="#dc2626", fg="white",
-            font=("맑은 고딕", 11, "bold"),
-            cursor="hand2",
-        )
-        close_btn.place(relx=1.0, y=4, anchor="ne", x=-8)
-        close_btn.bind("<Button-1>", lambda _e: banner.destroy())
-
-        self._alert_banner = banner
-        self._alert_banner_after_id = self.after(
-            8000, lambda b=banner: b.destroy() if b.winfo_exists() else None)
 
     # ── 무중단 업데이트 ──
 
@@ -10067,8 +9810,6 @@ class App(tk.Tk):
                             "지금 [FlexSign 위치 지정] 다이얼로그를 열까요?"):
                             change_flexsign_path_async()
                     self.after(0, _prompt)
-                elif item[0] == "notify_order":
-                    self._handle_order_alert(item[1], item[2])
                 elif item[0] == "completions":
                     self._handle_completions(item[1], item[2])
         except Exception:
@@ -10117,10 +9858,6 @@ class App(tk.Tk):
 
             # 거래처 폴더 목록을 백엔드에 주기적으로 푸시 — 관리자 모달 자동완성용.
             start_folder_sync_loop()
-
-            # 새 발주/견적 도착 시 사운드+창 raise+배너 알림 (30초 폴링).
-            # admin_username/password 가 config 에 없으면 폴러는 조용히 무동작 → 설정 추가 시 자동 활성.
-            start_order_alert_loop()
 
             # 작업 완료 알림 — 휴대폰 [작업완료]·QR 완료를 5초마다 확인 → 오른쪽 아래 팝업 + '작업 완료' 목록.
             start_completion_alert_loop()
