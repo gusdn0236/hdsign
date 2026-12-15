@@ -403,11 +403,30 @@ function InfoMenu() {
 }
 
 export default function WorkBuilding({ orders, onOpenOrder }) {
-  const [day, setDay] = useState(() => {
+  const [day, setDayRaw] = useState(() => {
     const t = new Date();
     t.setHours(0, 0, 0, 0);
     return t;
   });
+
+  // 날짜 넘길 때 화면 튐 방지 — 지시서 많은 날 내려 보다가 적은 날로 가면 페이지가 짧아져
+  // 브라우저가 스크롤을 위로 확 당김. 넘기기 직전 높이를 최소 높이로 붙잡아 두고,
+  // 맨 위로 올라오면(튈 게 없을 때) 풀어 준다.
+  const sectionRef = useRef(null);
+  const [holdH, setHoldH] = useState(0);
+  const setDay = (v) => {
+    const h = sectionRef.current?.offsetHeight || 0;
+    setHoldH((prev) => Math.max(prev, h));
+    setDayRaw(v);
+  };
+  useEffect(() => {
+    if (!holdH) return;
+    const onScroll = () => {
+      if (window.scrollY < 20) setHoldH(0);
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, [holdH]);
   const ymd = ymdOf(day);
   const isTodayView = dayDiff(ymd) === 0;
   const shift = (n) =>
@@ -462,7 +481,7 @@ export default function WorkBuilding({ orders, onOpenOrder }) {
   };
 
   return (
-    <section className="wt" aria-label="날짜별 작업 현황">
+    <section className="wt" ref={sectionRef} style={holdH ? { minHeight: holdH } : undefined} aria-label="날짜별 작업 현황">
       <header className="wt-head">
         <div className="wt-daynav">
           <button type="button" className="wt-navbtn" onClick={() => shift(-1)} aria-label="전날">
