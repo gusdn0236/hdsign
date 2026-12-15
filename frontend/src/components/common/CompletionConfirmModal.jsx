@@ -12,6 +12,7 @@ import './CompletionConfirmModal.css';
  *  - onNo: () => void
  *  - onClose: () => void (backdrop 클릭, 기본은 onNo 와 같이 처리)
  *  - busy: boolean (네 버튼 처리 중 표시)
+ *  - yesLabel / noLabel / icon / tone: 완료취소 확인 같은 다른 용도로 쓸 때 문구·아이콘·색('undo'=주황)
  */
 export default function CompletionConfirmModal({
     open,
@@ -21,6 +22,10 @@ export default function CompletionConfirmModal({
     onNo,
     onClose,
     busy = false,
+    yesLabel = '네, 작업이 다 끝났어요',
+    noLabel = '아니요, 작업이 아직 남았어요',
+    icon = '✓',
+    tone = '',
 }) {
     if (!open) return null;
     const handleBackdrop = () => {
@@ -30,8 +35,8 @@ export default function CompletionConfirmModal({
     };
     return (
         <div className="ccm-backdrop" onClick={handleBackdrop} role="dialog" aria-modal="true">
-            <div className="ccm-card" onClick={(e) => e.stopPropagation()}>
-                <div className="ccm-icon" aria-hidden="true">✓</div>
+            <div className={`ccm-card${tone ? ` ccm-tone-${tone}` : ''}`} onClick={(e) => e.stopPropagation()}>
+                <div className="ccm-icon" aria-hidden="true">{icon}</div>
                 <h2 className="ccm-title">{title}</h2>
                 <p className="ccm-desc">{description}</p>
                 <div className="ccm-actions">
@@ -41,7 +46,7 @@ export default function CompletionConfirmModal({
                         onClick={onYes}
                         disabled={busy}
                     >
-                        {busy ? '처리 중…' : '네, 작업이 다 끝났어요'}
+                        {busy ? '처리 중…' : yesLabel}
                     </button>
                     <button
                         type="button"
@@ -49,7 +54,7 @@ export default function CompletionConfirmModal({
                         onClick={onNo}
                         disabled={busy}
                     >
-                        아니요, 작업이 아직 남았어요
+                        {noLabel}
                     </button>
                 </div>
             </div>

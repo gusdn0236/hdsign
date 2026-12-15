@@ -586,6 +586,9 @@ body:has(.wsv-page) {
     border: 1px solid #14532d;
     cursor: default;
 }
+/* 완료됨(본인) — 다시 누르면 완료취소 */
+.wsv-action-completed.is-undoable { cursor: pointer; }
+.wsv-action-completed.is-undoable:active { background: rgba(74, 222, 128, 0.12); }
 
 /* 작업완료 실패 토스트 — chrome 토글과 무관하게 안전영역 위 띄움 */
 .wsv-toast {

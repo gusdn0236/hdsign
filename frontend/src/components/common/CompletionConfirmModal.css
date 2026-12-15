@@ -101,3 +101,8 @@
 .ccm-btn-no:hover:not(:disabled) {
     background: #e8e8ea;
 }
+
+/* 완료취소 확인 — 주황 */
+.ccm-tone-undo .ccm-icon { background: #ffedd5; color: #ea580c; }
+.ccm-tone-undo .ccm-btn-yes { background: #ea580c; box-shadow: 0 4px 12px rgba(234, 88, 12, 0.28); }
+.ccm-tone-undo .ccm-btn-yes:hover:not(:disabled) { background: #c2410c; }

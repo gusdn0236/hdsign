@@ -2460,7 +2460,7 @@ def open_kakao_room_dialog(app) -> None:
     win.configure(bg=BG)
     win.resizable(False, True)
     win.transient(app)
-    win.minsize(460, 440)
+    win.minsize(460, 540)
 
     frm = tk.Frame(win, bg=BG)
     frm.pack(padx=22, pady=18, fill="both", expand=True)
@@ -2473,6 +2473,32 @@ def open_kakao_room_dialog(app) -> None:
                         wraplength=420)
     warn_lbl.pack(fill="x")
     q = tk.StringVar()  # (찾기 칸은 없앰 — 거르기 없음)
+
+    # ── 보내기 설정(메인 화면 체크박스 2개를 여기로, 사용자 2026-12-15) ──
+    opt = tk.Frame(frm, bg="#fafafa", highlightbackground=LINE, highlightthickness=1)
+    opt.pack(fill="x", pady=(10, 0))
+    en_var = tk.BooleanVar(value=_get_kakao_enabled() or not _get_kakao_rooms())
+    auto_var = tk.BooleanVar(value=_get_kakao_no_ask())
+
+    def _opt_row(var, title, desc, cmd=None):
+        r = tk.Frame(opt, bg="#fafafa")
+        r.pack(fill="x", padx=10, pady=(7, 0))
+        cb = tk.Checkbutton(r, text=title, variable=var, command=cmd, bg="#fafafa", fg=INK,
+                            activebackground="#fafafa", selectcolor="white", disabledforeground="#c4c4c8",
+                            font=("맑은 고딕", 9, "bold"), bd=0, highlightthickness=0, anchor="w")
+        cb.pack(anchor="w")
+        tk.Label(r, text=desc, bg="#fafafa", fg=SUB, font=("맑은 고딕", 8), anchor="w").pack(anchor="w", padx=(22, 0))
+        return cb
+
+    def _sync_auto():
+        auto_cb.config(state="normal" if en_var.get() else "disabled")
+
+    _opt_row(en_var, "지시서 인쇄하면 단톡방에 전달",
+             "웹반영(인쇄)이 끝나면 아래 고른 방에 지시서 사진 + 거래처명을 보내요.", _sync_auto)
+    auto_cb = _opt_row(auto_var, "묻지 않고 바로 보내기",
+                       "끄면 보내기 전에 한 번 물어봐요. (수정본은 늘 물어봐요)")
+    tk.Frame(opt, bg="#fafafa", height=7).pack()
+    _sync_auto()
 
     # ── 스크롤 목록 ──
     lhdr = tk.Frame(frm, bg=BG)
@@ -2599,8 +2625,12 @@ def open_kakao_room_dialog(app) -> None:
                         "카톡에서 이 방을 못 찾았어요:\n\n" + "\n".join(f"· {b}" for b in bad) +
                         "\n\n이름이 정확한지 확인해 주세요. 그래도 이대로 저장할까요?", parent=win):
                     return
+        if en_var.get() and not chosen:
+            messagebox.showinfo("알림카톡방 설정", "카톡으로 보내려면 아래 목록에서 방을 1개 이상 골라주세요.", parent=win)
+            return
         _set_kakao_rooms(chosen)
-        _set_kakao_enabled(bool(chosen))  # 방을 고르고 저장하면 켜짐(체크박스로 끌 수 있음)
+        _set_kakao_enabled(bool(chosen) and bool(en_var.get()))
+        _set_kakao_no_ask(bool(auto_var.get()))
         ui_log(f"알림카톡방 설정: {', '.join(chosen) or '(없음)'}")
         try:
             app.refresh_kakao_label()
@@ -2729,7 +2759,8 @@ def _create_qr_only_order(client_id: int,
 # ── 작업 완료 알림 ──────────────────────────────────────────────────────────
 # 직원이 휴대폰 [작업완료]·QR 로 완료하면 → 몇 초 안에 오른쪽 위 팝업(카톡처럼 잠깐) + 워처 창 '작업 완료' 목록에 쌓기.
 # 누르면 홈페이지 작업현황에서 그 지시서로 바로 이동. 백엔드 /worker-completions/recent 를 가볍게 물어봄.
-_COMPLETION_STATE_FILE = WATCH_DIR / "state" / "completion_alert.json"
+# v2(2026-12-15): 완료 + 완료취소 기록(worker_completion_events) — 번호가 새로 시작해서 기준점 파일도 새로
+_COMPLETION_STATE_FILE = WATCH_DIR / "state" / "completion_event_alert.json"
 _COMPLETION_POLL_SEC = 5
 # 비용 아끼기(사용자 2026-12-15): 아무도 PC 를 안 만지면(밤·점심·주말) 2분에 한 번만 묻는다.
 # 사람이 마우스·키보드를 다시 만지면 바로 한 번 물어봐서 밀린 건 목록에 받음(놓치는 건 없음).
@@ -2766,7 +2797,7 @@ def _fetch_recent_completions(after_id):
     token = _get_admin_token()
     if not token:
         return None
-    url = f"{API_BASE}/api/admin/orders/worker-completions/recent"
+    url = f"{API_BASE}/api/admin/orders/worker-completion-events/recent"
     if after_id is not None:
         url += f"?afterId={int(after_id)}"
     req = urllib.request.Request(url, method="GET")
@@ -9172,8 +9203,9 @@ class App(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title("HD사인 지시서 프로그램")
-        self.geometry("420x620")
-        self.resizable(False, False)
+        self.geometry("440x640")
+        self.resizable(False, True)  # 목록 길게 보고 싶으면 세로로만 늘림
+        self.minsize(440, 520)
         self.configure(bg=self.BG)
         try:
             self.iconbitmap(str(resource_path("hdsign_worksheet.ico")))
@@ -9285,68 +9317,88 @@ class App(tk.Tk):
 
     # ── layout ──
 
+    # 2026-12-15 화면 개편(사용자): 큰 '준비 완료' 칸·체크박스 줄 정리 → 머리줄 상태 알약 + 도구줄 1줄 + 큰 '작업 완료' 목록.
+    INK = "#18181b"
+    SUB = "#71717a"
+    MUTED = "#a1a1aa"
+    LINE = "#e4e4e7"
+    BLUE = "#2563eb"
+    ORANGE = "#ea580c"
+
     def _build_ui(self):
-        # Header
-        hdr = tk.Frame(self, bg=self.DARK, height=78)
+        F = "맑은 고딕"
+        # ── 머리줄: HD 로고 + 이름 + 상태 알약 ──
+        hdr = tk.Frame(self, bg=self.DARK, height=58)
         hdr.pack(fill="x")
         hdr.pack_propagate(False)
-        tk.Label(
-            hdr, text="HD사인 지시서 프로그램",
-            bg=self.DARK, fg="white",
-            font=("맑은 고딕", 13, "bold"),
-        ).place(relx=0.5, rely=0.5, anchor="center")
+        self._hdr_logo = None
+        try:
+            im = Image.open(resource_path("hdsign_worksheet.ico"))
+            try:
+                im.size = max(im.info.get("sizes") or [im.size])
+            except Exception:
+                pass
+            self._hdr_logo = ImageTk.PhotoImage(im.convert("RGBA").resize((26, 26), Image.LANCZOS), master=self)
+        except Exception:
+            self._hdr_logo = None
+        if self._hdr_logo is not None:
+            tk.Label(hdr, image=self._hdr_logo, bg=self.DARK, bd=0).pack(side="left", padx=(18, 9))
+        tk.Label(hdr, text="HD사인 지시서 프로그램", bg=self.DARK, fg="white",
+                 font=(F, 12, "bold")).pack(side="left", padx=(0 if self._hdr_logo else 18, 0))
+        pill = tk.Frame(hdr, bg="#27272a")
+        pill.pack(side="right", padx=16)
+        self._pill = pill
+        self._pill_dot = tk.Label(pill, text="●", bg="#27272a", fg=self.BLUE, font=(F, 8))
+        self._pill_dot.pack(side="left", padx=(10, 4), pady=4)
+        self._pill_lbl = tk.Label(pill, text="시작하는 중", bg="#27272a", fg="#e4e4e7", font=(F, 9))
+        self._pill_lbl.pack(side="left", padx=(0, 11), pady=4)
 
-        # Status card
-        self._card = tk.Frame(self, bg=self.CARD)
-        self._card.pack(fill="both", expand=True, padx=20, pady=20)
+        # 처리 중일 때만 보이는 얇은 안내 줄(파일 이름 등)
+        self._detail_bar = tk.Frame(self, bg="#fffbeb")
+        self._detail_lbl = tk.Label(self._detail_bar, text="", bg="#fffbeb", fg="#92400e",
+                                    font=(F, 9), anchor="w", justify="left", wraplength=400)
+        self._detail_lbl.pack(fill="x", padx=18, pady=6)
 
-        # 업데이트 띠(헤더 밑) — 새 버전이 있을 때만 보임. [업데이트하기] → 받는 중 % → 바꾸기(껐다 켤 필요 없음)
+        # 본문
+        self._card = tk.Frame(self, bg=self.BG)
+        self._card.pack(fill="both", expand=True, padx=14, pady=(12, 14))
+
+        # 업데이트 띠(헤더 밑) — [업데이트하기] → 받는 중 % → 바꾸기(껐다 켤 필요 없음)
         self._upd_bar = tk.Frame(self, bg="#1d4ed8")
         self._upd_lbl = tk.Label(self._upd_bar, text="", bg="#1d4ed8", fg="white",
-                                 font=("맑은 고딕", 9, "bold"), anchor="w", justify="left", wraplength=270)
-        self._upd_lbl.pack(side="left", padx=(20, 8), pady=8, fill="x", expand=True)
+                                 font=(F, 9, "bold"), anchor="w", justify="left", wraplength=270)
+        self._upd_lbl.pack(side="left", padx=(18, 8), pady=7, fill="x", expand=True)
         self._upd_btn = tk.Button(self._upd_bar, text="업데이트하기", bg="white", fg="#1d4ed8",
-                                  activebackground="#dbeafe", font=("맑은 고딕", 9, "bold"),
+                                  activebackground="#dbeafe", font=(F, 9, "bold"),
                                   relief="flat", bd=0, highlightthickness=0, cursor="hand2",
-                                  padx=12, pady=4, command=self._on_update_click)
-        self._upd_btn.pack(side="right", padx=(0, 20), pady=8)
+                                  padx=12, pady=3, command=self._on_update_click)
+        self._upd_btn.pack(side="right", padx=(0, 18), pady=7)
         self._upd_key = None
         self._dialog_open = False
         self.after(500, self._poll_update)
 
-        # Status row
-        row = tk.Frame(self._card, bg=self.CARD)
-        row.pack(fill="x", padx=24, pady=(22, 0))
-
-        self._dot = tk.Label(row, text="●", bg=self.CARD, fg="#2563eb",
-                             font=("맑은 고딕", 28))
-        self._dot.pack(side="left")
-
-        col = tk.Frame(row, bg=self.CARD)
-        col.pack(side="left", padx=(12, 0))
-
-        self._status_lbl = tk.Label(col, text="시작하는 중", bg=self.CARD,
-                                    fg=self.DARK, font=("맑은 고딕", 12, "bold"),
-                                    anchor="w")
-        self._status_lbl.pack(anchor="w")
-
-        self._detail_lbl = tk.Label(col, text="", bg=self.CARD, fg="#71717a",
-                                    font=("맑은 고딕", 9), anchor="w")
-        self._detail_lbl.pack(anchor="w")
-
-        # Action row — 거래처 폴더 목록을 즉시 백엔드에 동기화 (관리자 모달 자동완성 용도)
-        act = tk.Frame(self._card, bg=self.CARD)
-        act.pack(fill="x", padx=24, pady=(12, 0))
-        # 개발자 탭(사용자 2026-11-26) — 평소 안 쓰는 설정 3개는 드롭다운 안으로.
-        dev_btn = tk.Menubutton(
-            act, text="개발자 ▾",
-            bg="#f4f4f5", fg="#3f3f46",
-            activebackground="#e4e4e7",
-            font=("맑은 고딕", 9),
-            relief="flat", bd=0, highlightthickness=0,
+        # ── 도구 줄: [알림카톡방 설정] + 한 줄 요약 · [개발자 ▾] ──
+        tools = tk.Frame(self._card, bg="white", highlightbackground=self.LINE, highlightthickness=1)
+        tools.pack(fill="x")
+        tin = tk.Frame(tools, bg="white")
+        tin.pack(fill="x", padx=12, pady=10)
+        tk.Button(
+            tin, text="💬  알림카톡방 설정",
+            bg="#fee500", fg="#3c1e1e", activebackground="#f5d800",
+            font=(F, 9, "bold"), relief="flat", bd=0, highlightthickness=0,
             cursor="hand2", padx=12, pady=6,
+            command=lambda: open_kakao_room_dialog(self),
+        ).pack(side="left")
+        dev_btn = tk.Menubutton(
+            tin, text="개발자 ▾", bg="white", fg=self.SUB,
+            activebackground="#f4f4f5", activeforeground=self.INK,
+            font=(F, 9), relief="flat", bd=0, highlightthickness=0,
+            cursor="hand2", padx=8, pady=6,
         )
-        dev_menu = tk.Menu(dev_btn, tearoff=0, font=("맑은 고딕", 9))
+        # 개발자 탭(사용자 2026-11-26) — 평소 안 쓰는 설정은 드롭다운 안으로.
+        dev_menu = tk.Menu(dev_btn, tearoff=0, font=(F, 9))
+        dev_menu.add_command(label="추적 폴더: (확인 중)", state="disabled")
+        dev_menu.add_separator()
         dev_menu.add_command(label="거래처 폴더 동기화", command=trigger_folder_sync_async)
         dev_menu.add_command(label="추적 폴더 변경", command=change_tracked_folder_async)
         dev_menu.add_command(label="FlexSign 위치 지정", command=change_flexsign_path_async)
@@ -9357,94 +9409,41 @@ class App(tk.Tk):
         # 예전 메인 화면 '최근 활동' 로그 — 개발자용으로 따로(사용자 2026-12-15)
         dev_menu.add_command(label="개발자 로그 보기", command=self._open_dev_log)
         dev_menu.add_command(label="완료 알림 팝업 테스트",
-                             command=lambda: self._toasts.show(
-                                 "테스트", "알림 확인용", None, "작업 완료 알림이 이렇게 떠요"))
+                             command=lambda: self._toasts.show("테스트", "알림 확인용", None,
+                                                               "작업 완료 알림이 이렇게 떠요"))
         dev_btn.config(menu=dev_menu)
-        dev_btn.pack(side="left")
-        kakao_btn = tk.Button(
-            act, text="알림카톡방 설정",
-            bg="#fee500", fg="#3c1e1e",
-            activebackground="#f5d800",
-            font=("맑은 고딕", 9, "bold"),
-            relief="flat", bd=0, highlightthickness=0,
-            cursor="hand2", padx=12, pady=6,
-            command=lambda: open_kakao_room_dialog(self),
-        )
-        kakao_btn.pack(side="left", padx=(8, 0))
-
-        # 현재 추적 경로를 작게 표시 — 매년 1월 폴더 옮긴 후 사장님이 확인 용도.
-        self._tracked_lbl = tk.Label(
-            self._card, text="", bg=self.CARD, fg="#a1a1aa",
-            font=("맑은 고딕", 8), anchor="w", justify="left",
-            wraplength=360,
-        )
-        self._tracked_lbl.pack(fill="x", padx=24, pady=(6, 0))
+        dev_btn.pack(side="right")
+        self._dev_menu = dev_menu
+        self._kakao_sum_lbl = tk.Label(tools, text="", bg="white", fg=self.SUB, font=(F, 8),
+                                       anchor="w", justify="left", wraplength=360)
+        self._kakao_sum_lbl.pack(fill="x", padx=14, pady=(0, 9))
         self._refresh_tracked_label()
-
-        # 카톡 자동 보내기 켜기/끄기 — 웹반영(인쇄) 끝나면 고른 방에 지시서 사진 + 거래처명.
-        kakao_row = tk.Frame(self._card, bg=self.CARD)
-        kakao_row.pack(fill="x", padx=24, pady=(8, 0))
-        self._kakao_var = tk.BooleanVar(value=_get_kakao_enabled())
-        tk.Checkbutton(
-            kakao_row, text="지시서 인쇄하면 단톡방에 전달하기",
-            variable=self._kakao_var,
-            bg=self.CARD, fg="#3f3f46",
-            activebackground=self.CARD,
-            selectcolor=self.CARD,
-            font=("맑은 고딕", 9),
-            bd=0, highlightthickness=0,
-            command=self._on_toggle_kakao,
-        ).pack(side="left")
-        self._kakao_rooms_lbl = tk.Label(kakao_row, text="", bg=self.CARD, fg="#a1a1aa",
-                                         font=("맑은 고딕", 8), anchor="w")
-        self._kakao_rooms_lbl.pack(side="left", padx=(6, 0))
-        # 자동 — 다음부터 묻지 않고 바로 전송(사용자 2026-11-26). 위 체크가 꺼져 있으면 비활성.
-        auto_row = tk.Frame(self._card, bg=self.CARD)
-        auto_row.pack(fill="x", padx=(44, 24), pady=(2, 0))
-        self._kakao_auto_var = tk.BooleanVar(value=_get_kakao_no_ask())
-        self._kakao_auto_cb = tk.Checkbutton(
-            auto_row, text="자동(다음부터 물어보지 않고 전송해요)",
-            variable=self._kakao_auto_var,
-            bg=self.CARD, fg="#3f3f46", disabledforeground="#c4c4c8",
-            activebackground=self.CARD,
-            selectcolor=self.CARD,
-            font=("맑은 고딕", 9),
-            bd=0, highlightthickness=0,
-            command=lambda: _set_kakao_no_ask(bool(self._kakao_auto_var.get())),
-        )
-        self._kakao_auto_cb.pack(side="left")
         self.refresh_kakao_label()
 
-        # Divider
-        tk.Frame(self._card, bg="#e4e4e7", height=1).pack(fill="x", padx=24, pady=(20, 0))
+        # ── 작업 완료 목록 ──
+        panel = tk.Frame(self._card, bg="white", highlightbackground=self.LINE, highlightthickness=1)
+        panel.pack(fill="both", expand=True, pady=(10, 0))
+        ph = tk.Frame(panel, bg="white")
+        ph.pack(fill="x", padx=(14, 16), pady=(12, 0))
+        tk.Label(ph, text="작업 완료", bg="white", fg=self.INK, font=(F, 12, "bold")).pack(side="left")
+        self._done_badge = tk.Label(ph, text="", bg=self.BLUE, fg="white", font=(F, 8, "bold"), padx=7)
+        self._done_count_lbl = tk.Label(ph, text="", bg="white", fg=self.MUTED, font=(F, 9))
+        self._done_clear_btn = tk.Label(ph, text="전체 지우기", bg="white", fg=self.MUTED,
+                                        font=(F, 8), cursor="hand2")
+        self._done_clear_btn.bind("<Button-1>", lambda _e: self._clear_done())
+        self._done_clear_btn.bind("<Enter>", lambda _e: self._done_clear_btn.config(fg="#dc2626"))
+        self._done_clear_btn.bind("<Leave>", lambda _e: self._done_clear_btn.config(fg=self.MUTED))
+        tk.Label(panel, text="누르면 홈페이지 작업현황에서 그 지시서를 바로 보여줘요.",
+                 bg="white", fg=self.MUTED, font=(F, 8), anchor="w").pack(fill="x", padx=14, pady=(2, 8))
+        tk.Frame(panel, bg=self.LINE, height=1).pack(fill="x")
 
-        # 작업 완료 목록(사용자 2026-12-15) — 휴대폰 [작업완료]·QR 완료가 쌓임. 팝업을 놓쳐도 여기서 확인.
-        # 누르면 홈페이지 작업현황에서 그 지시서로. 안 본 건 굵게+파란 점, 본 건 회색.
-        done_hdr = tk.Frame(self._card, bg=self.CARD)
-        done_hdr.pack(fill="x", padx=24, pady=(14, 0))
-        self._done_section_lbl = tk.Label(
-            done_hdr, text="작업 완료",
-            bg=self.CARD, fg="#71717a",
-            font=("맑은 고딕", 9, "bold"),
-        )
-        self._done_section_lbl.pack(side="left")
-        self._done_clear_btn = tk.Button(
-            done_hdr, text="전체 지우기",
-            bg=self.CARD, fg="#a1a1aa",
-            activebackground="#f4f4f5",
-            font=("맑은 고딕", 8),
-            relief="flat", bd=0, highlightthickness=0,
-            cursor="hand2", padx=4, pady=0,
-            command=self._clear_done,
-        )
-
-        wrap = tk.Frame(self._card, bg=self.CARD)
-        wrap.pack(fill="both", expand=True, padx=(24, 12), pady=(6, 16))
-        self._done_canvas = tk.Canvas(wrap, bg=self.CARD, highlightthickness=0, bd=0)
-        self._done_scroll = tk.Scrollbar(wrap, orient="vertical", command=self._done_canvas.yview)
+        wrap = tk.Frame(panel, bg="white")
+        wrap.pack(fill="both", expand=True)
+        self._done_canvas = tk.Canvas(wrap, bg="white", highlightthickness=0, bd=0)
+        self._done_scroll = ttk.Scrollbar(wrap, orient="vertical", command=self._done_canvas.yview)
         self._done_canvas.configure(yscrollcommand=self._done_scroll.set)
         self._done_canvas.pack(side="left", fill="both", expand=True)
-        self._done_list = tk.Frame(self._done_canvas, bg=self.CARD)
+        self._done_list = tk.Frame(self._done_canvas, bg="white")
         self._done_win = self._done_canvas.create_window((0, 0), window=self._done_list, anchor="nw")
         self._done_list.bind("<Configure>", lambda _e: self._done_sync_scroll())
         self._done_canvas.bind("<Configure>", lambda e: (
@@ -9453,27 +9452,39 @@ class App(tk.Tk):
         self._done_canvas.bind("<Leave>", lambda _e: self.unbind_all("<MouseWheel>"))
         self._refresh_done()
 
-    # ── state updates ──
-
     def _refresh_tracked_label(self):
-        """현재 추적 경로 라벨 갱신. config.json 미설정이면 안내 문구."""
+        """추적 경로 — 개발자 메뉴 맨 위에 표시(매년 1월 폴더 옮긴 후 확인용)."""
         path = get_current_tracked_base()
-        if path:
-            self._tracked_lbl.config(text=f"추적 중: {path}")
-        else:
-            self._tracked_lbl.config(text="추적 폴더 미설정 — [추적 폴더 변경]으로 지정해주세요.")
+        text = f"추적 폴더: {path}" if path else "추적 폴더 미설정 — [추적 폴더 변경]으로 지정"
+        if len(text) > 70:
+            text = text[:30] + "…" + text[-38:]
+        try:
+            self._dev_menu.entryconfigure(0, label=text)
+        except Exception:
+            pass
+
+    # ── state updates ──
 
     def set_status(self, state: str, detail: str = ""):
         cfg = {
-            "watching":   ("#16a34a", "준비 완료"),
-            "processing": ("#d97706", "파일 처리 중"),
-            "error":      ("#dc2626", "문제 발생"),
-            "starting":   ("#2563eb", "시작하는 중"),
+            "watching":   ("#22c55e", "준비 완료"),
+            "processing": ("#f59e0b", "파일 처리 중"),
+            "error":      ("#ef4444", "문제 발생"),
+            "starting":   ("#60a5fa", "시작하는 중"),
         }
-        color, label = cfg.get(state, ("#71717a", state))
-        self._dot.config(fg=color)
-        self._status_lbl.config(text=label)
-        self._detail_lbl.config(text=detail)
+        color, label = cfg.get(state, ("#a1a1aa", state))
+        self._pill_dot.config(fg=color)
+        self._pill_lbl.config(text=label)
+        # 처리 중·문제 때만 머리줄 밑 얇은 줄로 내용 표시(평소엔 공간 안 씀)
+        show = bool(detail) and state != "watching"
+        if show:
+            bg, fg = ("#fef2f2", "#991b1b") if state == "error" else ("#fffbeb", "#92400e")
+            self._detail_bar.config(bg=bg)
+            self._detail_lbl.config(text=detail, bg=bg, fg=fg)
+            if not self._detail_bar.winfo_ismapped():
+                self._detail_bar.pack(fill="x", before=self._card)
+        elif self._detail_bar.winfo_ismapped():
+            self._detail_bar.pack_forget()
 
     def add_log(self, msg: str):
         # 메인 화면엔 안 보임 — [개발자 ▾ → 개발자 로그 보기] 창에서만(사용자 2026-12-15)
@@ -9560,6 +9571,7 @@ class App(tk.Tk):
                 continue
             fresh.append({
                 "id": it.get("id"),
+                "type": "UNDO" if (it.get("type") or "").upper() == "UNDO" else "DONE",
                 "worker": (it.get("worker") or "").strip() or "직원",
                 "company": (it.get("clientCompanyName") or "").strip() or "거래처 미상",
                 "orderId": it.get("orderId"),
@@ -9573,7 +9585,11 @@ class App(tk.Tk):
         self._refresh_done()
         if popup:
             for d in fresh[-4:]:  # 한꺼번에 많이 와도 팝업은 최근 4개까지(목록엔 다 쌓임)
-                self._toasts.show(d["worker"], d["company"], lambda d=d: self._open_done(d))
+                undo = d["type"] == "UNDO"
+                self._toasts.show(
+                    d["worker"], d["company"], lambda d=d: self._open_done(d),
+                    f"'{d['company']}' 완료 취소했습니다" if undo else None,
+                    kind="undo" if undo else "done")
 
     def _open_done(self, d: dict):
         d["seen"] = True
@@ -9590,6 +9606,8 @@ class App(tk.Tk):
         self._refresh_done()
 
     def _clear_done(self):
+        if self._done and not messagebox.askyesno("작업 완료 목록", "목록을 전부 지울까요?", parent=self):
+            return
         self._done = []
         self._save_done()
         self._refresh_done()
@@ -9609,80 +9627,124 @@ class App(tk.Tk):
             self._done_canvas.yview_scroll(int(-e.delta / 120), "units")
 
     def _refresh_done(self):
+        F = "맑은 고딕"
         for child in self._done_list.winfo_children():
             child.destroy()
         n = len(self._done)
         unseen = sum(1 for d in self._done if not d.get("seen"))
-        if n == 0:
-            self._done_section_lbl.config(text="작업 완료")
+        if unseen:
+            self._done_badge.config(text=f"새 {unseen}")
+            self._done_badge.pack(side="left", padx=(8, 0), pady=(3, 0))
+        else:
+            self._done_badge.pack_forget()
+        if n:
+            self._done_count_lbl.config(text=f"{n}건")
+            self._done_count_lbl.pack(side="left", padx=(6, 0), pady=(3, 0))
+            self._done_clear_btn.pack(side="right", pady=(4, 0))
+        else:
+            self._done_count_lbl.pack_forget()
             self._done_clear_btn.pack_forget()
-            tk.Label(self._done_list,
-                     text="직원이 휴대폰이나 QR로 작업완료를 보내면 여기에 쌓여요.",
-                     bg=self.CARD, fg="#a1a1aa", font=("맑은 고딕", 9), anchor="w",
-                     ).pack(anchor="w")
+            box = tk.Frame(self._done_list, bg="white")
+            box.pack(fill="x", pady=(60, 0))
+            tk.Label(box, text="✓", bg="white", fg="#d4d4d8", font=(F, 26, "bold")).pack()
+            tk.Label(box, text="아직 들어온 작업완료가 없어요", bg="white", fg=self.SUB,
+                     font=(F, 10, "bold")).pack(pady=(4, 2))
+            tk.Label(box, text="직원이 휴대폰이나 QR로 완료를 보내면\n여기에 바로 쌓여요.",
+                     bg="white", fg=self.MUTED, font=(F, 9), justify="center").pack()
             return
-        self._done_section_lbl.config(
-            text=f"작업 완료 ({n})" + (f" · 안 본 것 {unseen}" if unseen else ""))
-        self._done_clear_btn.pack(side="right")
         today = time.strftime("%Y-%m-%d")
         for d in self._done:
             self._render_done_row(d, today)
 
     def _render_done_row(self, d: dict, today: str):
+        F = "맑은 고딕"
         seen = bool(d.get("seen"))
+        undo = d.get("type") == "UNDO"
         at = str(d.get("at") or "")
-        when = at[11:16] if at[:10] == today else f"{int(at[5:7])}/{int(at[8:10])}" if len(at) >= 10 else ""
-        row = tk.Frame(self._done_list, bg=self.CARD, cursor="hand2")
-        row.pack(fill="x", pady=(1, 1))
-        dot = tk.Label(row, text="●", bg=self.CARD, fg=self.CARD if seen else "#2563eb", font=("맑은 고딕", 7))
-        dot.pack(side="left")
-        tm = tk.Label(row, text=when, bg=self.CARD, fg="#a1a1aa", font=("맑은 고딕", 8), width=5, anchor="w")
-        tm.pack(side="left", padx=(2, 0))
-        close = tk.Label(row, text="✕", bg=self.CARD, fg="#c4c4c8", font=("맑은 고딕", 8), cursor="hand2", padx=4)
+        try:
+            when = at[11:16] if at[:10] == today else f"{int(at[5:7])}/{int(at[8:10])} {at[11:16]}"
+        except Exception:
+            when = ""
+        base_bg = "white" if seen else ("#fff7ed" if undo else "#eff6ff")
+        hover_bg = "#f4f4f5" if seen else ("#ffedd5" if undo else "#dbeafe")
+        accent = "white" if seen else (self.ORANGE if undo else self.BLUE)
+
+        row = tk.Frame(self._done_list, bg=base_bg, cursor="hand2")
+        row.pack(fill="x")
+        bar = tk.Frame(row, bg=accent, width=3)
+        bar.pack(side="left", fill="y")
+
+        name = d.get("worker") or "직원"
+        colors = completion_toast._AVATAR_COLORS
+        av_color = "#d4d4d8" if seen else colors[sum(map(ord, name)) % len(colors)]
+        av = tk.Canvas(row, width=34, height=34, bg=base_bg, highlightthickness=0, bd=0, cursor="hand2")
+        av.pack(side="left", padx=(10, 10), pady=9)
+        av.create_oval(1, 1, 33, 33, fill=av_color, outline=av_color)
+        av.create_text(17, 17, text=name[0], fill="white", font=(F, 11, "bold"))
+
+        right = tk.Frame(row, bg=base_bg)
+        right.pack(side="right", padx=(4, 8))
+        close = tk.Label(right, text="✕", bg=base_bg, fg="#c4c4c8", font=(F, 8), cursor="hand2", padx=4)
         close.pack(side="right")
         close.bind("<Button-1>", lambda _e, d=d: self._dismiss_done(d))
-        txt = tk.Label(row, text=f"{d['worker']} - '{d['company']}' 완료",
-                       bg=self.CARD, fg="#a1a1aa" if seen else "#18181b",
-                       font=("맑은 고딕", 9) if seen else ("맑은 고딕", 9, "bold"),
-                       anchor="w", cursor="hand2")
-        txt.pack(side="left", padx=(4, 0), fill="x", expand=True)
-        hover_bg = "#f4f4f5"
+        close.bind("<Enter>", lambda _e: close.config(fg="#dc2626"), add="+")
+        go = tk.Label(right, text="보기 ›", bg=base_bg, fg=self.BLUE if not seen else self.MUTED,
+                      font=(F, 9, "bold"), cursor="hand2")
+        go.pack(side="right", padx=(0, 6))
+
+        col = tk.Frame(row, bg=base_bg)
+        col.pack(side="left", fill="x", expand=True)
+        line1 = tk.Frame(col, bg=base_bg)
+        line1.pack(fill="x")
+        nm = tk.Label(line1, text=name, bg=base_bg, fg=self.SUB if seen else self.INK,
+                      font=(F, 10, "bold"), anchor="w")
+        nm.pack(side="left")
+        tm = tk.Label(line1, text=f"  {when}", bg=base_bg, fg=self.MUTED, font=(F, 8), anchor="w")
+        tm.pack(side="left", pady=(2, 0))
+        tag = None
+        if undo:
+            tag = tk.Label(line1, text="완료 취소", bg="#ffedd5" if not seen else "#f4f4f5",
+                           fg=self.ORANGE if not seen else self.MUTED, font=(F, 7, "bold"), padx=5)
+            tag.pack(side="left", padx=(6, 0), pady=(2, 0))
+        msg = f"'{d.get('company')}' " + ("완료 취소" if undo else "완료")
+        ms = tk.Label(col, text=msg, bg=base_bg, fg=self.MUTED if seen else "#3f3f46",
+                      font=(F, 9), anchor="w")
+        ms.pack(fill="x")
+        sep = tk.Frame(self._done_list, bg="#f4f4f5", height=1)
+        sep.pack(fill="x")
+
+        paint = [row, av, right, close, go, col, line1, nm, tm, ms]
 
         def set_bg(c):
-            for w in (row, dot, tm, close, txt):
-                w.configure(bg=c)
-            if seen:
-                dot.configure(fg=c)
-        for w in (row, dot, tm, txt):
-            w.bind("<Button-1>", lambda _e, d=d: self._open_done(d))
-        for w in (row, dot, tm, close, txt):
+            for w in paint:
+                try:
+                    w.configure(bg=c)
+                except Exception:
+                    pass
+            close.configure(fg="#c4c4c8")
+        for w in paint + [bar] + ([tag] if tag else []):
             w.bind("<Enter>", lambda _e: set_bg(hover_bg), add="+")
-            w.bind("<Leave>", lambda _e: set_bg(self.CARD), add="+")
+            w.bind("<Leave>", lambda _e: set_bg(base_bg), add="+")
+            if w is not close:
+                w.bind("<Button-1>", lambda _e, d=d: self._open_done(d))
 
     # ── 카톡 자동 보내기 ──
 
-    def _on_toggle_kakao(self):
-        on = bool(self._kakao_var.get())
-        if on and not _get_kakao_rooms():
-            self._kakao_var.set(False)
-            messagebox.showinfo("알림카톡방 설정", "먼저 [알림카톡방 설정]에서 보낼 카톡방을 골라주세요.", parent=self)
-            open_kakao_room_dialog(self)
-            return
-        _set_kakao_enabled(on)
-        self.refresh_kakao_label()
-
     def refresh_kakao_label(self):
+        """도구 줄 밑 한 줄 요약 — 켜기/자동 체크는 [알림카톡방 설정] 창 안으로 옮김(사용자 2026-12-15)."""
         rooms = _get_kakao_rooms()
         if not rooms:
-            t = "(알림카톡방을 설정해주세요.)"
+            t, fg = "카톡 전달 꺼짐 · 보낼 카톡방을 아직 안 골랐어요", self.MUTED
+        elif not _get_kakao_enabled():
+            t, fg = "카톡 전달 꺼짐 · [알림카톡방 설정]에서 켤 수 있어요", self.MUTED
         else:
-            t = "→ " + ", ".join(rooms)
-            if len(t) > 34:
-                t = t[:33] + "…"
-        self._kakao_rooms_lbl.config(text=t)
-        self._kakao_var.set(_get_kakao_enabled())
+            names = ", ".join(rooms)
+            if len(names) > 22:
+                names = names[:21] + "…"
+            t = f"인쇄하면 '{names}'에 전달 · " + ("묻지 않고 바로 보내요" if _get_kakao_no_ask() else "보내기 전에 물어봐요")
+            fg = "#3f3f46"
         try:
-            self._kakao_auto_cb.config(state="normal" if _get_kakao_enabled() else "disabled")
+            self._kakao_sum_lbl.config(text=t, fg=fg)
         except Exception:
             pass
 

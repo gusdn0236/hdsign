@@ -5,6 +5,8 @@ import com.example.backend.entity.WorkerCompletion;
 import com.example.backend.repository.OrderFileRepository;
 import com.example.backend.repository.OrderRepository;
 import com.example.backend.repository.WorkerCompletionRepository;
+import com.example.backend.repository.WorkerCompletionEventRepository;
+import com.example.backend.entity.WorkerCompletionEvent;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -55,6 +57,7 @@ public class PublicWorksheetController {
     private final OrderRepository orderRepository;
     private final OrderFileRepository orderFileRepository;
     private final WorkerCompletionRepository workerCompletionRepository;
+    private final WorkerCompletionEventRepository workerCompletionEventRepository;
     private final S3Client s3Client;
 
     @Value("${r2.bucket}")
@@ -457,6 +460,7 @@ public class PublicWorksheetController {
                     .worker(worker)
                     .build();
             workerCompletionRepository.save(wc);
+            recordEvent(order.getId(), worker, WorkerCompletionEvent.DONE);
             log.info("작업완료 신고 [{}] by {}", orderNumber, worker);
         }
         return ResponseEntity.ok(Map.of(
@@ -490,12 +494,23 @@ public class PublicWorksheetController {
         var existing = workerCompletionRepository.findByOrder_IdAndWorker(order.getId(), worker);
         existing.ifPresent(wc -> {
             workerCompletionRepository.delete(wc);
+            recordEvent(order.getId(), worker, WorkerCompletionEvent.UNDO);
             log.info("작업완료 취소 [{}] by {}", orderNumber, worker);
         });
         return ResponseEntity.ok(Map.of(
                 "orderNumber", orderNumber,
                 "worker", worker
         ));
+    }
+
+    // 워처 알림용 기록 — 실패해도 완료/취소 자체는 그대로 되게(알림만 빠짐).
+    private void recordEvent(Long orderId, String worker, String type) {
+        try {
+            workerCompletionEventRepository.save(WorkerCompletionEvent.builder()
+                    .orderId(orderId).worker(worker).type(type).build());
+        } catch (Exception e) {
+            log.warn("작업완료 기록 저장 실패 [{}] {} {}: {}", orderId, worker, type, e.getMessage());
+        }
     }
 
     private static boolean shouldServeOriginalPdf(String userAgent) {

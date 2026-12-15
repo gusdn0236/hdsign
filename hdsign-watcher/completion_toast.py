@@ -78,10 +78,10 @@ class ToastManager:
         return self._logo_img
 
     # ── 공개 ──
-    def show(self, worker: str, company: str, on_click=None, message: str | None = None):
+    def show(self, worker: str, company: str, on_click=None, message: str | None = None, kind: str = "done"):
         if len(self.active) >= MAX_VISIBLE:
             self._close(self.active[0], fast=True)
-        win = self._build(worker, company, on_click, message)
+        win = self._build(worker, company, on_click, message, kind)
         self.active.append(win)
         self._layout()
         _no_activate(win)
@@ -94,7 +94,7 @@ class ToastManager:
         self._fade(win, 0.0, 1.0, FADE_IN_MS, lambda: self._schedule_hide(win))
 
     # ── 화면 ──
-    def _build(self, worker: str, company: str, on_click, message):
+    def _build(self, worker: str, company: str, on_click, message, kind: str = "done"):
         bg, line = "#ffffff", "#e3e3e6"
         win = tk.Toplevel(self.root)
         win.withdraw()
@@ -115,7 +115,9 @@ class ToastManager:
             tk.Label(top, image=logo, bg=bg, bd=0).pack(side="left")
         else:
             tk.Label(top, text="●", bg=bg, fg="#16a34a", font=(FONT, 7)).pack(side="left")
-        tk.Label(top, text=" HD사인 작업 완료", bg=bg, fg="#8b8b93", font=(FONT, 8)).pack(side="left")
+        undo = kind == "undo"
+        tk.Label(top, text=" HD사인 완료 취소" if undo else " HD사인 작업 완료", bg=bg,
+                 fg="#ea580c" if undo else "#8b8b93", font=(FONT, 8, "bold" if undo else "normal")).pack(side="left")
         close = tk.Label(top, text="✕", bg=bg, fg="#b4b4bb", font=(FONT, 8), cursor="hand2")
         close.pack(side="right")
         tk.Label(top, text="지금", bg=bg, fg="#b4b4bb", font=(FONT, 8)).pack(side="right", padx=(0, 8))

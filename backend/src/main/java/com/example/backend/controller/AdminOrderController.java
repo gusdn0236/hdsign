@@ -197,6 +197,46 @@ public class AdminOrderController {
         return ResponseEntity.ok(body);
     }
 
+    // 워처 '작업 완료' 알림 v2 — 완료(DONE) + 완료취소(UNDO) 기록. 응답 모양은 위 recent 와 같고 type 만 추가.
+    // 위 /worker-completions/recent 는 아직 업데이트 안 한 워처용으로 남겨 둠.
+    @GetMapping("/worker-completion-events/recent")
+    public ResponseEntity<Map<String, Object>> recentWorkerCompletionEvents(@RequestParam(required = false) Long afterId) {
+        Map<String, Object> body = new HashMap<>();
+        if (afterId == null) {
+            body.put("lastId", jdbcTemplate.queryForObject(
+                    "SELECT COALESCE(MAX(id), 0) FROM worker_completion_events", Long.class));
+            body.put("items", List.of());
+            return ResponseEntity.ok(body);
+        }
+        List<Map<String, Object>> items = jdbcTemplate.query(
+                "SELECT e.id, e.worker, e.type, e.created_at, e.order_id, o.order_number, o.title, o.due_date, "
+                        + "c.company_name FROM worker_completion_events e "
+                        + "LEFT JOIN orders o ON o.id = e.order_id "
+                        + "LEFT JOIN client_users c ON c.id = o.client_id "
+                        + "WHERE e.id > ? ORDER BY e.id ASC LIMIT 50",
+                (rs, i) -> {
+                    Map<String, Object> m = new LinkedHashMap<>();
+                    m.put("id", rs.getLong("id"));
+                    m.put("type", rs.getString("type"));
+                    m.put("worker", rs.getString("worker"));
+                    java.sql.Timestamp ts = rs.getTimestamp("created_at");
+                    m.put("completedAt", ts != null ? ts.toLocalDateTime().toString() : null);
+                    m.put("orderId", rs.getLong("order_id"));
+                    m.put("orderNumber", rs.getString("order_number"));
+                    m.put("title", rs.getString("title"));
+                    java.sql.Date d = rs.getDate("due_date");
+                    m.put("dueDate", d != null ? d.toLocalDate().toString() : null);
+                    m.put("clientCompanyName", rs.getString("company_name"));
+                    return m;
+                },
+                afterId);
+        long last = afterId;
+        for (Map<String, Object> m : items) last = Math.max(last, (Long) m.get("id"));
+        body.put("lastId", last);
+        body.put("items", items);
+        return ResponseEntity.ok(body);
+    }
+
     // 작업완료(휴지통) 목록 — 보관 3년(CompletedOrderWindow.RETENTION_DAYS) 후 자동 완전삭제.
     // 30일 창 단위로 나눠 내려준다(화면 무거움 방지).
     //  - page 없음: 최근 30일 배열(옛 클라이언트 호환).

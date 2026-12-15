@@ -959,6 +959,37 @@ export default function WorksheetViewer() {
         }
     };
 
+    // [완료됨] 다시 누르기 → 완료취소(사용자 2026-12-15). 사무실 워처에 '완료 취소' 알림이 감.
+    const handleWorkerUncomplete = async () => {
+        if (completing || !worker) return;
+        setCompleting(true);
+        setCompleteError('');
+        try {
+            const res = await fetch(
+                `${BASE_URL}/api/public/worksheets/${encodeURIComponent(orderNumber)}/worker-uncomplete`,
+                {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ worker }),
+                }
+            );
+            if (!res.ok) {
+                const body = await res.json().catch(() => ({}));
+                throw new Error(body.message || '완료 취소에 실패했습니다.');
+            }
+            setDetail((d) => (d ? {
+                ...d,
+                workerCompletions: Array.isArray(d.workerCompletions)
+                    ? d.workerCompletions.filter((c) => c.worker !== worker)
+                    : [],
+            } : d));
+        } catch (err) {
+            setCompleteError(err.message || '완료 취소 중 오류');
+        } finally {
+            setCompleting(false);
+        }
+    };
+
     const submitWorker = () => {
         const v = (workerDraft || '').trim();
         if (!v) return;
@@ -1349,14 +1380,21 @@ export default function WorksheetViewer() {
                         <span className="wsv-action-text">마감됨</span>
                     </div>
                 ) : completedByMe ? (
-                    <div className="wsv-action-btn wsv-action-completed" aria-disabled="true">
+                    <button
+                        type="button"
+                        className="wsv-action-btn wsv-action-completed is-undoable"
+                        onClick={() => setCompleteConfirmKind('undo')}
+                        onTouchEnd={tapHandler(() => setCompleteConfirmKind('undo'))}
+                        disabled={completing}
+                        title="누르면 완료를 취소할 수 있어요"
+                    >
                         <span className="wsv-action-icon" aria-hidden="true">
                             <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                                 <path d="M3 9l4 4 8-9" />
                             </svg>
                         </span>
                         <span className="wsv-action-text">완료됨</span>
-                    </div>
+                    </button>
                 ) : (
                     <button
                         type="button"
@@ -1730,14 +1768,25 @@ export default function WorksheetViewer() {
 
             <CompletionConfirmModal
                 open={completeConfirmKind !== null}
-                description={completeConfirmKind === 'upload'
-                    ? '사진 업로드가 완료됐어요. 이번 작업을 완료 처리할까요?'
-                    : '이번 작업을 완료 처리할까요?'}
+                {...(completeConfirmKind === 'undo' ? {
+                    title: '완료를 취소할까요?',
+                    description: '이 지시서가 다시 \'해야 할 작업\'으로 돌아가고, 사무실에 완료 취소 알림이 가요.',
+                    yesLabel: '네, 완료 취소할게요',
+                    noLabel: '아니요, 그대로 둘게요',
+                    icon: '↺',
+                    tone: 'undo',
+                } : {
+                    description: completeConfirmKind === 'upload'
+                        ? '사진 업로드가 완료됐어요. 이번 작업을 완료 처리할까요?'
+                        : '이번 작업을 완료 처리할까요?',
+                })}
                 busy={completing}
                 onYes={() => {
+                    const kind = completeConfirmKind;
                     setCompleteConfirmKind(null);
                     setSheetOpen(false);
-                    handleWorkerComplete();
+                    if (kind === 'undo') handleWorkerUncomplete();
+                    else handleWorkerComplete();
                 }}
                 onNo={() => setCompleteConfirmKind(null)}
                 onClose={() => setCompleteConfirmKind(null)}
