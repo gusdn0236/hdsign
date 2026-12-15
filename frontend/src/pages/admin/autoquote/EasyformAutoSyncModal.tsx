@@ -744,6 +744,8 @@ export default function EasyformAutoSyncModal({ ev, token, more, onClose: drop }
         ) : (
           <section className="efas-stmt" aria-label="이지폼 명세서">
             <div className="efas-stmt-meta">
+              {/* 지금 이지폼에서 쓰던 명세서가 누구 건지 — 이지폼 목록(엑셀)에 적힌 이름 그대로(OCR 아님). 애매하면 '거래처 모름' */}
+              <span className="efas-stmt-label">이지폼에서 쓰던 명세서</span>
               <span className="efas-client">{ev.client || '거래처 모름'}</span>
               <span>{fmtDay(ev.date)}</span>
               <b>{won(ev.total || sum)}</b>
@@ -802,9 +804,7 @@ export default function EasyformAutoSyncModal({ ev, token, more, onClose: drop }
               // FS·폴더·공유·명세서 버튼은 없이 카드만. 누르면 고르고(파란 테두리), 아래 [반영하기].
               // 목록에 없는 지시서는 끝의 [＋ 다른 지시서 추가] 카드로 찾아서(거래처·날짜 무관) 더한다(사용자 2026-11-26).
               <div className="order-card-grid efas-cards">
-                {phase === 'confirm' && (linked || []).map((o) => card(o, true))}
-                {extra.filter((o) => !visible.slice(0, 24).some((r) => r.o.id === o.id)).map((o) => card(o))}
-                {visible.slice(0, 24).map(({ o }) => card(o))}
+                {/* 맨 앞 = [다른 지시서 추가](검색) — 후보가 엉뚱해도 바로 찾게. 그다음 이미 든 지시서·가장 닮은 순(사용자 2026-12-15) */}
                 {(phase === 'confirm' || phase === 'pick') && (
                   <div
                     role="button"
@@ -829,6 +829,9 @@ export default function EasyformAutoSyncModal({ ev, token, more, onClose: drop }
                     </div>
                   </div>
                 )}
+                {phase === 'confirm' && (linked || []).map((o) => card(o, true))}
+                {extra.filter((o) => !visible.slice(0, 24).some((r) => r.o.id === o.id)).map((o) => card(o))}
+                {visible.slice(0, 24).map(({ o }) => card(o))}
               </div>
             )}
           </section>

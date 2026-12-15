@@ -83,6 +83,12 @@
   color: var(--efas-sub);
   margin-bottom: 8px;
 }
+.efas-stmt-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--efas-sub);
+  align-self: center;
+}
 .efas-client {
   font-size: 17px;
   font-weight: 800;
