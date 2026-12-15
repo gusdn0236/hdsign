@@ -2231,11 +2231,11 @@ def install(root, accent="#0a9396", accent_dark="#097a7d") -> None:
     ask_top.pack(fill="x")
     tk.Label(ask_top, text="🧾  이지폼에 명세서를 저장했어요", font=("맑은 고딕", int(14 * s), "bold"),
              fg="#374151", bg="#ffffff").pack(side="left", anchor="w")
-    ask_x = tk.Label(ask_top, text="✕ 닫기", font=("맑은 고딕", int(11 * s), "bold"), fg="#6b7280", bg="#f3f4f6",
+    ask_x = tk.Label(ask_top, text="✕ 닫기", font=("맑은 고딕", int(11 * s), "bold"), fg="#ffffff", bg="#dc2626",
                      padx=int(10 * s), pady=int(4 * s), cursor="hand2")
     ask_x.pack(side="right", anchor="n")
-    ask_x.bind("<Enter>", lambda _e: ask_x.config(bg="#e5e7eb", fg="#111827"))
-    ask_x.bind("<Leave>", lambda _e: ask_x.config(bg="#f3f4f6", fg="#6b7280"))
+    ask_x.bind("<Enter>", lambda _e: ask_x.config(bg="#b91c1c"))  # 빨간 버튼(사용자 2026-12-15)
+    ask_x.bind("<Leave>", lambda _e: ask_x.config(bg="#dc2626"))
     ask_client = tk.Label(ask_in, text="", font=("맑은 고딕", int(12 * s)), fg="#6b7280", bg="#ffffff")
     ask_client.pack(anchor="w", pady=(int(4 * s), 0))
     # 홈페이지 연결 상태(관리자 화면이 켜져 있고 로그인됐나)
