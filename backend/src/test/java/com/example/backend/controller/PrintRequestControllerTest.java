@@ -145,6 +145,21 @@ class PrintRequestControllerTest {
     }
 
     @Test
+    void dismiss_printedElsewhere() throws Exception {
+        String no = order(true);
+        long id = call("/api/public/worksheets/" + no + "/print-request", HttpMethod.POST, "{}", json(), HttpStatus.OK).get("id").asLong();
+        JsonNode d = call("/api/admin/print-requests/" + id + "/dismiss", HttpMethod.POST, "{\"pc\":\"PC9\"}", admin(), HttpStatus.OK);
+        assertThat(d.get("dismissed").asBoolean()).isTrue();
+        JsonNode st = call("/api/public/print-requests/" + id, HttpMethod.GET, null, json(), HttpStatus.OK);
+        assertThat(st.get("status").asText()).isEqualTo("DISMISSED");
+        assertThat(st.get("printedBy").asText()).isEqualTo("PC9");
+        JsonNode claim = call("/api/admin/print-requests/" + id + "/claim", HttpMethod.POST, "{\"pc\":\"PC1\"}", admin(), HttpStatus.OK);
+        assertThat(claim.get("claimed").asBoolean()).isFalse();
+        JsonNode list = call("/api/admin/print-requests", HttpMethod.GET, null, admin(), HttpStatus.OK);
+        for (JsonNode p : list.get("pending")) assertThat(p.get("id").asLong()).isNotEqualTo(id);
+    }
+
+    @Test
     void cancelAndRelease() throws Exception {
         String no = order(true);
         long id = call("/api/public/worksheets/" + no + "/print-request", HttpMethod.POST, "{}", json(), HttpStatus.OK)

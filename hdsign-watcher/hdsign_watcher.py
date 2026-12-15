@@ -3086,6 +3086,8 @@ def claim_and_print(req_id: int, order_number: str | None) -> dict:
             return {"ok": False, "other": True, "printedBy": res.get("printedBy")}
         if st == "CANCELED":
             return {"ok": False, "other": True, "canceled": True}
+        if st == "DISMISSED":
+            return {"ok": False, "other": True, "dismissed": True, "printedBy": res.get("printedBy")}
         return {"ok": False, "error": "이미 지난 요청이에요"}
     pdf_url = res.get("pdfUrl")
     copies = int(res.get("copies") or 1)
@@ -9877,6 +9879,7 @@ class App(tk.Tk):
             "printedBy": printed_by or "사무실 PC",
             "pdfUrl": pdf_url,
             "copies": int(it.get("copies") or 1),
+            "elsewhere": (it.get("status") or "") == "DISMISSED",
             "at": it.get("printedAt") or time.strftime("%Y-%m-%dT%H:%M:%S"),
             "seen": True,  # 기록일 뿐 — '새' 배지는 안 셈(대기 중 요청만 셈)
         })
@@ -9905,7 +9908,7 @@ class App(tk.Tk):
                 self._toasts.close(self._print_toasts.pop(rid, None))
                 changed = True
         for it in handled:
-            if (it.get("status") or "") == "PRINTED" and self._print_record(it, it.get("printedBy") or ""):
+            if (it.get("status") or "") in ("PRINTED", "DISMISSED") and self._print_record(it, it.get("printedBy") or ""):
                 changed = True
         if changed:
             self._save_done()
@@ -9921,7 +9924,8 @@ class App(tk.Tk):
             f"'{self._print_company(it)}' 지시서 {int(it.get('copies') or 1)}장",
             kind="print", action_text="인쇄하기",
             on_action=lambda w, rid=rid: self._start_print(rid), sticky=True,
-            on_preview=lambda it=it, rid=rid: self._open_preview(it.get("orderNumber"), self._print_company(it), rid))
+            on_preview=lambda it=it, rid=rid: self._open_preview(it.get("orderNumber"), self._print_company(it), rid),
+            on_dismiss=lambda rid=rid: self._dismiss_print(rid))
         self._print_toasts[rid] = win
 
     def _start_print(self, rid):
@@ -9948,6 +9952,32 @@ class App(tk.Tk):
             _ui_queue.put(("print_result", rid, res))
         threading.Thread(target=_run, daemon=True).start()
 
+    def _dismiss_print(self, rid):
+        """우클릭 [요청 삭제하기] — 모든 PC 에서 이 요청 없앰, 요청자에겐 '사무실에서 요청을 거절했어요'."""
+        it = self._print_pending.get(rid)
+        if not it or rid in self._print_busy:
+            return
+        self._print_busy.add(rid)
+        self._refresh_done()
+
+        def _run():
+            res = _admin_json("POST", f"/api/admin/print-requests/{int(rid)}/dismiss", {"pc": print_pc_name()})
+            _ui_queue.put(("print_dismissed", rid, res))
+        threading.Thread(target=_run, daemon=True).start()
+
+    def _on_print_dismissed(self, rid, res):
+        self._print_busy.discard(rid)
+        it = self._print_pending.get(rid) or {"id": rid}
+        if isinstance(res, dict) and res.get("status") in ("DISMISSED", "PRINTED", "CANCELED"):
+            self._print_pending.pop(rid, None)
+            self._toasts.close(self._print_toasts.pop(rid, None))
+            if res.get("dismissed"):
+                self._print_record(dict(it, printedAt=None, status="DISMISSED"), res.get("printedBy") or print_pc_name())
+                self._save_done()
+        else:
+            self._toasts.show("처리 실패", self._print_company(it), None, "서버에 연결하지 못했어요", kind="undo")
+        self._refresh_done()
+
     def _on_print_result(self, rid, res: dict):
         self._print_busy.discard(rid)
         it = self._print_pending.get(rid) or {"id": rid}
@@ -9963,7 +9993,12 @@ class App(tk.Tk):
                               f"'{company}' {int(res.get('copies') or it.get('copies') or 1)}장 — 프린터 확인", kind="info")
         elif res.get("other"):
             self._print_pending.pop(rid, None)
-            msg = "요청이 취소됐어요" if res.get("canceled") else f"이미 {res.get('printedBy') or '다른 PC'}에서 인쇄했어요"
+            if res.get("canceled"):
+                msg = "요청이 취소됐어요"
+            elif res.get("dismissed"):
+                msg = f"{res.get('printedBy') or '다른 PC'}에서 요청을 삭제했어요"
+            else:
+                msg = f"이미 {res.get('printedBy') or '다른 PC'}에서 인쇄했어요"
             self._toasts.show("인쇄 안 함", company, None, msg, kind="info")
         else:
             # 실패 — 서버는 다시 대기로 돌림. 목록 [인쇄하기]로 다시 누를 수 있게 팝업도 다시
@@ -10038,6 +10073,7 @@ class App(tk.Tk):
                 self._close_preview()
                 self._start_print(rid)
             pr.bind("<Button-1>", _go)
+
         w.bind("<Escape>", lambda _e: self._close_preview())
         w.protocol("WM_DELETE_WINDOW", self._close_preview)
         # 워처 오른쪽에 붙여서(자리 없으면 왼쪽)
@@ -10268,7 +10304,7 @@ class App(tk.Tk):
                 badge.pack_forget()
         is_print = self._list_tab == "print"
         rows = print_rows if is_print else done_rows
-        self._list_hint.config(text=("현장·휴대폰 인쇄 요청이 여기 떠요 · [인쇄하기] = 이 PC로 1장"
+        self._list_hint.config(text=("현장·휴대폰 인쇄 요청이 여기 떠요"
                                      if is_print else "누르면 홈페이지 작업현황에서 그 지시서를 바로 보여줘요."))
         if rows:
             self._done_clear_btn.pack(side="right", pady=(4, 0))
@@ -10312,6 +10348,26 @@ class App(tk.Tk):
             btn.bind("<Button-1>", lambda _e, rid=rid: self._start_print(rid))
         pv = tk.Label(row, text="미리보기", bg=bg, fg=self.BLUE, font=(F, 9, "bold"), cursor="hand2")
         pv.pack(side="right", padx=(4, 6))
+        if not busy:
+            # 우클릭 → [요청 삭제하기]
+            menu = tk.Menu(row, tearoff=0, font=(F, 9))
+            menu.add_command(label="요청 삭제하기", command=lambda rid=rid: self._dismiss_print(rid))
+
+            def _ctx(e, menu=menu):
+                try:
+                    menu.tk_popup(e.x_root, e.y_root)
+                finally:
+                    menu.grab_release()
+                return "break"
+
+            def _bind_ctx(w):
+                try:
+                    w.bind("<Button-3>", _ctx)
+                    for c in w.winfo_children():
+                        _bind_ctx(c)
+                except tk.TclError:
+                    pass  # 목록이 그새 다시 그려짐
+            row.after_idle(lambda: _bind_ctx(row))
         pv.bind("<Button-1>", lambda _e, it=it, rid=rid: self._open_preview(
             it.get("orderNumber"), self._print_company(it), rid))
         col = tk.Frame(row, bg=bg)
@@ -10443,7 +10499,8 @@ class App(tk.Tk):
         col.pack(side="left", fill="x", expand=True)
         line1 = tk.Frame(col, bg=bg)
         line1.pack(fill="x")
-        tk.Label(line1, text=f"{d.get('printedBy') or '사무실 PC'} 인쇄", bg=bg, fg=self.INK,
+        tk.Label(line1, text=f"{d.get('printedBy') or '사무실 PC'} " + ("요청 삭제" if d.get("elsewhere") else "인쇄"),
+                 bg=bg, fg=self.INK,
                  font=(F, 10, "bold"), anchor="w").pack(side="left")
         tk.Label(line1, text=f"  {when}", bg=bg, fg=self.MUTED, font=(F, 8), anchor="w").pack(side="left", pady=(2, 0))
         tk.Label(col, text=f"'{d.get('company')}' {int(d.get('copies') or 1)}장 · 요청 {d.get('worker') or '현장'}", bg=bg,
@@ -10617,6 +10674,8 @@ class App(tk.Tk):
                     self._on_print_result(item[1], item[2])
                 elif item[0] == "preview_ready":
                     self._on_preview_ready(item[1], item[2], item[3])
+                elif item[0] == "print_dismissed":
+                    self._on_print_dismissed(item[1], item[2])
                 elif item[0] == "print_result_local":
                     self._on_reprint_result(item[1], item[2], item[3])
         except Exception:

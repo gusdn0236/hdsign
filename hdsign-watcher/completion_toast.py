@@ -79,7 +79,8 @@ class ToastManager:
 
     # ── 공개 ──
     def show(self, worker: str, company: str, on_click=None, message: str | None = None, kind: str = "done",
-             action_text: str | None = None, on_action=None, sticky: bool = False, on_preview=None):
+             action_text: str | None = None, on_action=None, sticky: bool = False, on_preview=None,
+             on_dismiss=None):
         """kind: done(작업 완료)·undo(완료 취소)·print(인쇄 요청)·info(그냥 알림).
         action_text/on_action: 오른쪽 아래 버튼(예: [인쇄하기]). sticky: 누가 닫을 때까지 안 사라짐.
         돌려주는 창은 close(win) 로 밖에서 닫을 수 있다(다른 PC 가 인쇄하면 닫기용)."""
@@ -87,7 +88,7 @@ class ToastManager:
             # 꽉 차면 안 붙잡는(=sticky 아닌) 것부터 밀어냄
             victim = next((w for w in self.active if not getattr(w, "_sticky", False)), self.active[0])
             self._close(victim, fast=True)
-        win = self._build(worker, company, on_click, message, kind, action_text, on_action, on_preview)
+        win = self._build(worker, company, on_click, message, kind, action_text, on_action, on_preview, on_dismiss)
         win._sticky = sticky
         self.active.append(win)
         self._layout()
@@ -121,7 +122,7 @@ class ToastManager:
 
     # ── 화면 ──
     def _build(self, worker: str, company: str, on_click, message, kind: str = "done",
-               action_text: str | None = None, on_action=None, on_preview=None):
+               action_text: str | None = None, on_action=None, on_preview=None, on_dismiss=None):
         bg, line = "#ffffff", "#e3e3e6"
         win = tk.Toplevel(self.root)
         win.withdraw()
@@ -152,6 +153,7 @@ class ToastManager:
         close = tk.Label(top, text="✕", bg=bg, fg="#b4b4bb", font=(FONT, 8), cursor="hand2")
         close.pack(side="right")
         tk.Label(top, text="지금", bg=bg, fg="#b4b4bb", font=(FONT, 8)).pack(side="right", padx=(0, 8))
+        win._dismiss_lbl = None
 
         # 프로필 동그라미(이름 첫 글자)
         name = (worker or "?").strip() or "?"
@@ -229,7 +231,7 @@ class ToastManager:
                     pass
 
         def bind_all(w):
-            if w is close or w is win._action_btn or w is win._preview_btn:
+            if w is close or w is win._action_btn or w is win._preview_btn or w is win._dismiss_lbl:
                 return
             w.bind("<Button-1>", click)
             w.configure(cursor="hand2")
@@ -237,6 +239,23 @@ class ToastManager:
                 bind_all(c)
 
         bind_all(card)
+        if on_dismiss:
+            # 우클릭 → [요청 삭제하기](사용자 2026-12-15) — 모든 PC 에서 사라지고 요청자에겐 '거절'
+            menu = tk.Menu(win, tearoff=0, font=(FONT, 9))
+            menu.add_command(label="요청 삭제하기", command=lambda: on_dismiss())
+
+            def _ctx(e):
+                try:
+                    menu.tk_popup(e.x_root, e.y_root)
+                finally:
+                    menu.grab_release()
+                return "break"
+
+            def bind_ctx(w):
+                w.bind("<Button-3>", _ctx)
+                for c in w.winfo_children():
+                    bind_ctx(c)
+            bind_ctx(card)
         close.bind("<Button-1>", lambda _e: self._close(win, fast=True))
         # 마우스 올리면 안 사라지고 기다림
         win.bind("<Enter>", lambda _e: setattr(win, "_hover", True))

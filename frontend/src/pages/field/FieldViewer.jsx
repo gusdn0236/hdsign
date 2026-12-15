@@ -284,6 +284,8 @@ export default function FieldViewer() {
         const label = evt.req?.label || evt.orderNumber;
         if (evt.type === 'printed') {
             showToast('success', `🖨 '${label}' 지시서 인쇄됐어요${evt.req?.printedBy ? ` (${evt.req.printedBy})` : ''} — 사무실에서 가져가세요`, 15000);
+        } else if (evt.type === 'dismissed') {
+            showToast('warn', `'${label}' 인쇄 요청을 사무실에서 거절했어요`, 10000);
         } else if (evt.type === 'canceled') {
             showToast('warn', `'${label}' 인쇄 요청을 취소했어요`, 4000);
         } else if (evt.type === 'expired') {

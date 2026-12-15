@@ -151,6 +151,23 @@ public class PrintRequestController {
         return ResponseEntity.ok(m);
     }
 
+    /** 워처 우클릭 [요청 삭제하기] — 모든 PC 팝업이 사라지고 요청자에겐 '사무실에서 요청을 거절했어요'. */
+    @PostMapping("/api/admin/print-requests/{id}/dismiss")
+    public ResponseEntity<?> dismiss(@PathVariable Long id, @RequestBody(required = false) Map<String, Object> body) {
+        String pc = str(body, "pc", 100);
+        int n = jdbcTemplate.update(
+                "UPDATE print_requests SET status = ?, printed_by = ?, printed_at = ? WHERE id = ? AND status = ?",
+                PrintRequest.DISMISSED, pc == null ? "사무실 PC" : pc, LocalDateTime.now(), id, PrintRequest.PENDING);
+        PrintRequest pr = printRequestRepository.findById(id).orElse(null);
+        if (pr == null) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("message", "요청을 찾을 수 없습니다."));
+        }
+        Map<String, Object> m = toStatus(pr);
+        m.put("dismissed", n == 1);
+        if (n == 1) log.info("인쇄 요청 삭제(거절) [{}] by {}", pr.getOrderNumber(), pr.getPrintedBy());
+        return ResponseEntity.ok(m);
+    }
+
     /** 인쇄 실패(프린터 없음·PDF 못 받음) — 다시 대기로 돌려 다른 PC 가 누를 수 있게. */
     @PostMapping("/api/admin/print-requests/{id}/release")
     public ResponseEntity<?> release(@PathVariable Long id) {

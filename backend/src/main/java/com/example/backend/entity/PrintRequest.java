@@ -38,6 +38,8 @@ public class PrintRequest {
     public static final String PENDING = "PENDING";
     public static final String PRINTED = "PRINTED";
     public static final String CANCELED = "CANCELED";
+    /** 사무실이 요청 삭제(거절) — 워처 우클릭 [요청 삭제하기](2026-12-15) */
+    public static final String DISMISSED = "DISMISSED";
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

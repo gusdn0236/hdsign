@@ -23,7 +23,7 @@ function emit(evt) {
     });
 }
 
-/** 상태 바뀔 때마다 부름: { type: 'printed'|'canceled'|'expired'|'change', orderNumber, req } */
+/** 상태 바뀔 때마다 부름: { type: 'printed'|'dismissed'(사무실이 따로 출력)|'canceled'|'expired'|'change', orderNumber, req } */
 export function subscribePrintRequests(fn) {
     listeners.add(fn);
     return () => listeners.delete(fn);
@@ -58,7 +58,8 @@ async function pollOnce() {
                 const next = { ...r, status: body.status, printedBy: body.printedBy || null };
                 tracked.set(orderNumber, next);
                 const type = body.status === 'PRINTED' ? 'printed'
-                    : body.status === 'CANCELED' ? 'canceled'
+                    : body.status === 'DISMISSED' ? 'dismissed'
+                        : body.status === 'CANCELED' ? 'canceled'
                         : body.status === 'EXPIRED' ? 'expired' : 'change';
                 emit({ type, orderNumber, req: next });
             }
@@ -118,5 +119,6 @@ export async function cancelPrintRequest(orderNumber) {
     tracked.set(orderNumber, next);
     if (body.canceled) emit({ type: 'canceled', orderNumber, req: next });
     else if (next.status === 'PRINTED') emit({ type: 'printed', orderNumber, req: next });
+    else if (next.status === 'DISMISSED') emit({ type: 'dismissed', orderNumber, req: next });
     return !!body.canceled;
 }
