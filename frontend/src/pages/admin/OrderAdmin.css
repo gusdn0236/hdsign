@@ -3612,10 +3612,10 @@ html:has(.order-admin-page)::-webkit-scrollbar-thumb:hover {
 
 /* 본문 */
 .oc2-body {
-  padding: 12px 6px 4px;
+  padding: 9px 6px 3px; /* 여백 조금 줄임(사용자 2026-12-15) */
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 5px;
   flex: 1;
   min-width: 0;
 }
@@ -3625,7 +3625,7 @@ html:has(.order-admin-page)::-webkit-scrollbar-thumb:hover {
   justify-content: space-between;
   gap: 8px;
   min-height: 26px;
-  margin-bottom: 3px;
+  margin-bottom: 0;
 }
 .oc2-pill {
   display: inline-flex;
@@ -3688,13 +3688,14 @@ html:has(.order-admin-page)::-webkit-scrollbar-thumb:hover {
   flex: none;
 }
 .oc2-meta {
+  /* 거래처명 한 줄 + 마감 한 줄 — 늘 같은 자리(사용자 2026-12-15: 좁으면 줄바꿈하니 카드마다 글자 위치가 달라짐) */
   display: flex;
-  flex-wrap: wrap; /* 칸이 좁으면 납기를 다음 줄로 — 거래처명이 안 잘리게(사용자 2026-12-15) */
-  align-items: center;
-  justify-content: space-between;
-  gap: 2px 8px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
 }
 .oc2-co {
+  max-width: 100%;
   font-size: 13.5px;
   font-weight: 800;
   color: #0f172a;
@@ -3705,7 +3706,6 @@ html:has(.order-admin-page)::-webkit-scrollbar-thumb:hover {
   min-width: 0;
 }
 .oc2-due {
-  margin-left: auto;
   display: inline-flex;
   align-items: center;
   gap: 5px;
