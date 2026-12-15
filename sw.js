@@ -21,7 +21,7 @@
 
 // VERSION 은 SW 자체의 캐시 키. 갱신/버그픽스 후 무조건 한 단계 올려야 옛 캐시
 // (옛 index.html, 옛 assets) 가 강제로 폐기되고 클라이언트가 새 버전을 잡는다.
-const VERSION = 'v7';
+const VERSION = 'v8';
 const HTML_CACHE = 'hdsign-html-' + VERSION;
 const ASSET_CACHE = 'hdsign-asset-' + VERSION;
 const WORKSHEET_CACHE = 'hdsign-worksheet-' + VERSION;
@@ -64,7 +64,8 @@ self.addEventListener('push', (event) => {
             badge: '/favicon-192x192.png',
             data: { url },
             // 같은 지시서로 알림이 여러 번 오면 tag 로 묶여 최신 것만 남는다(알림 쌓임 방지).
-            tag: data.orderNumber ? `worksheet-${data.orderNumber}` : undefined,
+            // 인쇄 완료 알림은 data.tag(print-요청번호)로 따로 — 같은 지시서 변경 알림을 덮지 않게.
+            tag: data.tag || (data.orderNumber ? `worksheet-${data.orderNumber}` : undefined),
         })
     );
 });
