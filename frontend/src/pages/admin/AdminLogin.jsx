@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Navigate, useNavigate, Link } from "react-router-dom";
+import { Navigate, useNavigate, useLocation, Link } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 import { loginApi } from "../../api/auth";
 import { clientLoginApi } from "../../api/client";
@@ -13,9 +13,15 @@ export default function AdminLogin() {
   const [loading, setLoading] = useState(false);
   const { login, isAdmin, clientLogin } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  // 로그인 화면으로 튕겨 오기 전 가려던 관리자 주소(없으면 발주관리)
+  const from = location.state?.from;
+  const backTo = from?.pathname?.startsWith("/admin") && from.pathname !== "/admin/login"
+    ? `${from.pathname}${from.search || ""}`
+    : "/admin/orders";
 
   if (isAdmin) {
-    return <Navigate to="/admin/orders" replace />;
+    return <Navigate to={backTo} replace />;
   }
 
   const handleSubmit = async (e) => {
@@ -36,7 +42,7 @@ export default function AdminLogin() {
         } catch { /* 거래처 데모 계정이 없으면 관리자만 로그인 */ }
       }
       login(token);
-      navigate("/admin/orders");
+      navigate(backTo, { replace: true });
     } catch (err) {
       setError(err.message || "로그인에 실패했습니다.");
     } finally {
