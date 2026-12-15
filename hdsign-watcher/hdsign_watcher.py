@@ -2863,7 +2863,27 @@ def start_order_alert_loop():
 # 누르면 홈페이지 작업현황에서 그 지시서로 바로 이동. 백엔드 /worker-completions/recent 를 가볍게 물어봄.
 _COMPLETION_STATE_FILE = WATCH_DIR / "state" / "completion_alert.json"
 _COMPLETION_POLL_SEC = 5
-_COMPLETION_RETRY_SEC = 30  # 백엔드가 아직 이 주소를 모를 때(배포 전)·로그인 못 할 때
+# 비용 아끼기(사용자 2026-12-15): 아무도 PC 를 안 만지면(밤·점심·주말) 2분에 한 번만 묻는다.
+# 사람이 마우스·키보드를 다시 만지면 바로 한 번 물어봐서 밀린 건 목록에 받음(놓치는 건 없음).
+_COMPLETION_IDLE_AFTER_SEC = 10 * 60
+_COMPLETION_IDLE_POLL_SEC = 120
+# 실패(서버 꺼짐·로그인 안 됨)가 이어지면 30초 → 1분 → 2분 → 최대 5분 간격으로(로그인 시도 반복 방지)
+_COMPLETION_RETRY_SEC = 30
+_COMPLETION_RETRY_MAX_SEC = 300
+
+
+def _user_idle_seconds() -> float:
+    """이 PC 에서 마지막 키보드·마우스 입력 뒤 지난 초. 모르면 0(=사람 있음으로 봄)."""
+    try:
+        class _LII(ctypes.Structure):
+            _fields_ = [("cbSize", ctypes.c_uint), ("dwTime", ctypes.c_uint)]
+        lii = _LII()
+        lii.cbSize = ctypes.sizeof(_LII)
+        if not ctypes.windll.user32.GetLastInputInfo(ctypes.byref(lii)):
+            return 0.0
+        return max(0, (ctypes.windll.kernel32.GetTickCount() - lii.dwTime) & 0xFFFFFFFF) / 1000.0
+    except Exception:
+        return 0.0
 WORK_STATUS_URL = "https://hdsigncraft.com/admin/work-status"
 _DONE_STACK_FILE = WATCH_DIR / "state" / "completion_stack.json"  # 워처 창 '작업 완료' 목록(껐다 켜도 유지)
 _DONE_STACK_MAX = 100
@@ -2907,17 +2927,30 @@ def start_completion_alert_loop():
             state = {}
         last_id = state.get("last_id")
         first_pass = True
+        fails = 0
+        wait = 0.0
         while True:
-            wait = _COMPLETION_POLL_SEC
+            # 기다리기 — 2초마다 '사람 있나' 만 보고(네트워크 안 씀), 사람이 돌아오면 바로 묻기
+            waited = 0.0
+            was_idle = _user_idle_seconds() >= _COMPLETION_IDLE_AFTER_SEC
+            while waited < wait:
+                time.sleep(2)
+                waited += 2
+                idle_now = _user_idle_seconds() >= _COMPLETION_IDLE_AFTER_SEC
+                if was_idle and not idle_now and fails == 0:
+                    break  # 자리 돌아옴 → 즉시
+                if not idle_now and fails == 0 and waited >= _COMPLETION_POLL_SEC:
+                    break  # 사람 있음 → 평소 5초 간격
             try:
                 got = _fetch_recent_completions(last_id)
                 if got is None:
-                    wait = _COMPLETION_RETRY_SEC
+                    fails += 1
                 else:
+                    fails = 0
                     new_last, items = got
                     if items:
-                        # 꺼져 있던 동안 쌓인 건(켜자마자 받은 것) = 팝업 없이 목록에만 조용히
-                        _ui_queue.put(("completions", items, not first_pass))
+                        # 꺼져 있던 동안 쌓인 건(켜자마자 받은 것·한 번에 50건 꽉 찬 묶음) = 팝업 없이 목록에만 조용히
+                        _ui_queue.put(("completions", items, not first_pass and len(items) < 50))
                         new_last = max(new_last if last_id is None else last_id,
                                        max(int(it.get("id") or 0) for it in items))
                     if last_id is None or new_last > last_id:
@@ -2932,8 +2965,13 @@ def start_completion_alert_loop():
                     first_pass = False
             except Exception as e:
                 ui_log(f"작업 완료 알림 루프 오류: {e}")
-                wait = _COMPLETION_RETRY_SEC
-            time.sleep(wait)
+                fails += 1
+            if fails:
+                wait = min(_COMPLETION_RETRY_MAX_SEC, _COMPLETION_RETRY_SEC * (2 ** min(fails - 1, 4)))
+            elif _user_idle_seconds() >= _COMPLETION_IDLE_AFTER_SEC:
+                wait = _COMPLETION_IDLE_POLL_SEC
+            else:
+                wait = _COMPLETION_POLL_SEC
 
     threading.Thread(target=_run, daemon=True).start()
 

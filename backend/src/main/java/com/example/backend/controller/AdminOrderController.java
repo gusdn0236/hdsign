@@ -161,10 +161,11 @@ public class AdminOrderController {
     //  - afterId=N  : 그 뒤 새 완료 {lastId, items:[{id,worker,completedAt,orderId,orderNumber,clientCompanyName,title,dueDate}]} (최대 50)
     @GetMapping("/worker-completions/recent")
     public ResponseEntity<Map<String, Object>> recentWorkerCompletions(@RequestParam(required = false) Long afterId) {
-        Long maxId = jdbcTemplate.queryForObject("SELECT COALESCE(MAX(id), 0) FROM worker_completions", Long.class);
+        // 비용: 워처가 PC마다 몇 초 간격으로 부르므로 평소(afterId 있음)엔 쿼리 1번·작은 응답만. 엔티티 안 읽고 캐시도 안 둠(메모리 안 잡음).
         Map<String, Object> body = new HashMap<>();
-        body.put("lastId", maxId);
         if (afterId == null) {
+            body.put("lastId", jdbcTemplate.queryForObject(
+                    "SELECT COALESCE(MAX(id), 0) FROM worker_completions", Long.class));
             body.put("items", List.of());
             return ResponseEntity.ok(body);
         }
@@ -189,6 +190,9 @@ public class AdminOrderController {
                     return m;
                 },
                 afterId);
+        long last = afterId;
+        for (Map<String, Object> m : items) last = Math.max(last, (Long) m.get("id"));
+        body.put("lastId", last);
         body.put("items", items);
         return ResponseEntity.ok(body);
     }
