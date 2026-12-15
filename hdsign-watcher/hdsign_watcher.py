@@ -9811,7 +9811,9 @@ class App(tk.Tk):
                 self._toasts.show(
                     d["worker"], d["company"], lambda d=d: self._open_done(d),
                     f"'{d['company']}' 완료 취소했습니다" if undo else None,
-                    kind="undo" if undo else "done")
+                    kind="undo" if undo else "done",
+                    on_preview=(lambda d=d: self._open_preview(d.get("orderNumber"), d.get("company") or ""))
+                    if d.get("orderNumber") else None)
 
     # ── 인쇄 요청 ──
 
@@ -9894,7 +9896,8 @@ class App(tk.Tk):
             lambda it=it, rid=rid: self._open_preview(it.get("orderNumber"), self._print_company(it), rid),
             f"'{self._print_company(it)}' 지시서 인쇄",
             kind="print", action_text="인쇄하기",
-            on_action=lambda w, rid=rid: self._start_print(rid), sticky=True)
+            on_action=lambda w, rid=rid: self._start_print(rid), sticky=True,
+            on_preview=lambda it=it, rid=rid: self._open_preview(it.get("orderNumber"), self._print_company(it), rid))
         self._print_toasts[rid] = win
 
     def _start_print(self, rid):

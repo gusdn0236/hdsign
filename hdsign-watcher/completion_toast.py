@@ -79,7 +79,7 @@ class ToastManager:
 
     # ── 공개 ──
     def show(self, worker: str, company: str, on_click=None, message: str | None = None, kind: str = "done",
-             action_text: str | None = None, on_action=None, sticky: bool = False):
+             action_text: str | None = None, on_action=None, sticky: bool = False, on_preview=None):
         """kind: done(작업 완료)·undo(완료 취소)·print(인쇄 요청)·info(그냥 알림).
         action_text/on_action: 오른쪽 아래 버튼(예: [인쇄하기]). sticky: 누가 닫을 때까지 안 사라짐.
         돌려주는 창은 close(win) 로 밖에서 닫을 수 있다(다른 PC 가 인쇄하면 닫기용)."""
@@ -87,7 +87,7 @@ class ToastManager:
             # 꽉 차면 안 붙잡는(=sticky 아닌) 것부터 밀어냄
             victim = next((w for w in self.active if not getattr(w, "_sticky", False)), self.active[0])
             self._close(victim, fast=True)
-        win = self._build(worker, company, on_click, message, kind, action_text, on_action)
+        win = self._build(worker, company, on_click, message, kind, action_text, on_action, on_preview)
         win._sticky = sticky
         self.active.append(win)
         self._layout()
@@ -121,7 +121,7 @@ class ToastManager:
 
     # ── 화면 ──
     def _build(self, worker: str, company: str, on_click, message, kind: str = "done",
-               action_text: str | None = None, on_action=None):
+               action_text: str | None = None, on_action=None, on_preview=None):
         bg, line = "#ffffff", "#e3e3e6"
         win = tk.Toplevel(self.root)
         win.withdraw()
@@ -164,7 +164,7 @@ class ToastManager:
         av.create_text(22, 22, text="🖨" if kind == "print" else name[0], fill="white",
                        font=(FONT, 13 if kind == "print" else 14, "bold"))
 
-        text_w = W - 90 - (86 if action_text else 0)
+        text_w = W - 90 - (86 if (action_text or on_preview) else 0)
         tk.Label(card, text=name, bg=bg, fg="#18181b", font=(FONT, 10, "bold"), anchor="w").place(
             x=68, y=32, width=text_w, height=22)
         msg = message or f"'{company or '거래처 미상'}' 완료했습니다"
@@ -176,7 +176,11 @@ class ToastManager:
         if action_text:
             btn = tk.Label(card, text=action_text, bg="#2563eb", fg="white", font=(FONT, 9, "bold"),
                            cursor="hand2", padx=10, pady=6)
-            btn.place(x=W - 2 - 14 - 80, y=40, width=80, height=32)
+            # 미리보기도 있으면 [인쇄하기] 위·[미리보기] 아래로 나눠 씀
+            if on_preview:
+                btn.place(x=W - 2 - 14 - 80, y=31, width=80, height=28)
+            else:
+                btn.place(x=W - 2 - 14 - 80, y=40, width=80, height=32)
 
             def act(_e=None):
                 if not win._action_enabled:
@@ -191,6 +195,29 @@ class ToastManager:
             btn.bind("<Enter>", lambda _e: win._action_enabled and btn.config(bg="#1d4ed8"))
             btn.bind("<Leave>", lambda _e: win._action_enabled and btn.config(bg="#2563eb"))
             win._action_btn = btn
+        win._preview_btn = None
+        if on_preview:
+            pv = tk.Label(card, text="미리보기", bg="#eff6ff", fg="#2563eb", font=(FONT, 8 if action_text else 9, "bold"),
+                          cursor="hand2")
+            if action_text:
+                pv.place(x=W - 2 - 14 - 80, y=62, width=80, height=22)
+            else:
+                pv.place(x=W - 2 - 14 - 80, y=40, width=80, height=32)
+
+            def prev(_e=None):
+                win._hover = True  # 미리보기 보는 동안 안 사라지게 잠깐 붙잡음
+                try:
+                    on_preview()
+                except Exception:
+                    pass
+                win._hover = False
+                if not win._sticky:
+                    self._schedule_hide(win, HOLD_MS)
+                return "break"
+            pv.bind("<Button-1>", prev)
+            pv.bind("<Enter>", lambda _e: pv.config(bg="#dbeafe"))
+            pv.bind("<Leave>", lambda _e: pv.config(bg="#eff6ff"))
+            win._preview_btn = pv
 
         def click(_e=None):
             if not win._sticky:  # 인쇄 요청 팝업은 본문 눌러 미리보기 봐도 그대로(버튼 눌러야 닫힘)
@@ -202,7 +229,7 @@ class ToastManager:
                     pass
 
         def bind_all(w):
-            if w is close or w is win._action_btn:
+            if w is close or w is win._action_btn or w is win._preview_btn:
                 return
             w.bind("<Button-1>", click)
             w.configure(cursor="hand2")
