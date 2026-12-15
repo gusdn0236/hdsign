@@ -36,20 +36,21 @@ export default function PhotoLightbox({ photos, index, onClose, onIndexChange })
 
     return (
         <div className="photo-lightbox-backdrop" onClick={onClose} role="dialog" aria-modal="true">
-            <button
-                type="button"
-                className="photo-lightbox-close"
-                onClick={(e) => {
-                    e.stopPropagation();
-                    onClose?.();
-                }}
-                aria-label="닫기"
-            >
-                ×
-            </button>
 
             <figure className="photo-lightbox-fig" onClick={(e) => e.stopPropagation()}>
                 <img src={photo.src} alt={photo.alt || ''} className="photo-lightbox-img" />
+                {/* 닫기 — 사진 오른쪽 위 바로 옆 */}
+                <button
+                    type="button"
+                    className="photo-lightbox-close"
+                    onClick={(e) => {
+                        e.stopPropagation();
+                        onClose?.();
+                    }}
+                    aria-label="닫기"
+                >
+                    ×
+                </button>
             </figure>
 
             {/* 아래 고정 막대 — 좌우 넘기기 버튼을 이름 정보 양옆에 둠(화면 끝은 누르기 멀어서).

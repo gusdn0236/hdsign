@@ -17,6 +17,7 @@
 }
 
 .photo-lightbox-fig {
+    position: relative;
     max-width: 92vw;
     max-height: 92vh;
     display: flex;
@@ -27,7 +28,7 @@
 }
 
 .photo-lightbox-img {
-    max-width: 92vw;
+    max-width: calc(100vw - 160px); /* 오른쪽에 닫기 버튼 자리 */
     max-height: calc(100vh - 140px);
     object-fit: contain;
     border-radius: 8px;
@@ -38,8 +39,8 @@
 
 .photo-lightbox-close {
     position: absolute;
-    top: 16px;
-    right: 20px;
+    top: 0;
+    right: -52px;
     width: 40px;
     height: 40px;
     background: rgba(255, 255, 255, 0.1);
@@ -131,6 +132,6 @@
     .photo-lightbox-bar { gap: 8px; bottom: 16px; }
     .photo-lightbox-nav { width: 46px; height: 46px; font-size: 28px; }
     .photo-lightbox-meta { width: calc(100vw - 132px); gap: 8px; font-size: 12px; }
-    .photo-lightbox-close { top: 10px; right: 10px; }
+    .photo-lightbox-close { top: 8px; right: 8px; background: rgba(0, 0, 0, 0.55); }
     .photo-lightbox-share { top: auto; left: auto; right: 0; bottom: calc(100% + 10px); transform: none; }
 }
