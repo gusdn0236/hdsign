@@ -7,7 +7,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: 24px;
+    padding: 24px 24px 100px;
     animation: photo-lightbox-fade 0.15s ease-out;
 }
 
@@ -28,7 +28,7 @@
 
 .photo-lightbox-img {
     max-width: 92vw;
-    max-height: 80vh;
+    max-height: calc(100vh - 140px);
     object-fit: contain;
     border-radius: 8px;
     box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
@@ -65,41 +65,56 @@
     z-index: 1;
 }
 
-.photo-lightbox-nav {
+/* 아래 고정 막대: [‹] [정보] [›] — 화면 아래 같은 자리에 늘 고정 */
+.photo-lightbox-bar {
     position: absolute;
-    top: 50%;
-    transform: translateY(-50%);
-    width: 48px;
-    height: 48px;
+    left: 50%;
+    bottom: 22px;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    z-index: 1;
+}
+
+.photo-lightbox-nav {
+    flex: none;
+    width: 52px;
+    height: 52px;
     border-radius: 50%;
     border: none;
-    background: rgba(255, 255, 255, 0.1);
+    background: rgba(255, 255, 255, 0.14);
     color: #fff;
-    font-size: 30px;
+    font-size: 32px;
     cursor: pointer;
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: 0;
+    padding: 0 0 4px;
     line-height: 1;
 }
-.photo-lightbox-nav:hover {
-    background: rgba(255, 255, 255, 0.22);
+.photo-lightbox-nav:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.28);
 }
-.photo-lightbox-nav.prev { left: 16px; }
-.photo-lightbox-nav.next { right: 16px; }
+.photo-lightbox-nav:disabled {
+    opacity: 0.25;
+    cursor: default;
+}
 
 .photo-lightbox-meta {
+    width: 320px;
+    box-sizing: border-box;
     display: flex;
     gap: 12px;
     align-items: center;
+    justify-content: center;
     color: #d4d4d8;
     font-size: 13px;
-    padding: 8px 16px;
+    padding: 10px 16px;
     background: rgba(255, 255, 255, 0.08);
     border-radius: 999px;
-    flex-wrap: wrap;
-    justify-content: center;
+    white-space: nowrap;
+    overflow: hidden;
 }
 .photo-lightbox-dept {
     font-weight: 700;
@@ -111,10 +126,10 @@
 }
 
 @media (max-width: 720px) {
-    .photo-lightbox-img { max-width: 94vw; max-height: 72vh; }
-    .photo-lightbox-nav { width: 40px; height: 40px; font-size: 26px; }
-    .photo-lightbox-nav.prev { left: 8px; }
-    .photo-lightbox-nav.next { right: 8px; }
+    .photo-lightbox-img { max-width: 94vw; max-height: calc(100vh - 130px); }
+    .photo-lightbox-bar { gap: 8px; bottom: 16px; }
+    .photo-lightbox-nav { width: 46px; height: 46px; font-size: 28px; }
+    .photo-lightbox-meta { width: calc(100vw - 132px); gap: 8px; font-size: 12px; }
     .photo-lightbox-close { top: 10px; right: 10px; }
     .photo-lightbox-share { top: 10px; left: 10px; }
 }

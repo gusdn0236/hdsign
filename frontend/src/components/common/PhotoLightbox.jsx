@@ -54,41 +54,39 @@ export default function PhotoLightbox({ photos, index, onClose, onIndexChange })
                 fileName={() => safeFileName(photo.alt || `작업사진_${index + 1}`)}
             />
 
-            {index > 0 && (
+            <figure className="photo-lightbox-fig" onClick={(e) => e.stopPropagation()}>
+                <img src={photo.src} alt={photo.alt || ''} className="photo-lightbox-img" />
+            </figure>
+
+            {/* 아래 고정 막대 — 좌우 넘기기 버튼을 이름 정보 양옆에 둠(화면 끝은 누르기 멀어서).
+                정보칸 폭이 고정이라 버튼 자리는 사진마다 안 바뀜. */}
+            <div className="photo-lightbox-bar" onClick={(e) => e.stopPropagation()}>
                 <button
                     type="button"
-                    className="photo-lightbox-nav prev"
-                    onClick={(e) => {
-                        e.stopPropagation();
-                        onIndexChange?.(index - 1);
-                    }}
+                    className="photo-lightbox-nav"
+                    onClick={() => onIndexChange?.(index - 1)}
+                    disabled={index <= 0}
+                    style={total > 1 ? undefined : { visibility: 'hidden' }}
                     aria-label="이전 사진"
                 >
                     ‹
                 </button>
-            )}
-            {index < total - 1 && (
+                <div className="photo-lightbox-meta">
+                    {photo.dept && <span className="photo-lightbox-dept">{photo.dept}</span>}
+                    {photo.time && <span className="photo-lightbox-time">{photo.time}</span>}
+                    <span className="photo-lightbox-counter">{index + 1} / {total}</span>
+                </div>
                 <button
                     type="button"
-                    className="photo-lightbox-nav next"
-                    onClick={(e) => {
-                        e.stopPropagation();
-                        onIndexChange?.(index + 1);
-                    }}
+                    className="photo-lightbox-nav"
+                    onClick={() => onIndexChange?.(index + 1)}
+                    disabled={index >= total - 1}
+                    style={total > 1 ? undefined : { visibility: 'hidden' }}
                     aria-label="다음 사진"
                 >
                     ›
                 </button>
-            )}
-
-            <figure className="photo-lightbox-fig" onClick={(e) => e.stopPropagation()}>
-                <img src={photo.src} alt={photo.alt || ''} className="photo-lightbox-img" />
-                <figcaption className="photo-lightbox-meta">
-                    {photo.dept && <span className="photo-lightbox-dept">{photo.dept}</span>}
-                    {photo.time && <span className="photo-lightbox-time">{photo.time}</span>}
-                    <span className="photo-lightbox-counter">{index + 1} / {total}</span>
-                </figcaption>
-            </figure>
+            </div>
         </div>
     );
 }
