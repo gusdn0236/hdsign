@@ -108,7 +108,12 @@ export default function EfAssignRows({ orders, rows, own, step, onChange, onZoom
   const cur = orders[step];
 
   return (
-    <section className="efas-assign" aria-label="지시서마다 줄 고르기">
+    <section
+      className="efas-assign"
+      aria-label="지시서마다 줄 고르기"
+      // 드래그·마우스 올림 색 = 지금 고르는 지시서 색(사용자 2026-12-15: 2번째도 1번째 색으로 드래그돼 헷갈림)
+      style={{ ['--dc' as string]: `var(--c${step % 6})` }}
+    >
       <div className="efas-assign-steps">
         {orders.map((o, k) => (
           <button

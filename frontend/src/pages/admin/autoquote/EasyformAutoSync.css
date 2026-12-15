@@ -902,7 +902,7 @@
   box-shadow: inset 4px 0 0 transparent;
 }
 .efas-assign-table tbody tr:hover {
-  background: #f5f3ff;
+  background: color-mix(in srgb, var(--dc, var(--efas-accent)) 8%, transparent);
 }
 .efas-assign-table tbody tr.own {
   box-shadow: inset 4px 0 0 var(--cc);
@@ -983,9 +983,9 @@
   user-select: none;
 }
 .efas-assign-table tbody tr.dragging {
-  outline: 2px dashed var(--efas-accent);
+  outline: 2px dashed var(--dc, var(--efas-accent));
   outline-offset: -2px;
-  background: #ede9fe;
+  background: color-mix(in srgb, var(--dc, var(--efas-accent)) 20%, transparent);
 }
 .efas-assign-table tbody tr.mine td:first-child {
   font-weight: 700;
