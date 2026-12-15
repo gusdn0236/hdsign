@@ -437,6 +437,15 @@ export default function WorkBuilding({ orders, onOpenOrder }) {
 
   const doneCount = rows.filter((r) => r.allDone).length;
 
+  // 거래처 검색 — 띄어쓰기·대소문자 무시, 이 날 지시서 안에서만 거름.
+  const [query, setQuery] = useState("");
+  const normQ = query.replace(/\s+/g, "").toLowerCase();
+  const shownRows = normQ
+    ? rows.filter((r) =>
+        String(r.order.clientCompanyName || "").replace(/\s+/g, "").toLowerCase().includes(normQ),
+      )
+    : rows;
+
   return (
     <section className="wt" aria-label="날짜별 작업 현황">
       <header className="wt-head">
@@ -456,6 +465,20 @@ export default function WorkBuilding({ orders, onOpenOrder }) {
             <button type="button" className="wt-gotoday" onClick={goToday}>오늘로</button>
           )}
         </div>
+        <div className="wt-search">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="9" cy="9" r="5.5" /><path d="M13.2 13.2L17 17" /></svg>
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Escape") setQuery(""); }}
+            placeholder="거래처 검색"
+            aria-label="거래처 검색"
+          />
+          {query && (
+            <button type="button" className="wt-search-clear" onClick={() => setQuery("")} aria-label="검색 지우기">×</button>
+          )}
+        </div>
         <div className="wt-head-right">
           <div className="wt-summary">
             나갈 지시서 <b>{rows.length}</b>건 · 모든 부서 끝남 <b className="wt-summary-done">{doneCount}</b>건
@@ -466,9 +489,11 @@ export default function WorkBuilding({ orders, onOpenOrder }) {
 
       {rows.length === 0 ? (
         <div className="wt-empty">이 날 나갈 지시서가 없어요</div>
+      ) : shownRows.length === 0 ? (
+        <div className="wt-empty">이 날 '{query.trim()}' 거래처 지시서가 없어요</div>
       ) : (
         <div className="wt-rows">
-          {rows.map(({ order, steps, allDone }) => (
+          {shownRows.map(({ order, steps, allDone }) => (
             <div className={`wt-row${allDone ? " is-all-done" : ""}`} key={order.id}>
               <OrderCard order={order} onOpen={onOpenOrder} />
               <DeptTrack steps={steps} />

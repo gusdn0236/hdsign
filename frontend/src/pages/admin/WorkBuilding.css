@@ -101,6 +101,50 @@
   border-radius: 16px;
 }
 
+/* ── 거래처 검색 ─────────── */
+.wt-search {
+  position: relative;
+  flex: 1 1 220px;
+  max-width: 320px;
+  display: flex;
+  align-items: center;
+}
+.wt-search > svg {
+  position: absolute;
+  left: 11px;
+  width: 16px;
+  height: 16px;
+  color: var(--faint);
+  pointer-events: none;
+}
+.wt-search input {
+  width: 100%;
+  height: 36px;
+  padding: 0 32px 0 34px;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: #fff;
+  font-size: 14px;
+  color: var(--text);
+  outline: none;
+}
+.wt-search input::-webkit-search-cancel-button { display: none; }
+.wt-search input:focus { border-color: var(--faint); }
+.wt-search-clear {
+  position: absolute;
+  right: 6px;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  font-size: 18px;
+  line-height: 1;
+  color: var(--faint);
+  cursor: pointer;
+}
+.wt-search-clear:hover { color: var(--text); background: #f4f4f5; }
+
 /* ── 오른쪽 위: 요약 + 배치·명단 드롭다운 ─────────── */
 .wt-head-right {
   display: flex;
