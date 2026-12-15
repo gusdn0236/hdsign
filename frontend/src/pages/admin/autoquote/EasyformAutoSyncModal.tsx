@@ -605,6 +605,7 @@ export default function EasyformAutoSyncModal({ ev, token, more, onClose: drop }
   const isOn = (o: EasyformCandidateOrder) => (phase === 'added' ? picked?.id === o.id : extra.some((x) => x.id === o.id));
   // 명세서 탭(/admin/orders)과 **같은 카드 컴포넌트**(OrderCardFace) — 모양·상태 알약이 같아 헷갈리지 않게(사용자 2026-12-15).
   // 고르기 표시(파란 테두리·✓)·'비고에 적힌 지시서'·🔍 크게 보기만 위에 얹는다. 버튼 줄은 없음.
+  // 크게 보기는 🔍 로만 — 빨리 두 번 누르면(선택·해제) 지시서가 열리던 것 없앰(사용자 2026-12-15).
   const card = (o: EasyformCandidateOrder, locked = false) => {
     const on = locked || isOn(o);
     return (
@@ -616,7 +617,6 @@ export default function EasyformAutoSyncModal({ ev, token, more, onClose: drop }
         aria-pressed={on}
         className={`${on ? 'efas-card-on' : ''}${locked ? ' efas-card-locked' : ''}`}
         onClick={() => (locked ? undefined : pick(o))}
-        onDoubleClick={() => setZoom(o)}
         topLeft={
           // 왼쪽 위 칩 줄에 같이(작업완료·견적 칩과 안 겹치게)
           <>
