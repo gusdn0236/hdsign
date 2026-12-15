@@ -9776,19 +9776,27 @@ class App(tk.Tk):
             self._dialog_open = dlg
             u = self_update.snapshot()
             ph = u["phase"]
-            key = (ph, u["pct"], u["message"], u["current"])  # 버전은 시작 조금 뒤에 읽혀서 키에 넣어야 다시 그림
+            fin = getattr(self, "_upd_finish", None)
+            key = (ph, u["pct"], u["message"], u["current"], fin)  # 버전은 시작 조금 뒤에 읽혀서 키에 넣어야 다시 그림
             if key != self._upd_key:
                 self._upd_key = key
                 btn = None
                 bg = "#1d4ed8"
-                if ph == "available":
+                # 업데이트 전 과정을 '업데이트 중 n%' 하나로(사용자 2026-12-15):
+                # 받기 0~80% → 작업 끝나길 기다림 80% → 바꾸기 85% → (새 워처) 마무리 90~98% → 100% 완료
+                if fin is not None:
+                    if fin >= 100:
+                        txt, bg = "✓ 업데이트 완료! 새 버전으로 바뀌었어요.", "#15803d"
+                    else:
+                        txt = f"업데이트 중 {fin}%\n거의 다 됐어요. 그동안 계속 쓰셔도 돼요."
+                elif ph == "available":
                     txt, btn = "새 버전이 있어요. 껐다 켤 필요 없이 바로 업데이트돼요.", "업데이트하기"
                 elif ph == "downloading":
-                    txt = f"업데이트 받는 중 {u['pct']}%\n그동안 계속 쓰셔도 돼요."
+                    txt = f"업데이트 중 {int(int(u['pct'] or 0) * 0.8)}%\n새 버전 받는 중 — 그동안 계속 쓰셔도 돼요."
                 elif ph == "waiting":
-                    txt = "다 받았어요. 지금 하던 작업이 끝나면 바로 바꿀게요."
+                    txt = "업데이트 중 80%\n하던 작업이 끝나면 바로 이어서 해요."
                 elif ph == "swapping":
-                    txt = "새 버전으로 바꾸는 중이에요… (몇 초)"
+                    txt = "업데이트 중 85%\n새 버전으로 바꾸는 중이에요. (몇 초)"
                 elif ph == "failed":
                     txt, btn, bg = f"업데이트 못 했어요: {u['message']}", "다시 시도", "#b91c1c"
                     _flash_taskbar(int(self.wm_frame(), 16))  # 작업표시줄로 내려가 있으니 깜빡여 알림
@@ -9872,6 +9880,10 @@ class App(tk.Tk):
                             "지금 [FlexSign 위치 지정] 다이얼로그를 열까요?"):
                             change_flexsign_path_async()
                     self.after(0, _prompt)
+                elif item[0] == "upd_finish":
+                    self._upd_finish = item[1]
+                    if item[1] >= 100:
+                        self.after(4000, lambda: setattr(self, "_upd_finish", None))
                 elif item[0] == "completions":
                     self._handle_completions(item[1], item[2])
         except Exception:
@@ -9895,8 +9907,20 @@ class App(tk.Tk):
             # 무중단 업데이트로 켜진 새 워처 — 옛 워처가 폴더 감시·포트를 놓을 때까지 기다렸다 이어받는다
             # (둘이 같은 지시서를 동시에 처리하지 않게). 이지폼 저장 감지도 그 뒤에 켠다.
             if _TAKEOVER["pid"]:
-                ui_status("starting", "새 버전으로 이어받는 중이에요")
+                # 사용자 2026-12-15: '이어받는 중' 문구가 어려움 → 위 파란 띠에 '업데이트 중 90%→98%' 로
+                ui_status("starting", "")
+                _ui_queue.put(("upd_finish", 90))
+                _ho_done = threading.Event()
+
+                def _tick():
+                    p = 90
+                    while not _ho_done.wait(1.5) and p < 97:
+                        p += 1
+                        _ui_queue.put(("upd_finish", p))
+                threading.Thread(target=_tick, daemon=True).start()
                 self_update.takeover_handshake()
+                _ho_done.set()
+                _ui_queue.put(("upd_finish", 98))
                 _start_autosync()
 
             # 이전 세션의 인쇄 매칭 큐 복구 — 워처가 잠깐 꺼졌다 켜져도 다이얼로그가 뜨도록.
@@ -9924,6 +9948,8 @@ class App(tk.Tk):
             # 작업 완료 알림 — 휴대폰 [작업완료]·QR 완료를 5초마다 확인 → 오른쪽 아래 팝업 + '작업 완료' 목록.
             start_completion_alert_loop()
 
+            if _TAKEOVER["pid"]:
+                _ui_queue.put(("upd_finish", 100))
             ui_status("watching", "")
 
             # 시스템 기본 프린터를 PDF24 로 전환 — 워처 실행 동안 유지.
