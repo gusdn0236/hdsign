@@ -64,6 +64,10 @@ public class PrintRequest {
     @Column(name = "printed_by", length = 100)
     private String printedBy;
 
+    /** 요청 장수(1~10). null = 1장(이 칸 생기기 전 요청) */
+    @Column(name = "copies")
+    private Integer copies;
+
     /** 요청한 기기의 웹푸시 주소(알림 켠 기기만) — 인쇄되면 이 기기로 '가져가세요' 알림 */
     @Column(name = "push_endpoint", length = 500)
     private String pushEndpoint;

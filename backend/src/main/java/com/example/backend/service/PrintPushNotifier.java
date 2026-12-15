@@ -62,7 +62,8 @@ public class PrintPushNotifier {
     private String buildPayload(PrintRequest pr, String company) {
         String label = company == null || company.isBlank() ? pr.getOrderNumber() : company;
         Map<String, Object> data = new LinkedHashMap<>();
-        data.put("title", "🖨 " + label + " 지시서 인쇄 완료");
+        int n = pr.getCopies() == null ? 1 : pr.getCopies();
+        data.put("title", "🖨 " + label + " 지시서 " + n + "장 인쇄 완료");
         data.put("body", "사무실 프린터에서 가져가세요"
                 + (pr.getPrintedBy() != null ? " (" + pr.getPrintedBy() + ")" : ""));
         data.put("url", "/m/worksheets/" + pr.getOrderNumber());

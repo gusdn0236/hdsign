@@ -125,6 +125,26 @@ class PrintRequestControllerTest {
     }
 
     @Test
+    void copies_defaultClampAndUpdateWhilePending() throws Exception {
+        String no = order(true);
+        JsonNode r = call("/api/public/worksheets/" + no + "/print-request", HttpMethod.POST, "{\"copies\":3}", json(), HttpStatus.OK);
+        assertThat(r.get("copies").asInt()).isEqualTo(3);
+        long id = r.get("id").asLong();
+        JsonNode again = call("/api/public/worksheets/" + no + "/print-request", HttpMethod.POST, "{\"copies\":99}", json(), HttpStatus.OK);
+        assertThat(again.get("id").asLong()).isEqualTo(id);
+        assertThat(again.get("copies").asInt()).isEqualTo(10);
+        JsonNode list = call("/api/admin/print-requests", HttpMethod.GET, null, admin(), HttpStatus.OK);
+        boolean seen = false;
+        for (JsonNode p : list.get("pending")) if (p.get("id").asLong() == id) { seen = true; assertThat(p.get("copies").asInt()).isEqualTo(10); }
+        assertThat(seen).isTrue();
+        JsonNode c = call("/api/admin/print-requests/" + id + "/claim", HttpMethod.POST, "{\"pc\":\"PC1\"}", admin(), HttpStatus.OK);
+        assertThat(c.get("copies").asInt()).isEqualTo(10);
+        String no2 = order(true);
+        assertThat(call("/api/public/worksheets/" + no2 + "/print-request", HttpMethod.POST, "{}", json(), HttpStatus.OK)
+                .get("copies").asInt()).isEqualTo(1);
+    }
+
+    @Test
     void cancelAndRelease() throws Exception {
         String no = order(true);
         long id = call("/api/public/worksheets/" + no + "/print-request", HttpMethod.POST, "{}", json(), HttpStatus.OK)

@@ -2974,7 +2974,7 @@ def _admin_json(method: str, path: str, payload: dict | None = None, timeout: fl
         return None
 
 
-def print_worksheet_from_url(pdf_url: str, order_number: str | None) -> tuple[bool, str]:
+def print_worksheet_from_url(pdf_url: str, order_number: str | None, copies: int = 1) -> tuple[bool, str]:
     """서버 지시서 PDF 를 받아 이 PC 종이 프린터로 1장(분배함 칸 표시 포함). → (성공, 실패 사유)."""
     if not pdf_url and not order_number:
         return False, "지시서 PDF 주소가 없어요"
@@ -3005,7 +3005,7 @@ def print_worksheet_from_url(pdf_url: str, order_number: str | None) -> tuple[bo
         return False, f"지시서 PDF 를 못 받았어요: {last_err}"
     try:
         slots = recall_slot_selection(order_number) if order_number else []
-        ok = print_paper_with_slots(path, 1, slots)
+        ok = print_paper_with_slots(path, max(1, min(20, int(copies or 1))), slots)
     except Exception as e:
         ok = False
         ui_log(f"인쇄 요청 인쇄 오류: {e}")
@@ -3088,12 +3088,13 @@ def claim_and_print(req_id: int, order_number: str | None) -> dict:
             return {"ok": False, "other": True, "canceled": True}
         return {"ok": False, "error": "이미 지난 요청이에요"}
     pdf_url = res.get("pdfUrl")
-    ok, err = print_worksheet_from_url(pdf_url, order_number)
+    copies = int(res.get("copies") or 1)
+    ok, err = print_worksheet_from_url(pdf_url, order_number, copies)
     if not ok:
         _admin_json("POST", f"/api/admin/print-requests/{int(req_id)}/release")
         return {"ok": False, "error": err, "pdfUrl": pdf_url}
     ui_log(f"인쇄 요청 처리: {order_number} → {pc}")
-    return {"ok": True, "printedBy": pc, "pdfUrl": pdf_url}
+    return {"ok": True, "printedBy": pc, "pdfUrl": pdf_url, "copies": copies}
 
 
 def resolve_new_due_date_md(current_iso: str, month_input: int, day_input: int) -> date:
@@ -9875,6 +9876,7 @@ class App(tk.Tk):
             "orderNumber": it.get("orderNumber"),
             "printedBy": printed_by or "사무실 PC",
             "pdfUrl": pdf_url,
+            "copies": int(it.get("copies") or 1),
             "at": it.get("printedAt") or time.strftime("%Y-%m-%dT%H:%M:%S"),
             "seen": True,  # 기록일 뿐 — '새' 배지는 안 셈(대기 중 요청만 셈)
         })
@@ -9916,7 +9918,7 @@ class App(tk.Tk):
         win = self._toasts.show(
             f"{who} · {where}", self._print_company(it),
             lambda it=it, rid=rid: self._open_preview(it.get("orderNumber"), self._print_company(it), rid),
-            f"'{self._print_company(it)}' 지시서 인쇄",
+            f"'{self._print_company(it)}' 지시서 {int(it.get('copies') or 1)}장",
             kind="print", action_text="인쇄하기",
             on_action=lambda w, rid=rid: self._start_print(rid), sticky=True,
             on_preview=lambda it=it, rid=rid: self._open_preview(it.get("orderNumber"), self._print_company(it), rid))
@@ -9928,6 +9930,11 @@ class App(tk.Tk):
         it = self._print_pending.get(rid)
         if not it:
             return
+        n = int(it.get("copies") or 1)
+        if not self._confirm_box("인쇄", f"'{self._print_company(it)}' 지시서\n총 {n}장 출력할까요?", "출력"):
+            return
+        if rid in self._print_busy or rid not in self._print_pending:
+            return  # 묻는 사이 다른 PC 가 뽑음
         self._print_busy.add(rid)
         self._toasts.set_action(self._print_toasts.get(rid), "인쇄 중…", False)
         self._refresh_done()
@@ -9948,10 +9955,12 @@ class App(tk.Tk):
         self._toasts.close(self._print_toasts.pop(rid, None))
         if res.get("ok"):
             self._print_pending.pop(rid, None)
-            self._print_record(dict(it, printedAt=None), res.get("printedBy") or print_pc_name(),
+            self._print_record(dict(it, printedAt=None, copies=res.get("copies") or it.get("copies")),
+                               res.get("printedBy") or print_pc_name(),
                                res.get("pdfUrl"), mine=True)
             self._save_done()
-            self._toasts.show("인쇄했어요", company, None, f"'{company}' 1장 — 프린터 확인", kind="info")
+            self._toasts.show("인쇄했어요", company, None,
+                              f"'{company}' {int(res.get('copies') or it.get('copies') or 1)}장 — 프린터 확인", kind="info")
         elif res.get("other"):
             self._print_pending.pop(rid, None)
             msg = "요청이 취소됐어요" if res.get("canceled") else f"이미 {res.get('printedBy') or '다른 PC'}에서 인쇄했어요"
@@ -10069,23 +10078,122 @@ class App(tk.Tk):
             pass
 
     def _reprint(self, d: dict):
-        """기록 줄 [다시 인쇄] — 서버 요청 없이 이 PC 에서 바로 1장 더."""
+        """기록 줄 [다시 인쇄] — 서버 요청 없이 이 PC 에서 장수 골라 바로(사용자 2026-12-15)."""
         if d.get("_reprinting"):
             return
+        n = self._ask_copies(d.get("company") or "")
+        if not n:
+            return
         d["_reprinting"] = True
+        d["_copies"] = n
         self._refresh_done()
 
         def _run():
             url = d.get("pdfUrl") or (worksheet_pdf_url_for(d["orderNumber"]) if d.get("orderNumber") else None)
-            ok, err = print_worksheet_from_url(url, d.get("orderNumber")) if url else (False, "지시서 PDF 주소를 못 찾았어요")
+            ok, err = (print_worksheet_from_url(url, d.get("orderNumber"), d.get("_copies") or 1) if url
+                       else (False, "지시서 PDF 주소를 못 찾았어요"))
             _ui_queue.put(("print_result_local", d, ok, err))
         threading.Thread(target=_run, daemon=True).start()
+
+    def _place_dialog(self, dlg):
+        """워처 창 위에, 워처가 내려가 있으면 화면 가운데 — 맨 앞으로."""
+        try:
+            dlg.update_idletasks()
+            if self.state() == "iconic" or not self.winfo_viewable():
+                x = (dlg.winfo_screenwidth() - dlg.winfo_reqwidth()) // 2
+                y = (dlg.winfo_screenheight() - dlg.winfo_reqheight()) // 2
+            else:
+                x = self.winfo_rootx() + (self.winfo_width() - dlg.winfo_reqwidth()) // 2
+                y = self.winfo_rooty() + 180
+            dlg.geometry(f"+{max(0, x)}+{max(0, y)}")
+            dlg.attributes("-topmost", True)
+            dlg.lift()
+        except Exception:
+            pass
+
+    def _confirm_box(self, title: str, msg: str, ok_text: str = "확인") -> bool:
+        """확인/취소 — 맨 앞에 뜨는 작은 창(사용자 2026-12-15: 인쇄 전에 '총 n장 출력할까요?')."""
+        F = "맑은 고딕"
+        dlg = tk.Toplevel(self)
+        dlg.title(title)
+        dlg.configure(bg="white")
+        dlg.resizable(False, False)
+        try:
+            dlg.iconbitmap(str(resource_path("hdsign_worksheet.ico")))
+        except Exception:
+            pass
+        tk.Label(dlg, text=msg, bg="white", fg=self.INK, font=(F, 11, "bold"),
+                 justify="center").pack(padx=28, pady=(20, 14))
+        res = {"v": False}
+        btns = tk.Frame(dlg, bg="white")
+        btns.pack(padx=22, pady=(0, 16))
+        def ok(_e=None):
+            res["v"] = True
+            dlg.destroy()
+        tk.Button(btns, text="취소", bg="#f4f4f5", fg=self.INK, font=(F, 10), relief="flat",
+                  padx=18, pady=5, command=dlg.destroy, cursor="hand2").pack(side="left", padx=(0, 8))
+        okb = tk.Button(btns, text=ok_text, bg=self.BLUE, fg="white", font=(F, 10, "bold"), relief="flat",
+                        padx=22, pady=5, command=ok, cursor="hand2")
+        okb.pack(side="left")
+        dlg.bind("<Return>", ok)
+        dlg.bind("<Escape>", lambda _e: dlg.destroy())
+        self._place_dialog(dlg)
+        dlg.grab_set()
+        dlg.focus_force()
+        okb.focus_set()
+        self.wait_window(dlg)
+        return res["v"]
+
+    def _ask_copies(self, company: str) -> int | None:
+        """몇 장? — [-] n [+] 작은 창. 취소면 None."""
+        F = "맑은 고딕"
+        dlg = tk.Toplevel(self)
+        dlg.title("다시 인쇄")
+        dlg.configure(bg="white")
+        dlg.resizable(False, False)
+        dlg.transient(self)
+        try:
+            dlg.iconbitmap(str(resource_path("hdsign_worksheet.ico")))
+        except Exception:
+            pass
+        tk.Label(dlg, text=f"'{company}' 지시서 몇 장 뽑을까요?", bg="white", fg=self.INK,
+                 font=(F, 10, "bold")).pack(padx=22, pady=(16, 10))
+        n = tk.IntVar(value=1)
+        row = tk.Frame(dlg, bg="white")
+        row.pack()
+        def step(k):
+            n.set(max(1, min(20, n.get() + k)))
+        for txt, k in (("−", -1),):
+            tk.Button(row, text=txt, width=3, font=(F, 12, "bold"), relief="flat", bg="#f4f4f5",
+                      command=lambda k=k: step(k)).pack(side="left")
+        tk.Label(row, textvariable=n, width=4, bg="white", fg=self.INK, font=(F, 16, "bold")).pack(side="left")
+        tk.Button(row, text="+", width=3, font=(F, 12, "bold"), relief="flat", bg="#f4f4f5",
+                  command=lambda: step(1)).pack(side="left")
+        res = {"v": None}
+        btns = tk.Frame(dlg, bg="white")
+        btns.pack(fill="x", padx=22, pady=(14, 16))
+        def ok(_e=None):
+            res["v"] = n.get()
+            dlg.destroy()
+        tk.Button(btns, text="인쇄", bg=self.BLUE, fg="white", font=(F, 9, "bold"), relief="flat",
+                  padx=16, pady=4, command=ok, cursor="hand2").pack(side="right")
+        tk.Button(btns, text="취소", bg="#f4f4f5", fg=self.INK, font=(F, 9), relief="flat",
+                  padx=14, pady=4, command=dlg.destroy, cursor="hand2").pack(side="right", padx=(0, 8))
+        dlg.bind("<Return>", ok)
+        dlg.bind("<Escape>", lambda _e: dlg.destroy())
+        dlg.bind("<Up>", lambda _e: step(1))
+        dlg.bind("<Down>", lambda _e: step(-1))
+        self._place_dialog(dlg)
+        dlg.grab_set()
+        dlg.focus_force()
+        self.wait_window(dlg)
+        return res["v"]
 
     def _on_reprint_result(self, d: dict, ok: bool, err: str):
         d.pop("_reprinting", None)
         if ok:
             self._toasts.show("다시 인쇄했어요", d.get("company") or "", None,
-                              f"'{d.get('company')}' 지시서 1장 더", kind="info")
+                              f"'{d.get('company')}' {d.get('_copies') or 1}장", kind="info")
         else:
             self._toasts.show("인쇄 실패", d.get("company") or "", None, err, kind="undo")
         self._refresh_done()
@@ -10214,7 +10322,7 @@ class App(tk.Tk):
         tk.Label(line1, text=who, bg=bg, fg=self.INK, font=(F, 10, "bold"), anchor="w").pack(side="left")
         tk.Label(line1, text="인쇄 요청", bg="#dbeafe", fg=self.BLUE, font=(F, 7, "bold"), padx=5).pack(
             side="left", padx=(6, 0), pady=(2, 0))
-        tk.Label(col, text=f"'{self._print_company(it)}' 지시서 1장", bg=bg, fg="#3f3f46",
+        tk.Label(col, text=f"'{self._print_company(it)}' 지시서 {int(it.get('copies') or 1)}장", bg=bg, fg="#3f3f46",
                  font=(F, 9), anchor="w").pack(fill="x")
         tk.Frame(self._done_list, bg="#f4f4f5", height=1).pack(fill="x")
 
@@ -10338,7 +10446,7 @@ class App(tk.Tk):
         tk.Label(line1, text=f"{d.get('printedBy') or '사무실 PC'} 인쇄", bg=bg, fg=self.INK,
                  font=(F, 10, "bold"), anchor="w").pack(side="left")
         tk.Label(line1, text=f"  {when}", bg=bg, fg=self.MUTED, font=(F, 8), anchor="w").pack(side="left", pady=(2, 0))
-        tk.Label(col, text=f"'{d.get('company')}' 지시서 · 요청 {d.get('worker') or '현장'}", bg=bg,
+        tk.Label(col, text=f"'{d.get('company')}' {int(d.get('copies') or 1)}장 · 요청 {d.get('worker') or '현장'}", bg=bg,
                  fg="#3f3f46", font=(F, 9), anchor="w").pack(fill="x")
         tk.Frame(self._done_list, bg="#f4f4f5", height=1).pack(fill="x")
 

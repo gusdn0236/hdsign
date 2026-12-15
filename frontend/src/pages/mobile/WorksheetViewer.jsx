@@ -10,6 +10,7 @@ import './WorksheetViewer.css';
 import { ALL_WORKERS } from '../../data/workers.js';
 import { getStoredWorker, setStoredWorker } from '../../data/workerStorage.js';
 import CompletionConfirmModal from '../../components/common/CompletionConfirmModal.jsx';
+import PrintCopiesPicker from '../../components/common/PrintCopiesPicker.jsx';
 import { compressImage } from '../../utils/compressImage.js';
 import {
     sendPrintRequest,
@@ -189,6 +190,7 @@ export default function WorksheetViewer() {
     const [worksheetShareToast, setWorksheetShareToast] = useState('');
     // 사무실 인쇄 요청(사용자 2026-12-15) — 보내면 사무실 워처에 팝업, 누가 [인쇄하기] 누르면 알림.
     const [printSending, setPrintSending] = useState(false);
+    const [printPickerOpen, setPrintPickerOpen] = useState(false);
     const [printToast, setPrintToast] = useState(null); // { kind:'info'|'ok'|'error', text, cancelFor? }
     const [, setPrintTick] = useState(0);
     const printToastTimer = useRef(null);
@@ -950,30 +952,27 @@ export default function WorksheetViewer() {
         }
     };
 
-    // [인쇄] — 사무실 프린터로 1장 요청. 이미 대기 중이면 새로 안 보내고 안내(+취소).
-    const handlePrintRequest = async () => {
+    // [인쇄] — 장수 고르는 창 먼저(사용자 2026-12-15). 대기 중이면 장수 바꾸기·요청 취소.
+    const handlePrintRequest = () => {
         if (printSending || !orderNumber) return;
-        const cur = getTrackedPrintRequest(orderNumber);
-        if (cur && cur.status === 'PENDING') {
-            showPrintToast({
-                kind: 'info',
-                text: '이미 인쇄 요청했어요 · 사무실 워처에서 [인쇄하기]를 누르면 나와요',
-                cancelFor: orderNumber,
-            }, 8000);
-            return;
-        }
+        setPrintPickerOpen(true);
+    };
+    const sendPrint = async (copies) => {
+        setPrintPickerOpen(false);
+        if (printSending || !orderNumber) return;
         setPrintSending(true);
         try {
             const r = await sendPrintRequest(orderNumber, {
                 requester: worker || '',
                 source: 'MOBILE',
+                copies,
                 label: detail?.companyName || detail?.title || orderNumber,
             });
             showPrintToast({
                 kind: 'info',
                 text: r.alreadyPending
-                    ? '이미 인쇄 요청돼 있어요 · 사무실에서 [인쇄하기]를 누르면 나와요'
-                    : '사무실에 인쇄 요청을 보냈어요 · 인쇄되면 알려드릴게요',
+                    ? `${r.copies}장으로 바꿨어요 · 사무실에서 [인쇄하기]를 누르면 나와요`
+                    : `사무실에 ${r.copies}장 인쇄 요청을 보냈어요 · 인쇄되면 알려드릴게요`,
                 cancelFor: orderNumber,
             }, 8000);
         } catch (err) {
@@ -1507,6 +1506,14 @@ export default function WorksheetViewer() {
                 )}
             </div>
             {completeError && <div className="wsv-toast error">{completeError}</div>}
+            <PrintCopiesPicker
+                open={printPickerOpen}
+                label={detail?.companyName || detail?.title || orderNumber}
+                pendingCopies={printPending ? (getTrackedPrintRequest(orderNumber)?.copies || 1) : null}
+                onCancel={() => setPrintPickerOpen(false)}
+                onConfirm={sendPrint}
+                onCancelRequest={() => { setPrintPickerOpen(false); handlePrintCancel(orderNumber); }}
+            />
             {printToast && (
                 <div
                     className={`wsv-toast wsv-print-toast${printToast.kind === 'error' ? ' error' : ''}${printToast.kind === 'ok' ? ' ok' : ''}`}

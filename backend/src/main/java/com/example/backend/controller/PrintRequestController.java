@@ -63,8 +63,16 @@ public class PrintRequestController {
         LocalDateTime since = LocalDateTime.now().minusHours(EXPIRE_HOURS);
         var existing = printRequestRepository.findFirstByOrderIdAndStatusAndCreatedAtAfterOrderByIdDesc(
                 order.getId(), PrintRequest.PENDING, since);
+        int copies = copiesOf(body);
         if (existing.isPresent()) {
-            Map<String, Object> m = toStatus(existing.get());
+            // 대기 중에 다시 보내면 장수만 새로 고른 걸로
+            PrintRequest ex = existing.get();
+            if (body != null && body.get("copies") != null && copiesOf(ex) != copies) {
+                jdbcTemplate.update("UPDATE print_requests SET copies = ? WHERE id = ? AND status = ?",
+                        copies, ex.getId(), PrintRequest.PENDING);
+                ex.setCopies(copies);
+            }
+            Map<String, Object> m = toStatus(ex);
             m.put("alreadyPending", true);
             return ResponseEntity.ok(m);
         }
@@ -76,6 +84,7 @@ public class PrintRequestController {
                 .requester(requester == null ? "현장" : requester)
                 .source(source)
                 .pushEndpoint(str(body, "pushEndpoint", 500))
+                .copies(copies)
                 .status(PrintRequest.PENDING)
                 .build());
         log.info("인쇄 요청 [{}] by {} ({})", orderNumber, pr.getRequester(), source);
@@ -163,6 +172,7 @@ public class PrintRequestController {
         m.put("id", pr.getId());
         m.put("orderNumber", pr.getOrderNumber());
         m.put("status", st);
+        m.put("copies", copiesOf(pr));
         m.put("printedBy", pr.getPrintedBy());
         m.put("printedAt", pr.getPrintedAt() != null ? pr.getPrintedAt().toString() : null);
         m.put("createdAt", pr.getCreatedAt() != null ? pr.getCreatedAt().toString() : null);
@@ -174,6 +184,23 @@ public class PrintRequestController {
         String t = s.trim();
         if (t.isEmpty()) return null;
         return t.length() > max ? t.substring(0, max) : t;
+    }
+
+    static final int MAX_COPIES = 10;
+
+    private static int copiesOf(Map<String, Object> body) {
+        if (body == null) return 1;
+        Object v = body.get("copies");
+        int n = 1;
+        if (v instanceof Number num) n = num.intValue();
+        else if (v instanceof String s) {
+            try { n = Integer.parseInt(s.trim()); } catch (NumberFormatException ignore) { n = 1; }
+        }
+        return Math.max(1, Math.min(MAX_COPIES, n));
+    }
+
+    private static int copiesOf(PrintRequest pr) {
+        return pr.getCopies() == null ? 1 : Math.max(1, Math.min(MAX_COPIES, pr.getCopies()));
     }
 
     private static boolean isBlank(String s) {

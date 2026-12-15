@@ -24,7 +24,7 @@ public class PrintRequestQueries {
     private final JdbcTemplate jdbcTemplate;
 
     private static final String BASE = "SELECT p.id, p.order_id, p.order_number, p.requester, p.source, p.status, "
-            + "p.printed_by, p.printed_at, p.created_at, o.title, c.company_name FROM print_requests p "
+            + "p.copies, p.printed_by, p.printed_at, p.created_at, o.title, c.company_name FROM print_requests p "
             + "LEFT JOIN orders o ON o.id = p.order_id "
             + "LEFT JOIN client_users c ON c.id = o.client_id ";
 
@@ -60,6 +60,8 @@ public class PrintRequestQueries {
         m.put("requester", rs.getString("requester"));
         m.put("source", rs.getString("source"));
         m.put("status", rs.getString("status"));
+        int c = rs.getInt("copies");
+        m.put("copies", rs.wasNull() || c < 1 ? 1 : c);
         m.put("printedBy", rs.getString("printed_by"));
         java.sql.Timestamp pa = rs.getTimestamp("printed_at");
         m.put("printedAt", pa != null ? pa.toLocalDateTime().toString() : null);

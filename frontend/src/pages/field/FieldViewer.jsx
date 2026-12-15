@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import WorksheetThumbnail from '../../components/common/WorksheetThumbnail.jsx';
 import KakaoShareButton from '../../components/common/KakaoShareButton.jsx';
+import PrintCopiesPicker from '../../components/common/PrintCopiesPicker.jsx';
 import { safeFileName } from '../../utils/shareImage.js';
 import { fetchCompletedPages, fetchCompletedPage, appendUnique } from '../../utils/completedPages.js';
 import { ALL_WORKERS, matchesWorker } from '../../data/workers.js';
@@ -276,6 +277,7 @@ export default function FieldViewer() {
 
     // 사무실 인쇄 요청(사용자 2026-12-15) — [🖨] 누르면 사무실 워처에 팝업, 누가 [인쇄하기] 누르면 여기 알림.
     const [printSending, setPrintSending] = useState(null); // 보내는 중인 orderNumber
+    const [printPicker, setPrintPicker] = useState(null); // 장수 고르는 중인 지시서
     const [, setPrintTick] = useState(0);
     useEffect(() => subscribePrintRequests((evt) => {
         setPrintTick((n) => n + 1);
@@ -288,24 +290,27 @@ export default function FieldViewer() {
             showToast('error', `'${label}' 인쇄 요청이 하루 동안 처리되지 않아 취소됐어요`, 8000);
         }
     }), [showToast]);
-    const handlePrintRequest = async (it) => {
+    // [인쇄] — 장수 고르는 창 먼저(사용자 2026-12-15)
+    const handlePrintRequest = (it) => {
+        if (!it.orderNumber || printSending) return;
+        setPrintPicker(it);
+    };
+    const sendPrint = async (it, copies) => {
+        setPrintPicker(null);
         const on = it.orderNumber;
         if (!on || printSending) return;
         const cancelAction = { label: '요청 취소', on, run: () => handlePrintCancel(on) };
-        if (getTrackedPrintRequest(on)?.status === 'PENDING') {
-            showToast('warn', '이미 인쇄 요청했어요 · 사무실 워처에서 [인쇄하기]를 누르면 나와요', 8000, cancelAction);
-            return;
-        }
         setPrintSending(on);
         try {
             const r = await sendPrintRequest(on, {
                 requester: worker || '',
                 source: 'FIELD',
+                copies,
                 label: it.companyName || it.title || on,
             });
             showToast('success', r.alreadyPending
-                ? '이미 인쇄 요청돼 있어요 · 사무실에서 [인쇄하기]를 누르면 나와요'
-                : '사무실에 인쇄 요청을 보냈어요 · 인쇄되면 알려드릴게요', 8000, cancelAction);
+                ? `${r.copies}장으로 바꿨어요 · 사무실에서 [인쇄하기]를 누르면 나와요`
+                : `사무실에 ${r.copies}장 인쇄 요청을 보냈어요 · 인쇄되면 알려드릴게요`, 8000, cancelAction);
         } catch (err) {
             showToast('error', err.message || '인쇄 요청을 보내지 못했습니다.', 8000);
         } finally {
@@ -1048,6 +1053,15 @@ export default function FieldViewer() {
                 )}
             </main>
 
+            <PrintCopiesPicker
+                open={!!printPicker}
+                label={printPicker ? (printPicker.companyName || printPicker.title || printPicker.orderNumber) : ''}
+                pendingCopies={printPicker && getTrackedPrintRequest(printPicker.orderNumber)?.status === 'PENDING'
+                    ? (getTrackedPrintRequest(printPicker.orderNumber)?.copies || 1) : null}
+                onCancel={() => setPrintPicker(null)}
+                onConfirm={(n) => printPicker && sendPrint(printPicker, n)}
+                onCancelRequest={() => { const on = printPicker?.orderNumber; setPrintPicker(null); if (on) handlePrintCancel(on); }}
+            />
             {toast && (
                 <div className={`fv-toast fv-toast-${toast.kind}`} role="status">
                     {toast.text}

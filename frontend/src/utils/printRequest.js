@@ -80,7 +80,7 @@ function ensurePolling() {
  * 인쇄 요청 보내기. 같은 지시서에 대기 중인 요청이 있으면 서버가 새로 안 만들고 그걸 돌려줌(alreadyPending).
  * @returns {Promise<{id, status, alreadyPending}>}
  */
-export async function sendPrintRequest(orderNumber, { requester, source, label } = {}) {
+export async function sendPrintRequest(orderNumber, { requester, source, label, copies } = {}) {
     // 인쇄 완료 알림용 — 처음이면 '알림 허용?' 한 번(이 함수는 버튼 누른 직후 바로 불려야 아이폰도 창이 뜸)
     const pushEndpoint = await ensurePrintPushEndpoint();
     const res = await fetch(
@@ -88,7 +88,7 @@ export async function sendPrintRequest(orderNumber, { requester, source, label }
         {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ requester: requester || '', source: source || 'MOBILE', pushEndpoint }),
+            body: JSON.stringify({ requester: requester || '', source: source || 'MOBILE', pushEndpoint, copies: copies || 1 }),
         },
     );
     const body = await res.json().catch(() => ({}));
@@ -97,6 +97,7 @@ export async function sendPrintRequest(orderNumber, { requester, source, label }
         id: body.id,
         status: body.status || 'PENDING',
         printedBy: body.printedBy || null,
+        copies: body.copies || copies || 1,
         label: label || orderNumber,
         startedAt: Date.now(),
     };
