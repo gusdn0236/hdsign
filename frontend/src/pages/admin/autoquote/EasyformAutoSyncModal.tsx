@@ -11,7 +11,7 @@
  */
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
 import PdfViewerJs from '../../../components/common/PdfViewer.jsx';
-import WorksheetThumbnailJs from '../../../components/common/WorksheetThumbnail.jsx';
+import OrderCardFaceJs from '../OrderCardFace.jsx';
 import FitWorksheet from '../scrap/FitWorksheet';
 import '../OrderAdmin.css'; // 지시서 고르기 카드 = 명세서 탭 카드와 같은 모양
 import { useAuth } from '../../../context/AuthContext';
@@ -45,27 +45,7 @@ const AutoQuote = lazy(() => import('./AutoQuote'));
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const PdfViewer = PdfViewerJs as unknown as ComponentType<any>;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-const WorksheetThumbnail = WorksheetThumbnailJs as unknown as ComponentType<any>;
-
-const WEEK = ['일', '월', '화', '수', '목', '금', '토'];
-/** 명세서 탭 카드와 같은 납기 글자 'MM-DD (요일)' */
-function dueText(s: string | null | undefined): string {
-  const m = String(s || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
-  if (!m) return '납기 없음';
-  return `${m[2]}-${m[3]} (${WEEK[new Date(+m[1], +m[2] - 1, +m[3]).getDay()]})`;
-}
-/** 명세서 탭 카드와 같은 납기 배지 — 오늘/내일/n일 지남 */
-function dueBadge(s: string | null | undefined): { kind: string; text: string } | null {
-  const m = String(s || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
-  if (!m) return null;
-  const t = new Date();
-  t.setHours(0, 0, 0, 0);
-  const diff = Math.round((new Date(+m[1], +m[2] - 1, +m[3]).getTime() - t.getTime()) / DAY);
-  if (diff < 0) return { kind: 'overdue', text: `${-diff}일 지남` };
-  if (diff === 0) return { kind: 'today', text: '오늘' };
-  if (diff === 1) return { kind: 'tomorrow', text: '내일' };
-  return null;
-}
+const OrderCardFace = OrderCardFaceJs as unknown as ComponentType<any>;
 
 interface Props {
   ev: EfAutoEvent;
@@ -623,79 +603,48 @@ export default function EasyformAutoSyncModal({ ev, token, more, onClose: drop }
   // 지시서 카드(명세서 탭과 같은 모양). locked = 비고에 이미 적힌 지시서(늘 골라져 있음)
   const pick = (o: EasyformCandidateOrder) => (phase === 'added' ? setPicked(o) : toggle(o));
   const isOn = (o: EasyformCandidateOrder) => (phase === 'added' ? picked?.id === o.id : extra.some((x) => x.id === o.id));
+  // 명세서 탭(/admin/orders)과 **같은 카드 컴포넌트**(OrderCardFace) — 모양·상태 알약이 같아 헷갈리지 않게(사용자 2026-12-15).
+  // 고르기 표시(파란 테두리·✓)·'비고에 적힌 지시서'·🔍 크게 보기만 위에 얹는다. 버튼 줄은 없음.
   const card = (o: EasyformCandidateOrder, locked = false) => {
     const on = locked || isOn(o);
-    const badge = dueBadge(o.dueDate);
     return (
-      <div
+      <OrderCardFace
         key={o.id}
-        role="button"
-        tabIndex={0}
+        order={o}
+        statementView
+        isTrash={!!o.deletedAt}
         aria-pressed={on}
-        className={`order-card order-card--order${o.hasEstimate ? ' order-card--estimate' : ''}${on ? ' efas-card-on' : ''}${locked ? ' efas-card-locked' : ''}`}
+        className={`${on ? 'efas-card-on' : ''}${locked ? ' efas-card-locked' : ''}`}
         onClick={() => (locked ? undefined : pick(o))}
-        onDoubleClick={() => {
-          setZoom(o);
-        }}
-        onKeyDown={(e) => {
-          if ((e.key === 'Enter' || e.key === ' ') && !locked) {
-            e.preventDefault();
-            pick(o);
-          }
-        }}
-      >
-        <div className="order-card-thumb-wrap">
-          <WorksheetThumbnail
-            pdfUrl={o.worksheetPdfUrl || null}
-            thumbnailUrl={o.worksheetThumbnailUrl || null}
-            fallback={
-              <div className="order-card-thumb-empty">
-                <span className="order-card-thumb-empty-title">{o.title || '지시서 없음'}</span>
-              </div>
-            }
-          />
-          {(o.hasEstimate || o.deletedAt) && (
-            <div className="order-card-thumb-badges">
-              {o.hasEstimate && <span className="row-badge badge-estimate">명세서 있음</span>}
-              {o.deletedAt && <span className="row-badge badge-evidence">작업완료</span>}
-            </div>
-          )}
-          {on && (
-            <span className="efas-card-check" aria-hidden="true">
-              ✓
-            </span>
-          )}
-          {locked && <span className="efas-card-lockt">비고에 적힌 지시서</span>}
-          <button
-            type="button"
-            className="efas-zoombtn"
-            onClick={(e) => {
-              e.stopPropagation();
-              setZoom(o);
-            }}
-            aria-label={`${orderNoCore(o.orderNumber)} 지시서 크게 보기`}
-            title="크게 보기"
-          >
-            🔍
-          </button>
-        </div>
-        <div className="order-card-body">
-          <div className="order-card-meta-row">
-            <span className="order-card-company">{o.clientCompanyName || '-'}</span>
-            <span className="order-card-due">
-              {badge && <span className={`due-badge due-badge--${badge.kind}`}>{badge.text}</span>}
-              <span className="order-due-text">{dueText(o.dueDate)}</span>
-            </span>
-          </div>
-          <h3 className="order-card-title">{o.title || '지시서'}</h3>
-          <div className="order-card-foot">
-            <span className="order-card-foot-left">
-              <span className="order-card-num">{o.orderNumber}</span>
-            </span>
-            <span className="order-card-date">{(o.createdAt || '').split('T')[0]}</span>
-          </div>
-        </div>
-      </div>
+        onDoubleClick={() => setZoom(o)}
+        topLeft={
+          // 왼쪽 위 칩 줄에 같이(작업완료·견적 칩과 안 겹치게)
+          <>
+            {on && (
+              <span className="efas-card-check" aria-hidden="true">
+                ✓
+              </span>
+            )}
+            {locked && <span className="efas-card-lockt">비고에 적힌 지시서</span>}
+          </>
+        }
+        thumbOverlay={
+          <>
+            <button
+              type="button"
+              className="efas-zoombtn"
+              onClick={(e) => {
+                e.stopPropagation();
+                setZoom(o);
+              }}
+              aria-label={`${orderNoCore(o.orderNumber)} 지시서 크게 보기`}
+              title="크게 보기"
+            >
+              🔍
+            </button>
+          </>
+        }
+      />
     );
   };
 

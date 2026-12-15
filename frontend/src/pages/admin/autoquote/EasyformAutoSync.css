@@ -691,7 +691,8 @@
 .efas-cards .order-card {
   text-align: left;
 }
-.efas-cards .order-card.efas-card-on {
+.efas-cards .order-card.efas-card-on,
+.efas-cards .order-card.order-card--v2.efas-card-on {
   border-color: #2563eb;
   box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.45), 0 6px 18px rgba(0, 0, 0, 0.1);
 }
@@ -738,6 +739,17 @@
   color: #ffffff;
   font-size: 11px;
   font-weight: 700;
+}
+/* 명세서 탭 카드(OrderCardFace) 칩 줄 안에 들어가면 제자리(2026-12-15) */
+.oc2-chip-group .efas-card-check,
+.oc2-chip-group .efas-card-lockt {
+  position: static;
+  align-self: center;
+}
+.oc2-chip-group .efas-card-check {
+  width: 26px;
+  height: 26px;
+  font-size: 15px;
 }
 .efas-cards .order-card.efas-card-locked {
   cursor: default;

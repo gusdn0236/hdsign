@@ -11,6 +11,14 @@ import StatementSmartSearch from "./StatementSmartSearch.jsx";
 import { ScrapPin } from "./scrap/ScrapDrawer.tsx";
 import { homeScrap } from "./scrap/scrapStore.ts";
 import "./OrderAdmin.css";
+import OrderCardFace from "./OrderCardFace.jsx";
+import {
+  stmtStateOf,
+  DELIVERY_SHORT_LABELS,
+  WEEKDAY_KO,
+  WORKSHEET_SIZE_WARN_BYTES,
+  getDueBadge,
+} from "./orderCardUtils.js";
 import { probeEasyformAgent } from "./autoquote/data/easyformClient";
 
 // 명세서 탭 [📥 이지폼 불러오기](한꺼번에) — 숨김(사용자 2026-11-24: 필요 없음). 코드는 남겨 둠.
@@ -70,17 +78,6 @@ const DELIVERY_LABELS = {
   LOCAL_CARGO: "지방화물차 배송",
 };
 
-const DELIVERY_SHORT_LABELS = {
-  CARGO: "화물/택배",
-  QUICK: "퀵",
-  DIRECT: "우리가 납",
-  PICKUP: "찾으러오심",
-  LOCAL_CARGO: "지방화물",
-  TBD: "추후결정",
-};
-
-const WEEKDAY_KO = ["일", "월", "화", "수", "목", "금", "토"];
-
 const REQUEST_TYPE_LABELS = {
   ORDER: "발주",
   QUOTE: "견적",
@@ -94,16 +91,6 @@ function formatDate(value) {
 function formatYmd(d) {
   const pad = (n) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
-
-function formatDateWithDay(value) {
-  if (!value) return "-";
-  const dateStr = String(value).split("T")[0];
-  const [y, m, d] = dateStr.split("-").map(Number);
-  if (!y || !m || !d) return dateStr;
-  const dt = new Date(y, m - 1, d);
-  if (Number.isNaN(dt.getTime())) return dateStr;
-  return `${dateStr} (${WEEKDAY_KO[dt.getDay()]})`;
 }
 
 // 완료검토 — 사용자가 "YYYY-MM-DD" 또는 한 자리 월/일("2026-5-9") 로 타이핑한 값을
@@ -143,35 +130,6 @@ function confirmIfFarDueDate(isoDate) {
   );
 }
 
-function formatDueDate(dueDate, deliveryMethod) {
-  if (!dueDate) return "-";
-  // 표 컬럼이 좁아 연도는 생략 — 접수일/삭제일과 달리 납기는 보통 2~3주 이내라 월-일로 충분.
-  const dateStr = String(dueDate).split("T")[0];
-  const [y, m, d] = dateStr.split("-").map(Number);
-  let base = dateStr;
-  if (y && m && d) {
-    const dt = new Date(y, m - 1, d);
-    const pad = (n) => String(n).padStart(2, "0");
-    const md = `${pad(m)}-${pad(d)}`;
-    base = Number.isNaN(dt.getTime()) ? md : `${md} (${WEEKDAY_KO[dt.getDay()]})`;
-  }
-  const delivery = DELIVERY_SHORT_LABELS[deliveryMethod];
-  return delivery ? `${base} ${delivery}` : base;
-}
-
-// 바이트 → 사람이 읽는 용량. 발주관리/카드에 작게 표시해 비정상 대용량 업로드(예: 압축 안 된
-// 사진으로 수백 MB → 백엔드 OOM)를 한눈에 식별하고 업로드 실패 원인을 빨리 찾기 위함.
-function formatFileSize(bytes) {
-  if (bytes == null || bytes < 0) return "";
-  if (bytes < 1024) return `${bytes}B`;
-  const kb = bytes / 1024;
-  if (kb < 1024) return `${Math.round(kb)}KB`;
-  const mb = kb / 1024;
-  return mb < 10 ? `${mb.toFixed(1)}MB` : `${Math.round(mb)}MB`;
-}
-// 이 크기 이상이면 '비정상 대용량'으로 경고색 표시 — 보통 지시서는 수 MB 이하다.
-const WORKSHEET_SIZE_WARN_BYTES = 20 * 1024 * 1024;
-
 // 카드 그리드의 납기 그룹 헤더용 — '5월 6일 (수)' 만. 오늘/내일/지남 같은 상태는
 // getDueBadge 가 별도 컬러 배지로 반환해 헤더에서 함께 렌더한다(모바일 /m/worksheets 동일).
 function formatGroupDateLabel(dateStr) {
@@ -183,41 +141,12 @@ function formatGroupDateLabel(dateStr) {
   return `${m}월 ${d}일 (${WEEKDAY_KO[dt.getDay()]})`;
 }
 
-// 납기 상태 배지 — 오늘/내일/지남 만. 일반 미래 일자는 null(텍스트만 노출).
-// dateStr 은 'YYYY-MM-DD' 또는 ISO. 행/카드/그룹헤더 모두 같은 함수로 결정.
-function getDueBadge(dateStr) {
-  if (!dateStr) return null;
-  const ymd = String(dateStr).split("T")[0];
-  const [y, m, d] = ymd.split("-").map(Number);
-  if (!y || !m || !d) return null;
-  const dt = new Date(y, m - 1, d);
-  if (Number.isNaN(dt.getTime())) return null;
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const diffDays = Math.round((dt.getTime() - today.getTime()) / 86400000);
-  if (diffDays < 0) return { kind: "overdue", text: `${-diffDays}일 지남` };
-  if (diffDays === 0) return { kind: "today", text: "오늘" };
-  if (diffDays === 1) return { kind: "tomorrow", text: "내일" };
-  return null;
-}
-
 function formatDateTime(value) {
   if (!value) return "-";
   const d = new Date(value);
   if (Number.isNaN(d.getTime())) return String(value);
   const pad = (n) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
-// 카드 상태 알약 옆 시각 — 오늘이면 "14:20", 아니면 "11/21".
-function formatCardTime(value) {
-  if (!value) return "";
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return "";
-  const now = new Date();
-  const pad = (n) => String(n).padStart(2, "0");
-  if (d.toDateString() === now.toDateString()) return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-  return `${d.getMonth() + 1}/${d.getDate()}`;
 }
 
 function daysLeftUntilPurge(deletedAt) {
@@ -1911,25 +1840,9 @@ export default function OrderAdmin({ requestType = "ORDER" }) {
     // FS 버튼은 지시서가 만들어진 카드에만 — RECEIVED(워크시트 없음) 는 자연히 빠진다.
     const fsReady = !!order.worksheetPdfUrl;
     const daysLeft = isTrash ? daysLeftUntilPurge(order.deletedAt) : null;
-    // 사진/변경 태그 — '본 시각(adminViewedAt)' 과 무관하게, 데이터가 존재하면 항상 표시.
-    // (열람해도 사라지지 않게 해달라는 요청 — 한 번 보고 나서도 어느 카드에 사진/변경이 있는지 계속 보여야 함)
-    const hasPhotos = !!order.evidenceLastUploadedAt;
-    // 자동견적 — 명세서 작성됨 / 이지폼 업로드됨 배지. 데이터 존재하면 항상 표시(열람과 무관).
-    const hasEstimate = !!order.hasEstimate;
-    const easyformUploaded = !!order.easyformUploadedAt;
     // 명세서 작성 잠금 — 다른 사람이 지금 이 작업의 명세서를 작성 중이면 표시이름, 아니면 null.
     const editingHolder = statementLockHolder(order);
-    // 명세서를 마지막으로 처리(임시저장/이지폼)한 작성자 이름 — 배지에 "ㅇㅇㅇ님: ..." 로 노출.
-    const estimateAuthor = (order.estimateEditorName || "").trim();
-    const worksheetChangeNote = (order.worksheetChangeNote || "").trim();
-    // 변경 태그 — 지시서가 웹에 두 번째 이상 재반영된 적 있으면(worksheetRevisedAt) 표시.
-    // 한 번 찍히면 재인쇄·열람으로도 안 사라지는 영구 신호. 옛 주문(타임스탬프 없이
-    // 변경 메모만 남은 건) 호환을 위해 메모 존재도 함께 인정.
-    const hasWorksheetChange = !!order.worksheetRevisedAt || !!worksheetChangeNote;
-    const worksheetChangeTitle = worksheetChangeNote
-      ? `지시서 변경 메모: ${worksheetChangeNote}`
-      : "지시서가 변경되었습니다";
-    const typeKey = order.requestType === "QUOTE" ? "quote" : "order";
+    // 카드 겉모양(사진·변경 칩, 명세서 상태 알약, 납기 등)은 OrderCardFace — 이지폼 지시서 고르기 카드와 공용(2026-12-15)
     const isOrderType = order.requestType === "ORDER";
     // 다중 선택 모드 — 접수·작업중 탭은 선택 → 작업완료 이동, 작업완료 탭은 선택 → 완전삭제로 재사용.
     const selecting = bulkSelectMode;
@@ -1940,90 +1853,24 @@ export default function OrderAdmin({ requestType = "ORDER" }) {
     };
     // 명세서 상태 — 썸네일 아래 알약 1개로 표시(예전 초록/주황 테두리 빛 대체).
     // 명세서 탭은 모든 카드에 표시(아직 안 한 것도 '명세서 전'), 다른 탭은 작성된 것만.
-    const stmtState = editingHolder
-      ? "editing"
-      : easyformUploaded
-        ? "done"
-        : isEfPending(order)
-          ? "pending"
-          : hasEstimate
-            ? "draft"
-            : "none";
-    const showStmtStatus = isStatementView || stmtState !== "none";
-    // [확인요청] — 임시저장&확인필요(사용자 2026-11-26). 카드 색은 임시저장 그대로, 우측 상단 빨간 느낌표만.
-    // 작성완료(초록)여도 느낌표만 붙음(사용자 2026-11-26)
-    const needsReview = (stmtState === "draft" || stmtState === "done") && !!order.estimateReviewRequested;
-    const doneAt = easyformUploaded ? formatCardTime(order.easyformUploadedAt) : "";
-    const dueBadge = getDueBadge(order.dueDate);
-    const isLargePdf = order.worksheetPdfSize >= WORKSHEET_SIZE_WARN_BYTES;
+    const stmtState = stmtStateOf(order, { editingHolder, efPending: isEfPending(order) });
     // 명세서 탭은 [명세서] 주 버튼이 있어 FS·폴더·공유를 아이콘만, 다른 탭은 글자까지.
     const iconTools = isStatementView;
     return (
-      <div
+      <OrderCardFace
         key={order.id}
         data-order-company={order.clientCompanyName || ""}
-        className={`order-card order-card--v2 order-card--${typeKey} oc2-st-${isStatementView ? (stmtState === "pending" ? "draft oc2-st-pending" : stmtState) : "none"} ${editingHolder ? "oc2-editing" : ""} ${isTrash ? "order-card--trash" : ""} ${checked ? "order-card--checked" : ""}`}
+        order={order}
+        statementView={isStatementView}
+        editingHolder={editingHolder}
+        efPending={stmtState === "pending"}
+        isTrash={isTrash}
+        daysLeft={daysLeft}
+        isOrderPage={isOrderPage}
+        className={checked ? "order-card--checked" : ""}
         onClick={openCard}
-        role="button"
-        tabIndex={0}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" || e.key === " ") {
-            e.preventDefault();
-            openCard();
-          }
-        }}
-      >
-        {/* 카드 바탕색·완료 체크는 명세서 탭에서만 (작업중·작업완료 탭은 흰 카드 그대로) */}
-        {isStatementView && needsReview && (
-          <span
-            className={`oc2-done-check oc2-review-mark${stmtState === "done" ? " oc2-review-mark--beside" : ""}`}
-            title="확인필요"
-            aria-label="확인필요"
-          >
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M12 5v9" fill="none" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" />
-              <circle cx="12" cy="19" r="1.9" fill="currentColor" />
-            </svg>
-          </span>
-        )}
-        {isStatementView && stmtState === "done" && (
-          <span className="oc2-done-check" title="명세서 완료" aria-label="명세서 완료">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M6 12.5l4 4 8-9" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-          </span>
-        )}
-        <div className="order-card-thumb-wrap">
-          <WorksheetThumbnail
-            pdfUrl={order.worksheetPdfUrl || null}
-            thumbnailUrl={order.worksheetThumbnailUrl || null}
-            fallback={
-              <div className="order-card-thumb-empty">
-                <span className="order-card-thumb-empty-title">
-                  {order.title || (isOrderPage ? "지시서 없음" : "견적 문의")}
-                </span>
-              </div>
-            }
-          />
-          {/* 다른 PC 가 지금 명세서 작성 중 — 카드 흐리게 + 가운데 띠(사용자 2026-11-25, 세 탭 공통) */}
-          {editingHolder && (
-            <div className="oc2-editing-band" title={`${editingHolder}님이 명세서를 작성 중입니다`}>
-              <span className="oc2-live" />
-              <span>
-                <b>{editingHolder}</b>님 명세서 작성중
-              </span>
-            </div>
-          )}
-          <div className="oc2-chips oc2-chips--top">
-            <span className="oc2-chip-group">
-              {isTrash ? (
-                <span className="oc2-chip">
-                  <span className="oc2-dot oc2-dot--trash" />
-                  {daysLeft === null ? "작업완료" : `${daysLeft}일 남음`}
-                </span>
-              ) : null /* 작업중 태그는 뺌 — 어차피 진행 중인 것만 뜬다(사용자 2026-12-14) */}
-              {typeKey === "quote" && <span className="oc2-chip oc2-chip--quote">견적</span>}
-              {/* 묶음 칩은 왼쪽 — 오른쪽 위 모서리는 완료 체크 자리 */}
+        topLeft={
+          <>
               {!selecting && order.linkedOrderIds?.length > 1 && (
               <button
                 type="button"
@@ -2053,117 +1900,16 @@ export default function OrderAdmin({ requestType = "ORDER" }) {
                 {order.linkedOrderIds.length}장 묶음
               </button>
               )}
+          </>
+        }
+        topRight={
+          selecting ? (
+            <span className={`order-card-check ${checked ? "is-checked" : ""}`} aria-hidden="true">
+              {checked ? "✓" : ""}
             </span>
-            {selecting ? (
-              <span className={`order-card-check ${checked ? "is-checked" : ""}`} aria-hidden="true">
-                {checked ? "✓" : ""}
-              </span>
-            ) : null}
-          </div>
-          {(hasPhotos || hasWorksheetChange) && (
-            <div className="oc2-chips oc2-chips--bottom">
-              {hasPhotos && (
-                <span className="oc2-chip" title="작업 사진이 등록되어 있습니다">
-                  <svg className="oc2-cam" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="M4 8h3l2-3h6l2 3h3v11H4z" />
-                    <circle cx="12" cy="13" r="3.5" />
-                  </svg>
-                  사진
-                </span>
-              )}
-              {hasWorksheetChange && (
-                <span className="oc2-chip" title={worksheetChangeTitle}>
-                  <span className="oc2-dot oc2-dot--change" />
-                  변경됨
-                </span>
-              )}
-            </div>
-          )}
-        </div>
-
-        <div className="oc2-body">
-          {showStmtStatus && (
-            <div className="oc2-status">
-              {stmtState === "done" ? (
-                <span className="oc2-pill oc2-pill--done" title="이지폼에 명세서 저장 완료">
-                  <svg viewBox="0 0 16 16" aria-hidden="true">
-                    <circle cx="8" cy="8" r="8" fill="currentColor" />
-                    <path d="M4.6 8.2l2.2 2.2 4.6-4.8" fill="none" stroke="#fff" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-                  </svg>
-                  {needsReview ? "명세서 완료&확인필요" : "명세서 완료"}
-                </span>
-              ) : stmtState === "draft" ? (
-                <span className="oc2-pill oc2-pill--draft" title={needsReview ? "임시저장 · 확인이 필요해요" : "명세서 임시저장됨 (아직 이지폼 미입력)"}>
-                  <svg viewBox="0 0 16 16" aria-hidden="true">
-                    <circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" strokeWidth="2" />
-                    <path d="M8 1.5a6.5 6.5 0 0 1 0 13z" fill="currentColor" />
-                  </svg>
-                  {needsReview ? "임시저장&확인필요" : "임시저장"}
-                </span>
-              ) : stmtState === "pending" ? (
-                <span className="oc2-pill oc2-pill--draft" title="이지폼에 작성은 완료됐고, 홈페이지에 연결만 하면 돼요">
-                  <svg viewBox="0 0 16 16" aria-hidden="true">
-                    <circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" strokeWidth="2" />
-                    <path d="M8 4.5V8l2.3 1.6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-                  </svg>
-                  연결 대기중
-                </span>
-              ) : stmtState === "editing" ? (
-                <span className="oc2-pill oc2-pill--editing" title={`${editingHolder}님이 명세서를 작성 중입니다`}>
-                  <span className="oc2-live" />
-                  작성 중
-                </span>
-              ) : (
-                <span className="oc2-pill oc2-pill--none">
-                  <svg viewBox="0 0 16 16" aria-hidden="true">
-                    <circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeDasharray="3 2.2" />
-                  </svg>
-                  명세서 전
-                </span>
-              )}
-              {stmtState === "editing" ? (
-                <span className="oc2-who"><b>{editingHolder}</b></span>
-              ) : (stmtState === "done" || stmtState === "draft") && (estimateAuthor || doneAt) ? (
-                <span className="oc2-who">
-                  {estimateAuthor && <span className="oc2-av" aria-hidden="true">{estimateAuthor.slice(0, 1)}</span>}
-                  {estimateAuthor && <b>{estimateAuthor}</b>}
-                  {doneAt}
-                </span>
-              ) : null}
-            </div>
-          )}
-          <div className="oc2-meta">
-            <span className="oc2-co">{order.clientCompanyName || "-"}</span>
-            <span className="oc2-due">
-              {dueBadge && <b className={`oc2-due-${dueBadge.kind}`}>{dueBadge.text}</b>}
-              {formatDueDate(order.dueDate, order.deliveryMethod)}
-            </span>
-          </div>
-          {/* 제목 없으면 대체 글자 없이 칸 자체를 뺀다(빈 공간 최소화). */}
-          {(order.title || order.requestType === "QUOTE") && (
-            <h3 className="oc2-title">{order.title || "견적 문의"}</h3>
-          )}
-          <div className="oc2-sub">
-            <span className="oc2-num">
-              {order.orderNumber}
-              {order.worksheetPdfSize ? (
-                <>
-                  {" · "}
-                  <span
-                    className={isLargePdf ? "oc2-size-large" : ""}
-                    title={`지시서 PDF 용량: ${formatFileSize(order.worksheetPdfSize)}${isLargePdf ? " — 비정상적으로 큽니다(사진 압축 확인)" : ""}`}
-                  >
-                    {formatFileSize(order.worksheetPdfSize)}
-                  </span>
-                </>
-              ) : null}
-            </span>
-            <span className="oc2-date">
-              {isTrash ? "완료 " : "접수 "}
-              {formatDateWithDay(isTrash ? order.deletedAt : order.createdAt)}
-            </span>
-          </div>
-
+          ) : null
+        }
+      >
           {!selecting && isStatementView && stmtState === "pending" && (
             <div className="oc2-actions" onClick={(e) => e.stopPropagation()}>
               <div className="oc2-tools oc2-tools--labeled">
@@ -2302,8 +2048,7 @@ export default function OrderAdmin({ requestType = "ORDER" }) {
             )}
           </div>
           )}
-        </div>
-      </div>
+      </OrderCardFace>
     );
   };
 
