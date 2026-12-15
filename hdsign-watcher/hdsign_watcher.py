@@ -2976,15 +2976,33 @@ def _admin_json(method: str, path: str, payload: dict | None = None, timeout: fl
 
 def print_worksheet_from_url(pdf_url: str, order_number: str | None) -> tuple[bool, str]:
     """서버 지시서 PDF 를 받아 이 PC 종이 프린터로 1장(분배함 칸 표시 포함). → (성공, 실패 사유)."""
-    if not pdf_url:
+    if not pdf_url and not order_number:
         return False, "지시서 PDF 주소가 없어요"
-    try:
-        _PRINT_TMP_DIR.mkdir(parents=True, exist_ok=True)
-        path = _PRINT_TMP_DIR / f"print_{uuid.uuid4().hex[:10]}.pdf"
-        with urllib.request.urlopen(urllib.request.Request(pdf_url, method="GET"), timeout=60) as resp:
-            path.write_bytes(resp.read())
-    except Exception as e:
-        return False, f"지시서 PDF 를 못 받았어요: {e}"
+    # 1) R2 주소 직접 — 경로에 한글('주문-…')이 있어 _safe_url 필수, 파이썬 기본 User-Agent 는 R2 가 403 이라 브라우저처럼
+    # 2) 안 되면 백엔드 프록시(/api/public/worksheets/{번호}/pdf) — 미리보기 썸네일과 같은 길
+    tries = []
+    if pdf_url:
+        tries.append(_safe_url(pdf_url))
+    if order_number:
+        tries.append(_safe_url(f"{API_BASE}/api/public/worksheets/{quote(order_number, safe='')}/pdf"))
+    _PRINT_TMP_DIR.mkdir(parents=True, exist_ok=True)
+    path = _PRINT_TMP_DIR / f"print_{uuid.uuid4().hex[:10]}.pdf"
+    last_err = None
+    for url in tries:
+        try:
+            req = urllib.request.Request(url, method="GET", headers={"User-Agent": "Mozilla/5.0 HDSignWatcher"})
+            with urllib.request.urlopen(req, timeout=60) as resp:
+                data = resp.read()
+            if not data.startswith(b"%PDF"):
+                raise ValueError("PDF 가 아닌 응답")
+            path.write_bytes(data)
+            last_err = None
+            break
+        except Exception as e:
+            last_err = e
+            ui_log(f"인쇄용 PDF 받기 실패({url[:80]}): {e}")
+    if last_err is not None:
+        return False, f"지시서 PDF 를 못 받았어요: {last_err}"
     try:
         slots = recall_slot_selection(order_number) if order_number else []
         ok = print_paper_with_slots(path, 1, slots)
