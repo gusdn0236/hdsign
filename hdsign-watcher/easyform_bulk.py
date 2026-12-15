@@ -208,6 +208,31 @@ def _popups(main) -> list:
     return out
 
 
+def _ok_notice(main) -> bool:
+    """이지폼 OK 하나짜리 안내창('Easyformnetc' — "물품코드나 물품명을 기록하지 않고 저장하면 …") → 사람처럼 [OK] 누르고 계속.
+    품목코드가 빈 줄(제목줄 등)을 지나가거나 그 줄 비고를 적으면 명세서마다 처음 한 번 뜬다. 눌러도 저장 잘 됨(2026-11-24 실측).
+    이지폼 기존 명세서 고치기(easyform_push)에서 쓰던 안전 규칙을 비고 적기·저장 반영에도 똑같이(사용자 2026-12-15).
+    ⚠ 이 창만 누른다 — 버튼이 OK 하나뿐인 Easyformnetc 질문창. 그 밖의 창(Yes/No·저장확인 등)은 절대 안 누름."""
+    hit = False
+    for h, c, t in _popups(main):
+        if c == "TMessageForm" and t == "Easyformnetc" and \
+                [_txt(x).replace("&", "") for x in _kids(h, "TButton")] == ["OK"]:
+            logging.info("이지폼 OK 안내창(%s) → OK", " ".join(_txt(x) for x in _kids(h)
+                                                         if _cls(x) not in ("TButton",))[:80])
+            _click(_named(h, "TButton", "OK"), "OK")
+            _wait(lambda: not _shown(h), 2.0, 0.05)
+            hit = True
+    if hit:
+        time.sleep(0.25)
+    return hit
+
+
+def _popups_left(main) -> list:
+    """OK 안내창은 눌러 치우고 → 그래도 남은 창(진짜 멈춰야 하는 창)."""
+    _ok_notice(main)
+    return _popups(main)
+
+
 def _mdi_forms(main) -> list:
     return [(h, _cls(h), _txt(h)) for h in _kids(main) if _cls(h).startswith("Tfrm")]
 
@@ -219,7 +244,7 @@ def _assert_clean(main, forms_ok: bool = False) -> None:
     **열려 있던 명세서 창에 덮어 띄운다**(창 1개만 씀, 2026-11-20 실측). 작업자가 고치던 같은 명세서면 그 수정분까지 저장될 수 있음.
     forms_ok=True(목록 뽑기·읽기): 열려 있어도 진행 — 사람이 다른 명세서를 여는 것과 같은 동작(사용자 결정 2026-11-20).
     새로작성 중이던 명세서면 이지폼이 저장확인창을 띄우고, 그때는 아무것도 안 누르고 멈춘다(_opened_form)."""
-    pops = _popups(main)
+    pops = _popups_left(main)
     if pops:
         raise Stop(f"이지폼에 '{pops[0][2] or pops[0][1]}' 창이 떠 있어서 멈췄어요. 그 창을 닫고 다시 해주세요.")
     for _h, c, t in _mdi_forms(main):
@@ -750,9 +775,12 @@ def _cell_text(grid, x: int, y: int, timeout: float):
     return None
 
 
-def _read_form(form) -> list:
+def _read_form(form, cols: tuple = None, until=None) -> list:
     """숨은 상세명세서 표 읽기 → [{item_code,item,spec,qty,unit_price,remark}].
-    칸 위치 = 보정해 둔 EF_CELLS(화면 기준) - EF_GRID_REF(그때 표 왼위) = 표 기준 좌표. 10줄 넘으면 표 보기만 한 줄씩 내림."""
+    칸 위치 = 보정해 둔 EF_CELLS(화면 기준) - EF_GRID_REF(그때 표 왼위) = 표 기준 좌표. 10줄 넘으면 표 보기만 한 줄씩 내림.
+    cols = 읽을 칸만(첫 칸은 item_code 여야 표 끝을 앎) — 비고 확인용으로 (item_code, item, remark) 만 읽으면 빠르다.
+    until(rows) 가 True 면 거기서 멈춤(예: 찾던 주문번호가 다 나오면 — 표 전체를 안 돈다, 사용자 2026-12-15)."""
+    cols = tuple(cols or _PULL_COLS)
     grid = next(iter(_kids(form, "TAdvStringGrid")), None)
     if not grid:
         raise Stop("명세서 표를 못 찾았어요.")
@@ -765,7 +793,7 @@ def _read_form(form) -> list:
 
     def read_row(row_cells):
         out = {}
-        for i, col in enumerate(_PULL_COLS):
+        for i, col in enumerate(cols):
             x, y = row_cells[ef.EF_COLS.index(col)]
             v = _cell_text(grid, x, y, 0.15 if seen_editor[0] else 0.35)
             if v is None and seen_editor[0]:
@@ -796,7 +824,7 @@ def _read_form(form) -> list:
             return False
         prev = sig
         rows.append(r)
-        return True
+        return not (until and until(rows))
 
     going = True
     for rc in cells:
@@ -1121,7 +1149,7 @@ def _stamp_form(main, form, it: dict) -> dict:
     time.sleep(0.15)
     _click(grid, "품목", ix, iy)  # 같은 줄 다른 칸 = 비고 확정
     time.sleep(0.35)
-    if _popups(main):
+    if _popups_left(main):
         raise Stop("비고를 적다가 이지폼 창이 떠서 멈췄어요. 저장하지 말고 직접 닫아주세요.")
     after = _read_form(form)
     bad = _rows_same_except(rows, after, row, want)
@@ -1132,7 +1160,7 @@ def _stamp_form(main, form, it: dict) -> dict:
     if not save or not _u.IsWindowEnabled(save):
         return {"ok": False, "message": "이지폼 [저장] 버튼을 못 찾아서 저장 안 했어요"}
     _u.PostMessageW(save, 0x00F5, 0, 0)  # BM_CLICK — Post(뜨는 확인창에 안 막히게)
-    ask = _wait(lambda: _popups(main), 4.0, 0.05)
+    ask = _wait(lambda: _popups_left(main), 4.0, 0.05)
     if not ask or len(ask) != 1 or ask[0][1] != "TMessageForm":
         raise Stop("저장을 눌렀는데 예상한 확인창이 안 떠서 멈췄어요. 이지폼을 직접 확인해주세요.")
     h = ask[0][0]
@@ -1143,7 +1171,7 @@ def _stamp_form(main, form, it: dict) -> dict:
     _u.PostMessageW(yes, 0x00F5, 0, 0)  # '동일한 고유번호… 갱신?' → Yes
     _wait(lambda: not _u.IsWindow(h) or not _shown(h), 3.0, 0.05)
     time.sleep(0.8)
-    if _popups(main):
+    if _popups_left(main):
         raise Stop("저장 뒤에 이지폼 창이 또 떠서 멈췄어요. 이지폼을 직접 확인해주세요.")
     return {"ok": True, "message": "", "row": row, "remark": want}
 
@@ -1154,7 +1182,7 @@ def _save_with_yes(main, form) -> dict:
     if not save or not _u.IsWindowEnabled(save):
         return {"ok": False, "message": "이지폼 [저장] 버튼을 못 찾아서 저장 안 했어요"}
     _u.PostMessageW(save, 0x00F5, 0, 0)  # BM_CLICK — Post(뜨는 확인창에 안 막히게)
-    ask = _wait(lambda: _popups(main), 4.0, 0.05)
+    ask = _wait(lambda: _popups_left(main), 4.0, 0.05)
     if not ask or len(ask) != 1 or ask[0][1] != "TMessageForm":
         raise Stop("저장을 눌렀는데 예상한 확인창이 안 떠서 멈췄어요. 이지폼을 직접 확인해주세요.")
     h = ask[0][0]
@@ -1165,7 +1193,7 @@ def _save_with_yes(main, form) -> dict:
     _u.PostMessageW(yes, 0x00F5, 0, 0)
     _wait(lambda: not _u.IsWindow(h) or not _shown(h), 3.0, 0.05)
     time.sleep(0.6)
-    if _popups(main):
+    if _popups_left(main):
         raise Stop("저장 뒤에 이지폼 창이 또 떠서 멈췄어요. 이지폼을 직접 확인해주세요.")
     return {"ok": True, "message": ""}
 
@@ -1201,7 +1229,7 @@ def _set_remark(main, grid, row: int, item: str, base: str, want: str) -> "str |
     time.sleep(0.12)
     _click(grid, "품목", ix, iy)  # 같은 줄 다른 칸 = 비고 확정
     time.sleep(0.3)
-    if _popups(main):
+    if _popups_left(main):
         raise Stop("비고를 적다가 이지폼 창이 떠서 멈췄어요. 저장하지 말고 직접 닫아주세요.")
     after = _read_row(grid, _row_cells(grid, row))
     if after is None:
@@ -1303,7 +1331,7 @@ def _locked_items(items, progress):
     건과 건 사이(일시정지·정지 확인)는 풀려 있다(풀기는 0.5초 늦춰 연달아 할 때 깜빡이지 않게 — easyform_push._lock_*)."""
     import easyform_push as P
     with _LOCK:
-        stamp = _JOB.get("phase") == "stamp"
+        stamp = _JOB.get("phase") == "stamp"  # find 는 읽기만 → '읽는 중' 문구
     P._lock_text(P.T_STAMP if stamp else P.T_READ, ef.EF_SUB_NOESC)  # 일괄은 ESC 정지 없음(실수 방지)
     for x in items:
         _pause_point(progress)
@@ -1314,6 +1342,49 @@ def _locked_items(items, progress):
             yield x
         finally:
             P._lock_off()
+
+
+def _open_listed(main, idx: int, date: str, want_total: str):
+    """목록('기간으로 조회')에서 idx 번째 명세서를 열어 그 창을 돌려준다. 발행일·합계가 맞는지는 부르는 쪽이 본다."""
+    _close_open_forms(main)
+    _assert_clean(main)
+    lst = _open_list(main)
+    _sheet, grid = _ensure_period_tab(lst)
+    _assert_clean(main)
+    if not grid:
+        raise Stop("목록 창의 '기간으로 조회' 표를 못 찾았어요.")
+    _u.SendMessageW(grid, 0x0115, 6, None)
+    time.sleep(0.15)
+    _click(grid, "목록 표", 200, 30)
+    time.sleep(0.25)
+    _key(grid, 0x24)
+    for _ in range(80):
+        _key(grid, 0x21)
+    time.sleep(0.3)
+    for _ in range(int(idx or 0)):
+        _key(grid, 0x28)
+        time.sleep(0.012)
+    time.sleep(0.3)
+    _assert_clean(main)
+    before = _forms(main)
+    _key(grid, 0x0D)
+    form = _new_form(main, before)
+    if not form:
+        raise Stop(f"{date} 명세서가 안 열려서 멈췄어요.")
+    _wait(lambda: _digits(_form_header(form, want_total)[1]) == _digits(want_total), 2.5, 0.05)
+    return form
+
+
+def _esc_close(main, form) -> None:
+    """저장했으면 그냥 닫힘, 저장 안 했으면 ESC = 변경 버림(실측). 확인창이 떠 있으면 아무것도 안 누름(OK 안내창만 치움).
+    ESC 는 **우리가 연 창(form)에만** — 사람이 열어 둔 명세서엔 절대 안 보냄."""
+    if not _gone(form) and not _popups_left(main):
+        fgrid = next(iter(_kids(form, "TAdvStringGrid")), None)
+        target = next(iter(_kids(fgrid, "TAdvInplaceEdit")), None) if fgrid else None
+        _key(target or fgrid or form, 0x1B)
+        if not _wait(lambda: _gone(form), 2.0, 0.05) and fgrid and not _popups(main):
+            _key(fgrid, 0x1B)
+            _wait(lambda: _gone(form), 2.5, 0.05)
 
 
 def _stamp_items(items: list, progress, on_result) -> None:
@@ -1331,33 +1402,8 @@ def _stamp_items(items: list, progress, on_result) -> None:
             continue
         main = m["hwnd"]
         progress(f"이지폼 비고에 주문번호 적는 중 {n + 1}/{len(items)} · {it.get('date', '')} {it.get('client', '')}")
-        _close_open_forms(main)
-        _assert_clean(main)
-        lst = _open_list(main)
-        _sheet, grid = _ensure_period_tab(lst)
-        _assert_clean(main)
-        if not grid:
-            raise Stop("목록 창의 '기간으로 조회' 표를 못 찾았어요.")
-        _u.SendMessageW(grid, 0x0115, 6, None)
-        time.sleep(0.15)
-        _click(grid, "목록 표", 200, 30)
-        time.sleep(0.25)
-        _key(grid, 0x24)
-        for _ in range(80):
-            _key(grid, 0x21)
-        time.sleep(0.3)
-        for _ in range(int(it.get("idx") or 0)):
-            _key(grid, 0x28)
-            time.sleep(0.012)
-        time.sleep(0.3)
-        _assert_clean(main)
-        before = _forms(main)
-        _key(grid, 0x0D)
         want_total = str(it.get("total") or "")
-        form = _new_form(main, before)
-        if not form:
-            raise Stop(f"{it.get('date', '')} 명세서가 안 열려서 멈췄어요.")
-        _wait(lambda: _digits(_form_header(form, want_total)[1]) == _digits(want_total), 2.5, 0.05)
+        form = _open_listed(main, it.get("idx"), it.get("date", ""), want_total)
         date, tot = _form_header(form, want_total)
         try:
             if date != it.get("date") or _digits(tot) != _digits(want_total):
@@ -1367,16 +1413,58 @@ def _stamp_items(items: list, progress, on_result) -> None:
             else:
                 res.update(_stamp_form(main, form, it))
         finally:
-            # 저장했으면 그냥 닫힘, 저장 안 했으면 ESC = 변경 버림(실측). 확인창이 떠 있으면 아무것도 안 누름.
-            # ESC 는 **우리가 연 창(form)에만** — 사람이 열어 둔 명세서엔 절대 안 보냄.
-            if not _gone(form) and not _popups(main):
-                fgrid = next(iter(_kids(form, "TAdvStringGrid")), None)
-                target = next(iter(_kids(fgrid, "TAdvInplaceEdit")), None) if fgrid else None
-                _key(target or fgrid or form, 0x1B)
-                if not _wait(lambda: _gone(form), 2.0, 0.05) and fgrid and not _popups(main):
-                    _key(fgrid, 0x1B)
-                    _wait(lambda: _gone(form), 2.5, 0.05)
+            _esc_close(main, form)
         logging.info("이지폼 비고 적기 %s: %s", it.get("key"), res)
+        on_result(res)
+
+
+# 비고 확인용으로 읽는 칸 — 품목코드(표 끝 판단)·품목·규격(내용 있는 줄 판단)·비고. 단가·수량은 안 읽음.
+_FIND_COLS = ("item_code", "item", "spec", "remark")
+
+
+def _nos_found(rows: list, nos: list) -> bool:
+    got = set()
+    for r in rows:
+        got.update(ef._EF_ORDER_NO_RE.findall(r.get("remark") or ""))
+    return all(n in got for n in nos)
+
+
+def _find_items(items: list, progress, on_result) -> None:
+    """반영 대기 — 같은 날 같은 거래처 명세서가 여럿(또는 합계가 바뀜)일 때 어느 것인지 **비고 주문번호로** 확인.
+    items: [{key, biz, nos, cands:[{idx, date, total}]}]. 후보를 하나씩 열어 비고 칸만 위에서부터 보다가
+    주문번호가 다 나오면 그 즉시 그 명세서로 확정(표 전체를 안 돎). 읽기만 — 이지폼엔 아무것도 안 씀(ESC 로 닫음).
+    결과 {key, ok, idx}  (사용자 2026-12-15: [아니오] 때 비고에 번호를 미리 적어 두고 나중엔 그걸로 찾기)"""
+    mains = {m["biz"]: m for m in _mains()}
+    for n, it in enumerate(_locked_items(items, progress)):
+        res = {"key": it.get("key"), "ok": False}
+        m = mains.get(it.get("biz"))
+        nos = [str(x) for x in (it.get("nos") or []) if x]
+        cands = [c for c in (it.get("cands") or []) if isinstance(c, dict)][:20]
+        if not m or not nos or not cands:
+            res["message"] = "이지폼이 꺼져 있어요." if not m else "찾을 명세서가 없어요"
+            on_result(res)
+            continue
+        main = m["hwnd"]
+        for k, c in enumerate(cands):
+            _pause_point(progress)
+            if _aborted():
+                raise Stop("정지했어요.")
+            progress(f"비고 주문번호로 명세서 찾는 중 {n + 1}/{len(items)} · 후보 {k + 1}/{len(cands)}")
+            want_total = str(c.get("total") or "")
+            form = _open_listed(main, c.get("idx"), c.get("date", ""), want_total)
+            try:
+                date, tot = _form_header(form, want_total)
+                if date != c.get("date") or _digits(tot) != _digits(want_total):
+                    continue
+                rows = _read_form(form, cols=_FIND_COLS, until=lambda rs: _nos_found(rs, nos))
+                if _nos_found(rows, nos):
+                    res.update(ok=True, idx=c.get("idx"), message="")
+                    break
+            finally:
+                _esc_close(main, form)
+        if not res["ok"]:
+            res["message"] = f"후보 {len(cands)}건 중 비고에 {', '.join(nos)} 가 적힌 명세서가 없어요"
+        logging.info("이지폼 비고로 찾기 %s: %s", it.get("key"), res)
         on_result(res)
 
 
@@ -1427,6 +1515,10 @@ def _run(phase: str, jid: int, body: dict) -> None:
             items = [x for x in (body.get("items") or []) if isinstance(x, dict)][:100]
             _stamp_items(items, progress, on_result)
             msg = "비고 적기를 마쳤어요."
+        elif phase == "find":
+            items = [x for x in (body.get("items") or []) if isinstance(x, dict)][:100]
+            _find_items(items, progress, on_result)
+            msg = "비고로 찾기를 마쳤어요."
         elif phase in ("push_read", "push_apply", "new_fill", "open_show", "push_confirm", "open_quick", "manual_fill"):
             # 홈페이지 수정 → 이지폼 기존 명세서 반영(easyform_push). 저장은 push_apply 의 검증 통과 때만.
             import easyform_push
@@ -1459,7 +1551,7 @@ def handle_start(body: "dict | None") -> "tuple[int, dict]":
     if not ef.EASYFORM_AVAILABLE:
         return 200, {"started": False, "message": "이 PC 에서는 이지폼 자동화를 쓸 수 없어요."}
     body = body if isinstance(body, dict) else {}
-    phase = body.get("phase") if body.get("phase") in ("read", "stamp", "push_read", "push_apply", "new_fill", "open_show",
+    phase = body.get("phase") if body.get("phase") in ("read", "stamp", "find", "push_read", "push_apply", "new_fill", "open_show",
                                                        "push_confirm", "open_quick", "manual_fill") else "export"
     with _LOCK:
         if _JOB["state"] == "running":

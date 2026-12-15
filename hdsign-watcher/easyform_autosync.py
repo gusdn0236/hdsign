@@ -403,7 +403,7 @@ def _handle_save(form, t_click: float) -> None:
                 ef.ef_notice("이지폼에 저장이 안 돼서 홈페이지에 반영하지 않았어요",
                              "이지폼에서 [저장] → [Yes]까지 눌러 저장하면 다시 물어볼게요.")
                 return
-        if not bulk._shown(form) or bulk._popups(main):
+        if not bulk._shown(form) or bulk._popups_left(main):
             ef.ef_messagebox("명세서 창이 닫혀서 읽지 못했어요.\n명세서를 다시 열고 [저장]을 눌러주세요.", "홈페이지 반영")
             return
         # [예] 즉시 홈페이지를 앞으로 + '읽는 중' 표시(읽기는 화면을 안 쓰는 메시지 방식이라 뒤에서 그대로 진행).
@@ -995,6 +995,46 @@ def _plan(rows: list, nos: list, move: bool, want_row: "int | None"):
     return {"ok": True}, [(row, rows[row].get("item") or "", base, f"{base} {text}".strip() if base else text)], row
 
 
+def _plan_seq(rows: list, nos: list):
+    """[아니오](지시서만 연결) — 내용 있는 줄 중 비고가 빈 줄에 위에서부터 차례로 번호 하나씩(사용자 2026-12-15).
+    어느 줄부터 어느 지시서인지(범위)는 나중에 [연결하기] 때 정한다 — 지금은 '이 명세서 = 이 지시서들' 표시만.
+    이미 비고에 있는 번호는 다시 안 적음. 빈 칸이 모자라면 남은 번호는 마지막 빈 칸에 같이."""
+    present = set()
+    for r in rows:
+        present.update(ef._EF_ORDER_NO_RE.findall(r.get("remark") or ""))
+    todo = [n for n in nos if n not in present]
+    if not todo:
+        return {"ok": True, "message": "이미 비고에 적혀 있어요", "skipped": True}, [], None
+    cand = [i for i, r in enumerate(rows) if bulk._has_content(r) and not (r.get("remark") or "").strip()]
+    if not cand:
+        return {"ok": False, "message": "이지폼 명세서에 빈 비고 칸이 없어서 안 적었어요."}, [], None
+    cand = cand[:len(todo)]
+    edits = []
+    for k, i in enumerate(cand):
+        want = ", ".join(todo[k:]) if k == len(cand) - 1 else todo[k]
+        edits.append((i, rows[i].get("item") or "", "", want))
+    return {"ok": True}, edits, cand[0]
+
+
+def _quick_stamp(main, form, nos: list) -> dict:
+    """[아니오] 연결 — 표 전체(6칸×줄) 대신 비고 확인용 칸만 위에서부터, 번호 적을 빈 칸이 다 나오면 거기서 멈춤 → 적고 저장."""
+    def enough(rs):
+        present = set()
+        for r in rs:
+            present.update(ef._EF_ORDER_NO_RE.findall(r.get("remark") or ""))
+        todo = [n for n in nos if n not in present]
+        free = sum(1 for r in rs if bulk._has_content(r) and not (r.get("remark") or "").strip())
+        return not todo or free >= len(todo)
+
+    rows = bulk._read_form(form, cols=bulk._FIND_COLS, until=enough)
+    res, edits, row = _plan_seq(rows, nos)
+    if edits:
+        res = _apply(main, form, edits)
+        if res.get("ok"):
+            res.update(row=row)
+    return res
+
+
 def _plan_places(rows: list, places: list):
     """합친 명세서 — 지시서마다 직원이 고른 시작 줄 비고에 그 번호(사용자 2026-11-25).
     places=[(줄, 번호)]. 다른 줄에 붙어 있던 같은 번호들은 지우고(구간이 꼬이지 않게), 고른 줄엔 기존 비고 뒤에 붙임."""
@@ -1042,7 +1082,7 @@ def _quick_set(main, grid, row: int, item: str, base: str, want: str) -> "str | 
     time.sleep(0.1)
     bulk._click(grid, "품목", ix, iy)  # 같은 줄 다른 칸 = 비고 확정
     time.sleep(0.25)
-    if bulk._popups(main):
+    if bulk._popups_left(main):  # OK 안내창은 누르고 계속(일괄 수정과 같은 규칙)
         raise bulk.Stop("비고를 적다가 이지폼 창이 떠서 멈췄어요. 이지폼을 직접 확인해주세요.")
     chk = bulk._cell_text(grid, rx, ry, 0.4)
     if chk != want:
@@ -1116,8 +1156,22 @@ def handle_stamp(body: dict) -> dict:
         date, total = bulk._form_header(form, ev["total"])
         if date != ev["date"] or bulk._digits(total) != bulk._digits(ev["total"]):
             return {"ok": False, "message": f"이지폼에 다른 명세서({date})가 열려 있어서 비고엔 못 적었어요."}
-        if bulk._popups(main):
+        if bulk._popups_left(main):
             return {"ok": False, "message": "이지폼에 질문창이 떠 있어서 비고엔 못 적었어요."}
+        if ev.get("quick"):
+            # [아니오] = 지시서만 연결 — 비고에 번호만 미리 적어 둠(나중에 [연결하기] 때 이 번호로 명세서를 확실히 찾음)
+            _overlay("이지폼 비고에 주문번호만 적고 있어요.", ef.EF_SUB_NOESC)
+            ef.ef_guard_start()
+            try:
+                bulk._ABORT.clear()
+                res = _quick_stamp(main, form, nos)
+            except bulk.Stop as e:
+                res = {"ok": False, "message": str(e)}
+            finally:
+                ef.ef_guard_stop()
+                _overlay(None)
+            logging.info("이지폼 저장 자동반영(연결만) — 비고 적기 %s", res)
+            return res
         rows = ev["rows"]
         want_row = (body or {}).get("row")
         if places:

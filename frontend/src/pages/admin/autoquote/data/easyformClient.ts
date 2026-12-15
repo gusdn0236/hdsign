@@ -369,6 +369,7 @@ export interface EfBulkStatus {
     | 'export'
     | 'read'
     | 'stamp'
+    | 'find'
     | 'push_read'
     | 'push_apply'
     | 'new_fill'
@@ -388,6 +389,8 @@ export async function startEfBulk(
     | { phase: 'export'; year?: number; from?: string; to?: string }
     | { phase: 'read'; items: (EfListRow & { key: string })[]; keepOrder?: boolean }
     | { phase: 'stamp'; items: EfStampItem[] }
+    // 반영 대기 — 후보 명세서를 열어 비고에 그 주문번호가 다 적힌 것 찾기(읽기만). 결과 {key, ok, idx}
+    | { phase: 'find'; items: { key: string; biz: string; nos: string[]; cands: { idx: number; date: string; total: string }[] }[] }
     // 홈페이지 수정 → 이지폼 기존 명세서: 지문(date+total)이 있으면 그날 하루치, 없으면 from~to+client 를 비고 주문번호로 확인
     | {
         phase: 'push_read';

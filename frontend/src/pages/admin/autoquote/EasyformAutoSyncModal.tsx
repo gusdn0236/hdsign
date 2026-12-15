@@ -298,11 +298,16 @@ export default function EasyformAutoSyncModal({ ev, token, more, onClose: drop }
   );
 
   /** [아니오] 경로 — 지시서만 연결해 둔다(표 읽기·비고 적기·홈페이지 반영은 나중에 [반영 대기]에서 한꺼번에). */
+  const [linkWarn, setLinkWarn] = useState(false);
   const linkSave = useCallback(
     async (orders: EasyformCandidateOrder[]) => {
       setPhase('saving');
       const nos = orders.map((o) => orderNoCore(o.orderNumber));
       try {
+        // 이지폼 비고에 번호만 미리 적어 둠(빈 칸부터 차례로, 범위는 나중에) — 나중에 [연결하기] 때 합계가 바뀌었거나
+        // 같은 날 같은 거래처 명세서가 여럿이어도 이 번호로 확실히 찾는다(사용자 2026-12-15). 못 적어도 연결은 해 둔다.
+        const st = await stampEfAuto(ev.id, nos).catch((e) => ({ ok: false, message: (e as Error).message }));
+        const warn = st.ok ? '' : `이지폼 비고엔 번호를 못 적었어요 — ${st.message || '알 수 없는 이유'}`;
         await createEasyformPending(tk, {
           efBiz: ev.biz,
           efBizName: ev.bizName,
@@ -315,7 +320,12 @@ export default function EasyformAutoSyncModal({ ev, token, more, onClose: drop }
         });
         if (ev.client && orders.length === 1) rememberClientAlias(orders[0].clientCompanyName, ev.client);
         window.dispatchEvent(new CustomEvent('hd:efpending-changed'));
-        setMsg({ main: '지시서를 연결해 뒀어요', sub: `${nos.join(', ')} · 반영은 명세서 탭 [반영 대기]에서 한꺼번에 해요` });
+        setMsg({
+          main: '지시서를 연결해 뒀어요',
+          sub: `${nos.join(', ')} · 반영은 명세서 탭 [반영 대기]에서 한꺼번에 해요`,
+          ...(warn ? { warn } : {}),
+        });
+        setLinkWarn(!!warn);
         setPhase('done');
       } catch (e) {
         setMsg({ main: '연결을 저장하지 못했어요', sub: (e as Error).message });
@@ -327,10 +337,10 @@ export default function EasyformAutoSyncModal({ ev, token, more, onClose: drop }
 
   // 연결만 한 건은 빨리 이지폼으로 돌려보낸다(급할 때 쓰는 길이라 — 사용자 2026-12-14). 실패는 그대로 둠.
   useEffect(() => {
-    if (!quick || phase !== 'done') return undefined;
+    if (!quick || phase !== 'done' || linkWarn) return undefined; // 비고 못 적음 경고는 읽고 닫게
     const t = setTimeout(onClose, 1200);
     return () => clearTimeout(t);
-  }, [quick, phase, onClose]);
+  }, [quick, phase, onClose, linkWarn]);
 
   // ① 비고에 번호 → 홈페이지 저장본과 비교: 밑에 번호 없는 새 줄이 붙었으면 묻고, 아니면 바로 반영.
   useEffect(() => {

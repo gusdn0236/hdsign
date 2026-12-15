@@ -611,16 +611,7 @@ def _ok_code_warning(main) -> bool:
     """품목코드가 빈 줄에서 다음 줄로 넘어가면 이지폼이 띄우는 안내창 — 'Easyformnetc' "물품코드나 물품명을 기록하지 않고
     저장하면 …오류가 생길 수 있습니다" [OK] 하나(2026-11-24 실측, 명세서마다 처음 한 번). 사람처럼 [OK] 누르고 계속 —
     누르고 넘어가도 저장은 잘 됨(실측). 줄 입력 중에 뜨는 OK 하나짜리 이지폼 안내창만 누른다."""
-    hit = False
-    for h, c, t in b._popups(main):
-        if c == "TMessageForm" and t == "Easyformnetc" and                 [b._txt(x).replace("&", "") for x in b._kids(h, "TButton")] == ["OK"]:
-            logging.info("이지폼 빈 품목코드 안내창 → OK")
-            b._click(b._named(h, "TButton", "OK"), "OK")
-            b._wait(lambda: b._gone(h), 2.0, 0.05)
-            hit = True
-    if hit:
-        time.sleep(0.25)
-    return hit
+    return b._ok_notice(main)  # 같은 규칙을 비고 적기·저장 반영도 써서 easyform_bulk 로 옮김(2026-12-15)
 
 
 def _view_cells() -> list:

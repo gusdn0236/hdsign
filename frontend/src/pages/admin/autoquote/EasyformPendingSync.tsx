@@ -253,11 +253,15 @@ function PendingModal({
       if (ex.state !== 'done') throw new Error(ex.message || '이지폼 목록을 못 뽑았어요.');
       const rows: EfListRow[] = (ex.lists || []).flatMap((l) => l.rows);
 
-      // ② 짝짓기 — 같은 이지폼·발행일·합계, 여럿이면 사업자번호·첫 품목으로
+      // ② 짝짓기 — 같은 이지폼·발행일·합계, 여럿이면 사업자번호·첫 품목으로.
+      //   합계가 바뀐 건(연결해 둔 뒤 명세서를 고침, 261127-09 아트룸 사례)은 같은 이지폼·발행일·거래처로 다시 찾고,
+      //   그래도 후보가 여럿이면 → 워처가 후보를 하나씩 열어 **비고에 그 주문번호가 적힌 것**으로 확정
+      //   ([아니오] 때 비고 빈 칸부터 번호를 미리 적어 둠, 사용자 2026-12-15).
       const used = new Set<string>();
       const matched: { p: EasyformPendingLink; row: EfListRow }[] = [];
-      for (const p of todo) {
-        let hit = rows.filter((r) => r.biz === p.efBiz && r.date === p.efDate && digits(r.total) === digits(p.efTotal));
+      const finds: { p: EasyformPendingLink; cands: EfListRow[] }[] = [];
+      const rk = (r: EfListRow) => `${r.biz}|${r.idx}`;
+      const narrow = (p: EasyformPendingLink, hit: EfListRow[]) => {
         if (hit.length > 1 && p.efBizNo) {
           const b = hit.filter((r) => digits(r.bizNo) === digits(p.efBizNo));
           if (b.length) hit = b;
@@ -266,17 +270,58 @@ function PendingModal({
           const f = hit.filter((r) => (r.firstItem || '').trim() === (p.firstItem || '').trim());
           if (f.length) hit = f;
         }
-        hit = hit.filter((r) => !used.has(`${r.biz}|${r.idx}`));
-        if (!hit.length) {
-          set(p.id, { kind: 'fail', text: '이지폼에서 이 명세서를 못 찾았어요(발행일·합계가 바뀌었거나 지워졌을 수 있어요)' });
-          continue;
+        return hit.filter((r) => !used.has(rk(r)));
+      };
+      const sameClient = (p: EasyformPendingLink, r: EfListRow) => {
+        if (p.efBizNo && digits(p.efBizNo) && digits(r.bizNo)) return digits(r.bizNo) === digits(p.efBizNo);
+        const n = (x: unknown) => String(x ?? '').replace(/\s+/g, '');
+        return !!n(p.efClient) && n(r.client) === n(p.efClient);
+      };
+      const later: EasyformPendingLink[] = [];
+      for (const p of todo) {
+        const hit = narrow(p, rows.filter((r) => r.biz === p.efBiz && r.date === p.efDate && digits(r.total) === digits(p.efTotal)));
+        if (hit.length === 1) {
+          used.add(rk(hit[0]));
+          matched.push({ p, row: hit[0] });
+        } else if (hit.length > 1) finds.push({ p, cands: hit });
+        else later.push(p);
+      }
+      for (const p of later) {
+        const hit = narrow(p, rows.filter((r) => r.biz === p.efBiz && r.date === p.efDate && sameClient(p, r)));
+        if (hit.length === 1) {
+          used.add(rk(hit[0]));
+          matched.push({ p, row: hit[0] });
+        } else if (hit.length > 1) finds.push({ p, cands: hit });
+        else set(p.id, { kind: 'fail', text: '이지폼에서 이 명세서를 못 찾았어요(발행일·거래처가 바뀌었거나 지워졌을 수 있어요)' });
+      }
+      // 후보가 여럿 → 비고 주문번호로 확인(열어서 비고 칸만 보다가 번호가 다 나오면 바로 확정, 이지폼엔 안 씀)
+      if (finds.length) {
+        finds.forEach((f) => set(f.p.id, { kind: 'work', text: `후보 ${f.cands.length}건 — 비고 주문번호로 찾는 중` }));
+        const fd = await runJob({
+          phase: 'find',
+          items: finds.map((f) => ({
+            key: String(f.p.id),
+            biz: f.p.efBiz,
+            nos: f.p.orderNumbers,
+            cands: f.cands.map((r) => ({ idx: r.idx, date: r.date, total: r.total })),
+          })),
+        });
+        if (fd.state === 'error' && !(fd.results || []).length) throw new Error(fd.message || '이지폼에서 명세서를 못 찾았어요.');
+        for (const f of finds) {
+          const res = (fd.results || []).find((r) => r.key === String(f.p.id));
+          const row = res?.ok ? f.cands.find((r) => r.idx === res.idx) : undefined;
+          if (!row || used.has(rk(row))) {
+            set(f.p.id, {
+              kind: 'fail',
+              text: `같은 날 같은 거래처 명세서 ${f.cands.length}개 중 비고에 주문번호가 적힌 게 없어서 못 골랐어요 — 이지폼에서 직접 저장 반영해주세요`,
+            });
+            continue;
+          }
+          used.add(rk(row));
+          matched.push({ p: f.p, row });
+          set(f.p.id, { kind: 'wait' });
         }
-        if (hit.length > 1) {
-          set(p.id, { kind: 'fail', text: `같은 날 같은 합계 명세서가 ${hit.length}개라 못 골랐어요 — 이지폼에서 직접 저장 반영해주세요` });
-          continue;
-        }
-        used.add(`${hit[0].biz}|${hit[0].idx}`);
-        matched.push({ p, row: hit[0] });
+        if (stopRef.current) throw new Error('정지했어요.');
       }
 
       // ③ 합친 명세서 — 먼저 읽어서 사람이 줄 나누기
@@ -380,15 +425,16 @@ function PendingModal({
         grid: g,
         total: g.reduce((a, x) => a + (Number(x.공급가액) || 0), 0),
         source: 'batch',
-        efDate: p.efDate,
-        efTotal: p.efTotal,
+        efDate: row.date || p.efDate,
+        efTotal: digits(row.total) || p.efTotal, // 연결 뒤 고쳐서 합계가 바뀌었으면 지금 이지폼 합계로
         efClient: row.client || p.efClient || undefined,
         efBiz: p.efBiz,
       });
       await deleteEasyformPending(token, p.id).catch(() => {});
       res.linked.forEach((l) => onSaved?.(l.id));
       window.dispatchEvent(new CustomEvent('hd:efauto-saved', { detail: { ids: res.linked.map((l) => l.id) } }));
-      set(p.id, { kind: 'ok', text: `반영했어요${res.changed ? '' : ' · 바뀐 내용 없음'}`, warn });
+      const moved = digits(row.total) !== digits(p.efTotal) ? ` · 합계가 바뀌어서(${won(p.efTotal)}→${won(row.total)}) 거래처로 찾았어요` : '';
+      set(p.id, { kind: 'ok', text: `반영했어요${res.changed ? '' : ' · 바뀐 내용 없음'}${moved}`, warn });
     } catch (e) {
       set(p.id, { kind: 'fail', text: `홈페이지에 반영하지 못했어요 — ${(e as Error).message}` });
     }
