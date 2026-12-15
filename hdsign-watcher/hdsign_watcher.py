@@ -9793,10 +9793,10 @@ class App(tk.Tk):
                     txt, btn, bg = f"업데이트 못 했어요: {u['message']}", "다시 시도", "#b91c1c"
                     _flash_taskbar(int(self.wm_frame(), 16))  # 작업표시줄로 내려가 있으니 깜빡여 알림
                 else:
-                    # 새 버전 없음 — 같은 자리에 '최신 버전이에요'(누를 수 없음)(사용자 2026-11-26)
+                    # 새 버전 없음 — 같은 자리에 한 줄로(사용자 2026-12-15: 'n/n 버전 쓰는 중'+'최신 버전이에요' 버튼이 같은 말 두 번)
                     m = re.match(r"(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})", u["current"] or "")
-                    when = f"{int(m.group(2))}/{int(m.group(3))} {m.group(4)}:{m.group(5)} 버전" if m else "지금 버전"
-                    txt, btn, bg = f"{when}을 쓰고 있어요.", "최신 버전이에요", "#52525b"
+                    when = f" · {int(m.group(2))}/{int(m.group(3))} {m.group(4)}:{m.group(5)}" if m else ""
+                    txt, btn, bg = f"✓ 최신 버전{when}", None, "#52525b"
                 self._upd_bar.config(bg=bg)
                 self._upd_lbl.config(text=txt, bg=bg)
                 if btn:
