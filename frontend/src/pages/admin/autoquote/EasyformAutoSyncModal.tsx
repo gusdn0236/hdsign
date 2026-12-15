@@ -412,9 +412,10 @@ export default function EasyformAutoSyncModal({ ev, token, more, onClose: drop }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, phase === 'check']);
 
-  // 확인 화면 — 비고에 적힌 지시서 카드
+  // 확인 화면 — 비고에 적힌 지시서 카드. 후보처럼 탭이 앞으로 나오길(ready) 안 기다리고 바로 받는다 —
+  // 예전엔 후보가 먼저 뜨고 이미 고른 지시서가 나중에 '뿅' 떠서 "왜 선택된 게 없지?" 헷갈림(사용자 2026-12-15).
   useEffect(() => {
-    if (!ready || phase !== 'confirm' || linked) return;
+    if (phase !== 'confirm' || linked) return;
     findOrdersByNumbers(tk, ev.nos)
       .then((os) => setLinked(ev.nos.map((no) => os.find((o) => orderNoCore(o.orderNumber) === no)).filter((o): o is EasyformCandidateOrder => !!o)))
       .catch(() => setLinked([]));
@@ -797,7 +798,8 @@ export default function EasyformAutoSyncModal({ ev, token, more, onClose: drop }
                 )}
               </span>
             </div>
-            {cands === null ? (
+            {cands === null || (phase === 'confirm' && linked === null) ? (
+              // 이미 고른 지시서(비고 번호)와 후보를 같이 띄운다 — 하나만 먼저 뜨지 않게
               <EfFinding inline />
             ) : (
               // 명세서 탭(관리자 주문 목록) 카드와 같은 모양 — 눈에 익어 고르기 쉽게(사용자 2026-11-24).
@@ -1021,7 +1023,7 @@ export default function EasyformAutoSyncModal({ ev, token, more, onClose: drop }
             </div>
             <div className="efas-zoom-foot">
               <button type="button" className="efas-btn primary" onClick={() => setFinder(false)}>
-                {extra.length ? `고른 지시서 ${extra.length}개로 돌아가기` : '닫기'}
+                {extra.length ? `선택 완료 (지시서 ${extra.length}개)` : '닫기'}
               </button>
             </div>
           </div>
