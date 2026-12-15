@@ -477,3 +477,23 @@
   .wt-card.order-card.order-card--v2 { max-width: 320px; }
   .wt-day { min-width: 0; font-size: 20px; }
 }
+
+/* 워처 '작업 완료' 알림에서 들어온 지시서 — 잠깐 노란 배경으로 반짝 */
+.wt-row.is-flash {
+  animation: wt-flash 3s ease-out;
+  border-radius: 10px;
+}
+@keyframes wt-flash {
+  0%, 35% { background: #fef3c7; box-shadow: 0 0 0 8px #fef3c7; }
+  100% { background: transparent; box-shadow: 0 0 0 8px transparent; }
+}
+.wt-focus-miss {
+  display: flex; align-items: center; gap: 8px;
+  margin: 0 0 12px; padding: 8px 12px;
+  background: #f4f4f5; border-radius: 8px;
+  font-size: 13px; color: #52525b;
+}
+.wt-focus-miss button {
+  margin-left: auto; border: 0; background: none; cursor: pointer;
+  font-size: 16px; color: #a1a1aa;
+}

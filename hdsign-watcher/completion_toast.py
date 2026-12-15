@@ -1,0 +1,243 @@
+"""작업 완료 팝업 — 카톡 알림처럼 모니터 오른쪽 아래에 잠깐 떴다 사라지는 카드.
+
+ToastManager(root).show(worker, company, on_click) — 반드시 Tk 를 만든 스레드(메인)에서 호출.
+여러 개가 한꺼번에 오면 아래에서 위로 쌓이고, 마우스를 올리면 사라지지 않고 기다린다.
+포커스를 뺏지 않는다(작업하던 창에 타이핑 계속 가능).
+"""
+from __future__ import annotations
+
+import ctypes
+import tkinter as tk
+
+FONT = "맑은 고딕"
+W, H = 340, 92
+MARGIN = 14
+GAP = 8
+HOLD_MS = 4000          # 떠 있는 시간(카톡 PC 알림 체감 3~5초에 맞춤, 사용자 2026-12-15)
+FADE_IN_MS = 160
+FADE_OUT_MS = 320
+MAX_VISIBLE = 4
+
+# 이름마다 같은 색(카톡 기본 프로필처럼 부드러운 색)
+_AVATAR_COLORS = ["#7aa7e8", "#f2a65a", "#8bc58b", "#e88aa6", "#a58be8", "#5ec2c2", "#e8c35a", "#9aa5b1"]
+
+
+def _work_area():
+    """주 모니터 작업영역(작업표시줄 뺀 곳) (l, t, r, b)."""
+    try:
+        from ctypes import wintypes
+        r = wintypes.RECT()
+        if ctypes.windll.user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(r), 0):  # SPI_GETWORKAREA
+            return r.left, r.top, r.right, r.bottom
+    except Exception:
+        pass
+    return None
+
+
+def _no_activate(win: tk.Toplevel):
+    """포커스 안 뺏기 + 작업표시줄에 안 나오기 + (윈11) 둥근 모서리."""
+    try:
+        win.update_idletasks()
+        hwnd = int(win.wm_frame(), 16)
+        u32 = ctypes.windll.user32
+        u32.GetWindowLongW.restype = ctypes.c_long
+        ex = u32.GetWindowLongW(hwnd, -20)
+        u32.SetWindowLongW(hwnd, -20, ex | 0x08000000 | 0x00000080 | 0x00000008)  # NOACTIVATE|TOOLWINDOW|TOPMOST
+        pref = ctypes.c_int(2)  # DWMWCP_ROUND
+        ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 33, ctypes.byref(pref), ctypes.sizeof(pref))
+    except Exception:
+        pass
+
+
+class ToastManager:
+    def __init__(self, root: tk.Misc):
+        self.root = root
+        self.active: list[tk.Toplevel] = []
+        self._logo_img = None
+        self._logo_tried = False
+
+    def _logo(self):
+        """HD 아이콘(hdsign_worksheet.ico 의 192px)을 16px 로 — 카톡 알림의 앱 아이콘 자리."""
+        if self._logo_tried:
+            return self._logo_img
+        self._logo_tried = True
+        try:
+            import sys
+            from pathlib import Path
+            from PIL import Image, ImageTk
+            base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+            im = Image.open(base / "hdsign_worksheet.ico")
+            try:
+                im.size = max(im.info.get("sizes") or [im.size])
+            except Exception:
+                pass
+            im = im.convert("RGBA").resize((16, 16), Image.LANCZOS)
+            self._logo_img = ImageTk.PhotoImage(im, master=self.root)
+        except Exception:
+            self._logo_img = None
+        return self._logo_img
+
+    # ── 공개 ──
+    def show(self, worker: str, company: str, on_click=None, message: str | None = None):
+        if len(self.active) >= MAX_VISIBLE:
+            self._close(self.active[0], fast=True)
+        win = self._build(worker, company, on_click, message)
+        self.active.append(win)
+        self._layout()
+        _no_activate(win)
+        win.deiconify()
+        try:
+            # SWP_NOMOVE|NOSIZE|NOACTIVATE|SHOWWINDOW, HWND_TOPMOST
+            ctypes.windll.user32.SetWindowPos(int(win.wm_frame(), 16), -1, 0, 0, 0, 0, 0x0002 | 0x0001 | 0x0010 | 0x0040)
+        except Exception:
+            pass
+        self._fade(win, 0.0, 1.0, FADE_IN_MS, lambda: self._schedule_hide(win))
+
+    # ── 화면 ──
+    def _build(self, worker: str, company: str, on_click, message):
+        bg, line = "#ffffff", "#e3e3e6"
+        win = tk.Toplevel(self.root)
+        win.withdraw()
+        win.overrideredirect(True)
+        win.attributes("-topmost", True)
+        win.attributes("-alpha", 0.0)
+        win.configure(bg=line)
+        win._hd_toast = True  # 워처 '열린 대화창' 판정에서 빼기용
+
+        card = tk.Frame(win, bg=bg)
+        card.place(x=1, y=1, width=W - 2, height=H - 2)
+
+        # 맨 위 작은 줄: 앱 이름 · 지금
+        top = tk.Frame(card, bg=bg)
+        top.place(x=14, y=9, width=W - 30, height=16)
+        logo = self._logo()
+        if logo is not None:
+            tk.Label(top, image=logo, bg=bg, bd=0).pack(side="left")
+        else:
+            tk.Label(top, text="●", bg=bg, fg="#16a34a", font=(FONT, 7)).pack(side="left")
+        tk.Label(top, text=" HD사인 작업 완료", bg=bg, fg="#8b8b93", font=(FONT, 8)).pack(side="left")
+        close = tk.Label(top, text="✕", bg=bg, fg="#b4b4bb", font=(FONT, 8), cursor="hand2")
+        close.pack(side="right")
+        tk.Label(top, text="지금", bg=bg, fg="#b4b4bb", font=(FONT, 8)).pack(side="right", padx=(0, 8))
+
+        # 프로필 동그라미(이름 첫 글자)
+        name = (worker or "?").strip() or "?"
+        color = _AVATAR_COLORS[sum(map(ord, name)) % len(_AVATAR_COLORS)]
+        av = tk.Canvas(card, width=44, height=44, bg=bg, highlightthickness=0, bd=0)
+        av.place(x=14, y=33)
+        av.create_oval(1, 1, 43, 43, fill=color, outline=color)
+        av.create_text(22, 22, text=name[0], fill="white", font=(FONT, 14, "bold"))
+
+        tk.Label(card, text=name, bg=bg, fg="#18181b", font=(FONT, 10, "bold"), anchor="w").place(
+            x=68, y=32, width=W - 90, height=22)
+        msg = message or f"'{company or '거래처 미상'}' 완료했습니다"
+        tk.Label(card, text=msg, bg=bg, fg="#52525b", font=(FONT, 9), anchor="w").place(
+            x=68, y=55, width=W - 90, height=20)
+
+        def click(_e=None):
+            self._close(win, fast=True)
+            if on_click:
+                try:
+                    on_click()
+                except Exception:
+                    pass
+
+        def bind_all(w):
+            if w is close:
+                return
+            w.bind("<Button-1>", click)
+            w.configure(cursor="hand2")
+            for c in w.winfo_children():
+                bind_all(c)
+
+        bind_all(card)
+        close.bind("<Button-1>", lambda _e: self._close(win, fast=True))
+        # 마우스 올리면 안 사라지고 기다림
+        win.bind("<Enter>", lambda _e: setattr(win, "_hover", True))
+        win.bind("<Leave>", lambda _e: (setattr(win, "_hover", False), self._schedule_hide(win, 1200)))
+        win._hover = False
+        win._closing = False
+        win._after = None
+        return win
+
+    def _layout(self):
+        wa = _work_area()
+        if wa:
+            right, bottom = wa[2], wa[3]
+        else:
+            right, bottom = self.root.winfo_screenwidth(), self.root.winfo_screenheight() - 48
+        x = right - W - MARGIN
+        y = bottom - MARGIN - H
+        for win in reversed(self.active):  # 최신이 맨 아래
+            try:
+                win.geometry(f"{W}x{H}+{x}+{y}")
+            except Exception:
+                pass
+            y -= H + GAP
+
+    # ── 사라지기 ──
+    def _schedule_hide(self, win, ms: int = HOLD_MS):
+        if win._closing:
+            return
+        if win._after:
+            try:
+                win.after_cancel(win._after)
+            except Exception:
+                pass
+
+        def tick():
+            if win._hover:
+                win._after = win.after(400, tick)
+            else:
+                self._close(win)
+        try:
+            win._after = win.after(ms, tick)
+        except Exception:
+            pass
+
+    def _close(self, win, fast: bool = False):
+        if win._closing:
+            return
+        win._closing = True
+
+        def done():
+            if win in self.active:
+                self.active.remove(win)
+            try:
+                win.destroy()
+            except Exception:
+                pass
+            self._layout()
+        if fast:
+            done()
+        else:
+            self._fade(win, 1.0, 0.0, FADE_OUT_MS, done)
+
+    def _fade(self, win, a, b, ms, then=None):
+        steps = max(1, ms // 16)
+
+        def step(i=1):
+            try:
+                if not win.winfo_exists():
+                    return
+                win.attributes("-alpha", a + (b - a) * i / steps)
+            except Exception:
+                return
+            if i < steps:
+                win.after(16, lambda: step(i + 1))
+            elif then:
+                then()
+        step()
+
+
+if __name__ == "__main__":
+    # 예시 띄우기: python completion_toast.py
+    import webbrowser
+    root = tk.Tk()
+    root.withdraw()
+    tm = ToastManager(root)
+    url = "https://hdsigncraft.com/admin/work-status"
+    root.after(200, lambda: tm.show("김현우", "디온에이", lambda: webbrowser.open(url)))
+    root.after(1400, lambda: tm.show("정숙자", "올리브영 강남점", lambda: webbrowser.open(url)))
+    root.after(9000, root.destroy)
+    root.mainloop()

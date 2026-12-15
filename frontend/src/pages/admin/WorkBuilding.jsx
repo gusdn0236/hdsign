@@ -402,7 +402,7 @@ function InfoMenu() {
   );
 }
 
-export default function WorkBuilding({ orders, onOpenOrder }) {
+export default function WorkBuilding({ orders, onOpenOrder, focusOrderId, onFocusDone }) {
   const [day, setDayRaw] = useState(() => {
     const t = new Date();
     t.setHours(0, 0, 0, 0);
@@ -480,6 +480,35 @@ export default function WorkBuilding({ orders, onOpenOrder }) {
     setDay(new Date(y, m - 1, dd));
   };
 
+  // 워처 완료 알림에서 들어온 지시서 — 그 납기 날짜로 이동 → 그 줄로 스크롤 → 잠깐 반짝.
+  const [flashId, setFlashId] = useState(null);
+  const [focusMiss, setFocusMiss] = useState(false);
+  useEffect(() => {
+    if (!focusOrderId || orders.length === 0) return;
+    const o = orders.find((x) => x.id === focusOrderId);
+    onFocusDone?.();
+    if (!o || !dueYmd(o)) {
+      setFocusMiss(true);
+      return;
+    }
+    setFocusMiss(false);
+    setQuery("");
+    goYmd(dueYmd(o));
+    setFlashId(o.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusOrderId, orders]);
+  useEffect(() => {
+    if (!flashId) return;
+    const t1 = setTimeout(() => {
+      document.querySelector(`[data-order-id="${flashId}"]`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }, 60);
+    const t2 = setTimeout(() => setFlashId(null), 3200);
+    return () => {
+      clearTimeout(t1);
+      clearTimeout(t2);
+    };
+  }, [flashId]);
+
   return (
     <section className="wt" ref={sectionRef} style={holdH ? { minHeight: holdH } : undefined} aria-label="날짜별 작업 현황">
       <header className="wt-head">
@@ -551,6 +580,13 @@ export default function WorkBuilding({ orders, onOpenOrder }) {
         </div>
       )}
 
+      {focusMiss && (
+        <div className="wt-focus-miss">
+          그 지시서는 작업현황에 없어요(이미 작업완료로 옮겼거나 납기가 없어요).
+          <button type="button" onClick={() => setFocusMiss(false)} aria-label="닫기">×</button>
+        </div>
+      )}
+
       {rows.length === 0 ? (
         <div className="wt-empty">이 날 나갈 지시서가 없어요</div>
       ) : shownRows.length === 0 ? (
@@ -558,7 +594,7 @@ export default function WorkBuilding({ orders, onOpenOrder }) {
       ) : (
         <div className="wt-rows">
           {shownRows.map(({ order, steps, allDone }) => (
-            <div className={`wt-row${allDone ? " is-all-done" : ""}`} key={order.id}>
+            <div className={`wt-row${allDone ? " is-all-done" : ""}${flashId === order.id ? " is-flash" : ""}`} key={order.id} data-order-id={order.id}>
               <OrderCard order={order} onOpen={onOpenOrder} />
               <DeptTrack steps={steps} />
             </div>

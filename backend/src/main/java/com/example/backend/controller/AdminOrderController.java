@@ -155,6 +155,44 @@ public class AdminOrderController {
                 orderRepository.findByDeletedAtIsNullOrderByCreatedAtDesc()));
     }
 
+    // 워처 '작업 완료 알림' — 직원이 휴대폰 [작업완료]·QR 로 완료하면 사무실 워처가 몇 초마다 이걸 물어
+    // 오른쪽 위 팝업 + 완료 목록에 쌓는다. 전체 주문 목록(무거움) 대신 완료 기록만 가볍게.
+    //  - afterId 없음: 기준점만 {lastId} (처음 켤 때 옛 완료가 한꺼번에 쏟아지지 않게)
+    //  - afterId=N  : 그 뒤 새 완료 {lastId, items:[{id,worker,completedAt,orderId,orderNumber,clientCompanyName,title,dueDate}]} (최대 50)
+    @GetMapping("/worker-completions/recent")
+    public ResponseEntity<Map<String, Object>> recentWorkerCompletions(@RequestParam(required = false) Long afterId) {
+        Long maxId = jdbcTemplate.queryForObject("SELECT COALESCE(MAX(id), 0) FROM worker_completions", Long.class);
+        Map<String, Object> body = new HashMap<>();
+        body.put("lastId", maxId);
+        if (afterId == null) {
+            body.put("items", List.of());
+            return ResponseEntity.ok(body);
+        }
+        List<Map<String, Object>> items = jdbcTemplate.query(
+                "SELECT wc.id, wc.worker, wc.completed_at, o.id AS order_id, o.order_number, o.title, o.due_date, "
+                        + "c.company_name FROM worker_completions wc "
+                        + "JOIN orders o ON o.id = wc.order_id "
+                        + "LEFT JOIN client_users c ON c.id = o.client_id "
+                        + "WHERE wc.id > ? ORDER BY wc.id ASC LIMIT 50",
+                (rs, i) -> {
+                    Map<String, Object> m = new LinkedHashMap<>();
+                    m.put("id", rs.getLong("id"));
+                    m.put("worker", rs.getString("worker"));
+                    java.sql.Timestamp ts = rs.getTimestamp("completed_at");
+                    m.put("completedAt", ts != null ? ts.toLocalDateTime().toString() : null);
+                    m.put("orderId", rs.getLong("order_id"));
+                    m.put("orderNumber", rs.getString("order_number"));
+                    m.put("title", rs.getString("title"));
+                    java.sql.Date d = rs.getDate("due_date");
+                    m.put("dueDate", d != null ? d.toLocalDate().toString() : null);
+                    m.put("clientCompanyName", rs.getString("company_name"));
+                    return m;
+                },
+                afterId);
+        body.put("items", items);
+        return ResponseEntity.ok(body);
+    }
+
     // 작업완료(휴지통) 목록 — 보관 3년(CompletedOrderWindow.RETENTION_DAYS) 후 자동 완전삭제.
     // 30일 창 단위로 나눠 내려준다(화면 무거움 방지).
     //  - page 없음: 최근 30일 배열(옛 클라이언트 호환).

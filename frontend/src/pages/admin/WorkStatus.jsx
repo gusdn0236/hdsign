@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 import WorksheetThumbnail from "../../components/common/WorksheetThumbnail.jsx";
 import PdfViewer from "../../components/common/PdfViewer.jsx";
@@ -337,6 +338,14 @@ export default function WorkStatus() {
   const [detail, setDetail] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  // 워처 '작업 완료' 팝업·목록을 누르면 ?order=<id> 로 들어옴 → 그 지시서 날짜로 가서 반짝.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const focusOrderId = Number(searchParams.get("order")) || null;
+  const clearFocus = () => {
+    const next = new URLSearchParams(searchParams);
+    next.delete("order");
+    setSearchParams(next, { replace: true });
+  };
 
   const loadOrders = async () => {
     setError("");
@@ -389,7 +398,7 @@ export default function WorkStatus() {
       ) : error && orders.length === 0 ? (
         <div className="ws-empty error">{error}</div>
       ) : (
-        <WorkBuilding orders={orders} onOpenOrder={openDetail} />
+        <WorkBuilding orders={orders} onOpenOrder={openDetail} focusOrderId={focusOrderId} onFocusDone={clearFocus} />
       )}
 
       <button

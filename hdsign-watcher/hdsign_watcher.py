@@ -51,6 +51,8 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import easyform  # 이지폼 자동기입(명세서 → 이지폼 셀 자동입력). 워처가 호스트(같은 프로세스).
 import self_update  # 껐다 켜지 않는 업데이트([업데이트하기])
+import completion_toast  # 작업 완료 팝업(카톡처럼 오른쪽 아래)
+import webbrowser
 from pathlib import Path
 
 from urllib.parse import quote, unquote, urlsplit, urlunsplit
@@ -2852,6 +2854,86 @@ def start_order_alert_loop():
             except Exception as e:
                 ui_log(f"새 주문 알림 루프 오류: {e}")
             time.sleep(_ORDER_ALERT_INTERVAL_SEC)
+
+    threading.Thread(target=_run, daemon=True).start()
+
+
+# ── 작업 완료 알림 ──────────────────────────────────────────────────────────
+# 직원이 휴대폰 [작업완료]·QR 로 완료하면 → 몇 초 안에 오른쪽 위 팝업(카톡처럼 잠깐) + 워처 창 '작업 완료' 목록에 쌓기.
+# 누르면 홈페이지 작업현황에서 그 지시서로 바로 이동. 백엔드 /worker-completions/recent 를 가볍게 물어봄.
+_COMPLETION_STATE_FILE = WATCH_DIR / "state" / "completion_alert.json"
+_COMPLETION_POLL_SEC = 5
+_COMPLETION_RETRY_SEC = 30  # 백엔드가 아직 이 주소를 모를 때(배포 전)·로그인 못 할 때
+WORK_STATUS_URL = "https://hdsigncraft.com/admin/work-status"
+_DONE_STACK_FILE = WATCH_DIR / "state" / "completion_stack.json"  # 워처 창 '작업 완료' 목록(껐다 켜도 유지)
+_DONE_STACK_MAX = 100
+
+
+def work_status_url(order_id) -> str:
+    return f"{WORK_STATUS_URL}?order={order_id}" if order_id else WORK_STATUS_URL
+
+
+def _fetch_recent_completions(after_id):
+    """→ (lastId, items) 또는 None(실패)."""
+    token = _get_admin_token()
+    if not token:
+        return None
+    url = f"{API_BASE}/api/admin/orders/worker-completions/recent"
+    if after_id is not None:
+        url += f"?afterId={int(after_id)}"
+    req = urllib.request.Request(url, method="GET")
+    req.add_header("Authorization", f"Bearer {token}")
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        if not isinstance(data, dict):
+            return None
+        items = data.get("items") if isinstance(data.get("items"), list) else []
+        return int(data.get("lastId") or 0), items
+    except urllib.error.HTTPError as e:
+        if e.code in (401, 403):
+            with _admin_token_lock:
+                _admin_token_cache["token"] = None
+        return None
+    except Exception:
+        return None
+
+
+def start_completion_alert_loop():
+    def _run():
+        try:
+            state = json.loads(_COMPLETION_STATE_FILE.read_text(encoding="utf-8"))
+        except Exception:
+            state = {}
+        last_id = state.get("last_id")
+        first_pass = True
+        while True:
+            wait = _COMPLETION_POLL_SEC
+            try:
+                got = _fetch_recent_completions(last_id)
+                if got is None:
+                    wait = _COMPLETION_RETRY_SEC
+                else:
+                    new_last, items = got
+                    if items:
+                        # 꺼져 있던 동안 쌓인 건(켜자마자 받은 것) = 팝업 없이 목록에만 조용히
+                        _ui_queue.put(("completions", items, not first_pass))
+                        new_last = max(new_last if last_id is None else last_id,
+                                       max(int(it.get("id") or 0) for it in items))
+                    if last_id is None or new_last > last_id:
+                        last_id = new_last
+                        try:
+                            _COMPLETION_STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+                            tmp = _COMPLETION_STATE_FILE.with_suffix(".tmp")
+                            tmp.write_text(json.dumps({"last_id": last_id}), encoding="utf-8")
+                            tmp.replace(_COMPLETION_STATE_FILE)
+                        except Exception:
+                            pass
+                    first_pass = False
+            except Exception as e:
+                ui_log(f"작업 완료 알림 루프 오류: {e}")
+                wait = _COMPLETION_RETRY_SEC
+            time.sleep(wait)
 
     threading.Thread(target=_run, daemon=True).start()
 
@@ -9072,7 +9154,7 @@ def process_zip(zip_path: Path):
         if dest.exists():
             dest.unlink()
         shutil.move(str(zip_path), str(dest))
-        ui_status("watching", "지시서가 도착하면 자동으로 열어드립니다")
+        ui_status("watching", "")
         return
 
     extract_dir = WATCH_DIR / order_number
@@ -9151,7 +9233,7 @@ def process_zip(zip_path: Path):
         except Exception:
             pass
 
-    ui_status("watching", "지시서가 도착하면 자동으로 열어드립니다")
+    ui_status("watching", "")
 
 
 def is_worksheet_zip(path: Path) -> bool:
@@ -9196,9 +9278,12 @@ class App(tk.Tk):
         self._log_count = 0
         self._alert_banner: tk.Frame | None = None
         self._alert_banner_after_id: str | None = None
-        # 최근 도착한 발주/견적 5건 — newest first. 자동지시서 처리 로그와 분리해
-        # 작업이 활발해도 가려지지 않게 별도 섹션에 표시한다.
-        self._alert_history: list[dict] = []
+        # 개발자 로그(메인 화면엔 안 보임) + 작업 완료 목록 + 오른쪽 아래 팝업
+        self._dev_logs: list[str] = []
+        self._dev_log_win = None
+        self._dev_log_text = None
+        self._done: list[dict] = self._load_done()
+        self._toasts = completion_toast.ToastManager(self)
         self._build_ui()
         if _TAKEOVER["pid"]:
             # 무중단 업데이트로 켜진 새 창 — 맨 앞에 '팍' 뜨지 않게(사용자 2026-11-26: 잘못 누를 수 있음).
@@ -9305,12 +9390,7 @@ class App(tk.Tk):
             hdr, text="HD사인 지시서 프로그램",
             bg=self.DARK, fg="white",
             font=("맑은 고딕", 13, "bold"),
-        ).place(relx=0.5, rely=0.35, anchor="center")
-        tk.Label(
-            hdr, text="다운받은 지시서 파일을 자동으로 FlexSign에서 열어드립니다",
-            bg=self.DARK, fg="#a1a1aa",
-            font=("맑은 고딕", 8),
-        ).place(relx=0.5, rely=0.72, anchor="center")
+        ).place(relx=0.5, rely=0.5, anchor="center")
 
         # Status card
         self._card = tk.Frame(self, bg=self.CARD)
@@ -9369,6 +9449,12 @@ class App(tk.Tk):
         # QR 코드 만들기 — 메인에서 뺌(사용자 2026-11-26). 인쇄 때 QR 없으면 같은 창이 자동으로 뜸.
         dev_menu.add_separator()
         dev_menu.add_command(label="QR 코드 만들기", command=open_qr_create_dialog_async)
+        dev_menu.add_separator()
+        # 예전 메인 화면 '최근 활동' 로그 — 개발자용으로 따로(사용자 2026-12-15)
+        dev_menu.add_command(label="개발자 로그 보기", command=self._open_dev_log)
+        dev_menu.add_command(label="완료 알림 팝업 테스트",
+                             command=lambda: self._toasts.show(
+                                 "테스트", "알림 확인용", None, "작업 완료 알림이 이렇게 떠요"))
         dev_btn.config(menu=dev_menu)
         dev_btn.pack(side="left")
         kakao_btn = tk.Button(
@@ -9474,60 +9560,40 @@ class App(tk.Tk):
         # Divider
         tk.Frame(self._card, bg="#e4e4e7", height=1).pack(fill="x", padx=24, pady=(20, 0))
 
-        # 최근 도착 — 새 발주/견적이 자동지시서 처리 로그에 묻히지 않도록 별도 섹션.
-        alert_hdr = tk.Frame(self._card, bg=self.CARD)
-        alert_hdr.pack(fill="x", padx=24, pady=(14, 0))
-        self._alert_section_lbl = tk.Label(
-            alert_hdr, text="최근 도착",
-            bg=self.CARD, fg="#a1a1aa",
-            font=("맑은 고딕", 8, "bold"),
+        # 작업 완료 목록(사용자 2026-12-15) — 휴대폰 [작업완료]·QR 완료가 쌓임. 팝업을 놓쳐도 여기서 확인.
+        # 누르면 홈페이지 작업현황에서 그 지시서로. 안 본 건 굵게+파란 점, 본 건 회색.
+        done_hdr = tk.Frame(self._card, bg=self.CARD)
+        done_hdr.pack(fill="x", padx=24, pady=(14, 0))
+        self._done_section_lbl = tk.Label(
+            done_hdr, text="작업 완료",
+            bg=self.CARD, fg="#71717a",
+            font=("맑은 고딕", 9, "bold"),
         )
-        self._alert_section_lbl.pack(side="left")
-        self._alert_clear_btn = tk.Button(
-            alert_hdr, text="전체 지우기",
+        self._done_section_lbl.pack(side="left")
+        self._done_clear_btn = tk.Button(
+            done_hdr, text="전체 지우기",
             bg=self.CARD, fg="#a1a1aa",
             activebackground="#f4f4f5",
             font=("맑은 고딕", 8),
             relief="flat", bd=0, highlightthickness=0,
             cursor="hand2", padx=4, pady=0,
-            command=self._clear_alert_history,
+            command=self._clear_done,
         )
 
-        self._alert_list = tk.Frame(self._card, bg=self.CARD)
-        self._alert_list.pack(fill="x", padx=24, pady=(6, 0))
-        self._refresh_alert_history()
-
-        # Log header
-        tk.Label(self._card, text="최근 활동", bg=self.CARD, fg="#a1a1aa",
-                 font=("맑은 고딕", 8, "bold")).pack(anchor="w", padx=24, pady=(14, 6))
-
-        # Log area — Text widget so the user can drag-select and copy
-        self._log_text = tk.Text(
-            self._card, bg=self.CARD,
-            relief="flat", bd=0, highlightthickness=0,
-            wrap="word", cursor="arrow",
-            padx=0, pady=0, height=10,
-        )
-        self._log_text.pack(fill="both", expand=True, padx=24, pady=(0, 20))
-
-        self._log_text.tag_configure("check", foreground="#16a34a",
-                                     font=("맑은 고딕", 9, "bold"))
-        self._log_text.tag_configure("time", foreground="#a1a1aa",
-                                     font=("맑은 고딕", 8))
-        self._log_text.tag_configure("msg", foreground="#3f3f46",
-                                     font=("맑은 고딕", 9))
-        self._log_text.tag_configure("placeholder", foreground="#a1a1aa",
-                                     font=("맑은 고딕", 9))
-
-        self._log_text.insert("1.0",
-            "지시서 파일을 다운받으시면 여기에 표시됩니다.", "placeholder")
-        self._log_text.config(state="disabled")
-
-        # Right-click copy menu
-        self._log_menu = tk.Menu(self, tearoff=0)
-        self._log_menu.add_command(label="복사", command=self._copy_selection)
-        self._log_menu.add_command(label="전체 복사", command=self._copy_all)
-        self._log_text.bind("<Button-3>", self._show_log_menu)
+        wrap = tk.Frame(self._card, bg=self.CARD)
+        wrap.pack(fill="both", expand=True, padx=(24, 12), pady=(6, 16))
+        self._done_canvas = tk.Canvas(wrap, bg=self.CARD, highlightthickness=0, bd=0)
+        self._done_scroll = tk.Scrollbar(wrap, orient="vertical", command=self._done_canvas.yview)
+        self._done_canvas.configure(yscrollcommand=self._done_scroll.set)
+        self._done_canvas.pack(side="left", fill="both", expand=True)
+        self._done_list = tk.Frame(self._done_canvas, bg=self.CARD)
+        self._done_win = self._done_canvas.create_window((0, 0), window=self._done_list, anchor="nw")
+        self._done_list.bind("<Configure>", lambda _e: self._done_sync_scroll())
+        self._done_canvas.bind("<Configure>", lambda e: (
+            self._done_canvas.itemconfigure(self._done_win, width=e.width), self._done_sync_scroll()))
+        self._done_canvas.bind("<Enter>", lambda _e: self.bind_all("<MouseWheel>", self._done_wheel))
+        self._done_canvas.bind("<Leave>", lambda _e: self.unbind_all("<MouseWheel>"))
+        self._refresh_done()
 
     # ── state updates ──
 
@@ -9552,45 +9618,188 @@ class App(tk.Tk):
         self._detail_lbl.config(text=detail)
 
     def add_log(self, msg: str):
-        ts = time.strftime("%H:%M")
-        self._log_text.config(state="normal")
-        if not self._has_logs:
-            self._log_text.delete("1.0", "end")
-            self._has_logs = True
-        self._log_text.insert("end", "✓  ", "check")
-        self._log_text.insert("end", f"{ts}  ", "time")
-        self._log_text.insert("end", f"{msg}\n", "msg")
-        self._log_count += 1
-        if self._log_count > 7:
-            self._log_text.delete("1.0", "2.0")
-            self._log_count = 7
-        self._log_text.see("end")
-        self._log_text.config(state="disabled")
+        # 메인 화면엔 안 보임 — [개발자 ▾ → 개발자 로그 보기] 창에서만(사용자 2026-12-15)
+        line = f"{time.strftime('%m/%d %H:%M:%S')}  {msg}"
+        self._dev_logs.append(line)
+        if len(self._dev_logs) > 500:
+            del self._dev_logs[:-500]
+        t = self._dev_log_text
+        if t is not None:
+            try:
+                t.config(state="normal")
+                t.insert("end", line + "\n")
+                t.see("end")
+                t.config(state="disabled")
+            except Exception:
+                self._dev_log_text = None
 
-    # ── copy helpers ──
+    def _open_dev_log(self):
+        w = self._dev_log_win
+        if w is not None:
+            try:
+                w.deiconify()
+                w.lift()
+                return
+            except Exception:
+                pass
+        w = tk.Toplevel(self)
+        w.title("개발자 로그")
+        w.geometry("640x420")
+        w._hd_not_dialog = True  # 열어 둬도 무중단 업데이트 막지 않게
+        txt = tk.Text(w, wrap="word", font=("맑은 고딕", 9), relief="flat", bd=0, padx=10, pady=8)
+        sb = tk.Scrollbar(w, orient="vertical", command=txt.yview)
+        txt.configure(yscrollcommand=sb.set)
+        sb.pack(side="right", fill="y")
+        txt.pack(fill="both", expand=True)
+        txt.insert("1.0", "\n".join(self._dev_logs) + ("\n" if self._dev_logs else ""))
+        txt.see("end")
+        txt.config(state="disabled")
+        menu = tk.Menu(w, tearoff=0)
 
-    def _copy_selection(self):
-        try:
-            text = self._log_text.get("sel.first", "sel.last")
-        except tk.TclError:
-            text = ""
-        if not text and self._has_logs:
-            text = self._log_text.get("1.0", "end-1c")
-        if text:
+        def copy_sel():
+            try:
+                s = txt.get("sel.first", "sel.last")
+            except tk.TclError:
+                s = txt.get("1.0", "end-1c")
             self.clipboard_clear()
-            self.clipboard_append(text)
+            self.clipboard_append(s)
+        menu.add_command(label="복사", command=copy_sel)
+        menu.add_command(label="전체 복사", command=lambda: (
+            self.clipboard_clear(), self.clipboard_append(txt.get("1.0", "end-1c"))))
+        txt.bind("<Button-3>", lambda e: menu.tk_popup(e.x_root, e.y_root))
 
-    def _copy_all(self):
-        if not self._has_logs:
-            return
-        self.clipboard_clear()
-        self.clipboard_append(self._log_text.get("1.0", "end-1c"))
+        def on_close():
+            self._dev_log_win = None
+            self._dev_log_text = None
+            w.destroy()
+        w.protocol("WM_DELETE_WINDOW", on_close)
+        self._dev_log_win = w
+        self._dev_log_text = txt
 
-    def _show_log_menu(self, event):
+    # ── 작업 완료 목록 ──
+
+    def _load_done(self) -> list[dict]:
         try:
-            self._log_menu.tk_popup(event.x_root, event.y_root)
-        finally:
-            self._log_menu.grab_release()
+            data = json.loads(_DONE_STACK_FILE.read_text(encoding="utf-8"))
+            return data if isinstance(data, list) else []
+        except Exception:
+            return []
+
+    def _save_done(self):
+        try:
+            _DONE_STACK_FILE.parent.mkdir(parents=True, exist_ok=True)
+            tmp = _DONE_STACK_FILE.with_suffix(".tmp")
+            tmp.write_text(json.dumps(self._done, ensure_ascii=False), encoding="utf-8")
+            tmp.replace(_DONE_STACK_FILE)
+        except Exception:
+            pass
+
+    def _handle_completions(self, items: list, popup: bool):
+        known = {d.get("id") for d in self._done}
+        fresh = []
+        for it in items:
+            if it.get("id") in known:
+                continue
+            fresh.append({
+                "id": it.get("id"),
+                "worker": (it.get("worker") or "").strip() or "직원",
+                "company": (it.get("clientCompanyName") or "").strip() or "거래처 미상",
+                "orderId": it.get("orderId"),
+                "at": it.get("completedAt") or time.strftime("%Y-%m-%dT%H:%M:%S"),
+                "seen": False,
+            })
+        if not fresh:
+            return
+        self._done = (list(reversed(fresh)) + self._done)[:_DONE_STACK_MAX]
+        self._save_done()
+        self._refresh_done()
+        if popup:
+            for d in fresh[-4:]:  # 한꺼번에 많이 와도 팝업은 최근 4개까지(목록엔 다 쌓임)
+                self._toasts.show(d["worker"], d["company"], lambda d=d: self._open_done(d))
+
+    def _open_done(self, d: dict):
+        d["seen"] = True
+        self._save_done()
+        self._refresh_done()
+        try:
+            webbrowser.open(work_status_url(d.get("orderId")))
+        except Exception as e:
+            ui_log(f"작업현황 열기 실패: {e}")
+
+    def _dismiss_done(self, d: dict):
+        self._done = [x for x in self._done if x is not d]
+        self._save_done()
+        self._refresh_done()
+
+    def _clear_done(self):
+        self._done = []
+        self._save_done()
+        self._refresh_done()
+
+    def _done_sync_scroll(self):
+        c = self._done_canvas
+        c.configure(scrollregion=c.bbox("all"))
+        need = self._done_list.winfo_reqheight() > c.winfo_height() > 1
+        if need and not self._done_scroll.winfo_ismapped():
+            self._done_scroll.pack(side="right", fill="y")
+        elif not need and self._done_scroll.winfo_ismapped():
+            self._done_scroll.pack_forget()
+            c.yview_moveto(0)
+
+    def _done_wheel(self, e):
+        if self._done_scroll.winfo_ismapped():
+            self._done_canvas.yview_scroll(int(-e.delta / 120), "units")
+
+    def _refresh_done(self):
+        for child in self._done_list.winfo_children():
+            child.destroy()
+        n = len(self._done)
+        unseen = sum(1 for d in self._done if not d.get("seen"))
+        if n == 0:
+            self._done_section_lbl.config(text="작업 완료")
+            self._done_clear_btn.pack_forget()
+            tk.Label(self._done_list,
+                     text="직원이 휴대폰이나 QR로 작업완료를 보내면 여기에 쌓여요.",
+                     bg=self.CARD, fg="#a1a1aa", font=("맑은 고딕", 9), anchor="w",
+                     ).pack(anchor="w")
+            return
+        self._done_section_lbl.config(
+            text=f"작업 완료 ({n})" + (f" · 안 본 것 {unseen}" if unseen else ""))
+        self._done_clear_btn.pack(side="right")
+        today = time.strftime("%Y-%m-%d")
+        for d in self._done:
+            self._render_done_row(d, today)
+
+    def _render_done_row(self, d: dict, today: str):
+        seen = bool(d.get("seen"))
+        at = str(d.get("at") or "")
+        when = at[11:16] if at[:10] == today else f"{int(at[5:7])}/{int(at[8:10])}" if len(at) >= 10 else ""
+        row = tk.Frame(self._done_list, bg=self.CARD, cursor="hand2")
+        row.pack(fill="x", pady=(1, 1))
+        dot = tk.Label(row, text="●", bg=self.CARD, fg=self.CARD if seen else "#2563eb", font=("맑은 고딕", 7))
+        dot.pack(side="left")
+        tm = tk.Label(row, text=when, bg=self.CARD, fg="#a1a1aa", font=("맑은 고딕", 8), width=5, anchor="w")
+        tm.pack(side="left", padx=(2, 0))
+        close = tk.Label(row, text="✕", bg=self.CARD, fg="#c4c4c8", font=("맑은 고딕", 8), cursor="hand2", padx=4)
+        close.pack(side="right")
+        close.bind("<Button-1>", lambda _e, d=d: self._dismiss_done(d))
+        txt = tk.Label(row, text=f"{d['worker']} - '{d['company']}' 완료",
+                       bg=self.CARD, fg="#a1a1aa" if seen else "#18181b",
+                       font=("맑은 고딕", 9) if seen else ("맑은 고딕", 9, "bold"),
+                       anchor="w", cursor="hand2")
+        txt.pack(side="left", padx=(4, 0), fill="x", expand=True)
+        hover_bg = "#f4f4f5"
+
+        def set_bg(c):
+            for w in (row, dot, tm, close, txt):
+                w.configure(bg=c)
+            if seen:
+                dot.configure(fg=c)
+        for w in (row, dot, tm, txt):
+            w.bind("<Button-1>", lambda _e, d=d: self._open_done(d))
+        for w in (row, dot, tm, close, txt):
+            w.bind("<Enter>", lambda _e: set_bg(hover_bg), add="+")
+            w.bind("<Leave>", lambda _e: set_bg(self.CARD), add="+")
 
     # ── 새 주문 알림 ──
 
@@ -9638,73 +9847,7 @@ class App(tk.Tk):
             play_alert_sound()
         self._raise_window()
         self._show_alert_banner(title_text, body)
-        self._push_alert_to_history(title_text, body)
-
-    def _push_alert_to_history(self, title_text: str, body: str):
-        entry = {"time": time.strftime("%H:%M"),
-                 "title": title_text, "body": body}
-        self._alert_history.insert(0, entry)
-        if len(self._alert_history) > 5:
-            self._alert_history = self._alert_history[:5]
-        self._refresh_alert_history()
-
-    def _refresh_alert_history(self):
-        for child in self._alert_list.winfo_children():
-            child.destroy()
-
-        n = len(self._alert_history)
-        if n == 0:
-            self._alert_section_lbl.config(text="최근 도착")
-            self._alert_clear_btn.pack_forget()
-            tk.Label(
-                self._alert_list,
-                text="새 발주/견적이 들어오면 여기에 표시됩니다.",
-                bg=self.CARD, fg="#a1a1aa",
-                font=("맑은 고딕", 9), anchor="w",
-            ).pack(anchor="w")
-            return
-
-        self._alert_section_lbl.config(text=f"최근 도착 ({n})")
-        self._alert_clear_btn.pack(side="right")
-        for idx, entry in enumerate(self._alert_history):
-            self._render_alert_row(idx, entry)
-
-    def _render_alert_row(self, idx: int, entry: dict):
-        row = tk.Frame(self._alert_list, bg=self.CARD)
-        row.pack(fill="x", pady=(2, 0))
-
-        tk.Label(
-            row, text=entry["time"],
-            bg=self.CARD, fg="#a1a1aa",
-            font=("맑은 고딕", 8), width=5, anchor="w",
-        ).pack(side="left")
-
-        close_lbl = tk.Label(
-            row, text="✕",
-            bg=self.CARD, fg="#a1a1aa",
-            activebackground="#f4f4f5", activeforeground="#dc2626",
-            font=("맑은 고딕", 9), cursor="hand2", padx=4,
-        )
-        close_lbl.pack(side="right")
-        close_lbl.bind("<Button-1>", lambda _e, i=idx: self._dismiss_alert(i))
-
-        # body 가 길면 wrap. 폭은 카드 폭 - 좌측 시간 - 우측 X 대략 280px.
-        tk.Label(
-            row, text=entry["body"],
-            bg=self.CARD, fg="#3f3f46",
-            font=("맑은 고딕", 9),
-            anchor="w", justify="left",
-            wraplength=280,
-        ).pack(side="left", padx=(4, 0), fill="x", expand=True)
-
-    def _dismiss_alert(self, idx: int):
-        if 0 <= idx < len(self._alert_history):
-            self._alert_history.pop(idx)
-        self._refresh_alert_history()
-
-    def _clear_alert_history(self):
-        self._alert_history.clear()
-        self._refresh_alert_history()
+        ui_log(f"{title_text}: {body}")
 
     def _raise_window(self):
         """최소화 해제 + 맨 앞으로 + 잠시 topmost 후 해제. 작업 중 거슬리지 않도록 짧게."""
@@ -9783,7 +9926,8 @@ class App(tk.Tk):
             # 열린 대화창(인쇄 매칭·QR 만들기 등) = 사람이 하던 작업 → 끝날 때까지 안 바꿈. 이지폼 판(테두리 없는 창)은 제외
             dlg = False
             for w in self.winfo_children():
-                if isinstance(w, tk.Toplevel) and w.winfo_viewable() and not w.wm_overrideredirect():
+                if (isinstance(w, tk.Toplevel) and w.winfo_viewable() and not w.wm_overrideredirect()
+                        and not getattr(w, "_hd_not_dialog", False)):
                     dlg = True
                     break
             self._dialog_open = dlg
@@ -9887,6 +10031,8 @@ class App(tk.Tk):
                     self.after(0, _prompt)
                 elif item[0] == "notify_order":
                     self._handle_order_alert(item[1], item[2])
+                elif item[0] == "completions":
+                    self._handle_completions(item[1], item[2])
         except Exception:
             pass
         self.after(100, self._poll_queue)
@@ -9938,7 +10084,10 @@ class App(tk.Tk):
             # admin_username/password 가 config 에 없으면 폴러는 조용히 무동작 → 설정 추가 시 자동 활성.
             start_order_alert_loop()
 
-            ui_status("watching", "지시서가 도착하면 자동으로 열어드립니다")
+            # 작업 완료 알림 — 휴대폰 [작업완료]·QR 완료를 5초마다 확인 → 오른쪽 아래 팝업 + '작업 완료' 목록.
+            start_completion_alert_loop()
+
+            ui_status("watching", "")
 
             # 시스템 기본 프린터를 PDF24 로 전환 — 워처 실행 동안 유지.
             # FlexSign 에서 기존 지시서 열어 인쇄해도 자동으로 PDF24 로 가서
