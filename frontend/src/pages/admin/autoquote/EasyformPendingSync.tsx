@@ -287,11 +287,9 @@ function PendingModal({
         else later.push(p);
       }
       for (const p of later) {
+        // 합계가 다르면 후보가 1개여도 다른 명세서일 수 있음(원래 것을 지우고 새로 씀 등) → 늘 비고 번호로 확인(사용자 2026-12-15)
         const hit = narrow(p, rows.filter((r) => r.biz === p.efBiz && r.date === p.efDate && sameClient(p, r)));
-        if (hit.length === 1) {
-          used.add(rk(hit[0]));
-          matched.push({ p, row: hit[0] });
-        } else if (hit.length > 1) finds.push({ p, cands: hit });
+        if (hit.length) finds.push({ p, cands: hit });
         else set(p.id, { kind: 'fail', text: '이지폼에서 이 명세서를 못 찾았어요(발행일·거래처가 바뀌었거나 지워졌을 수 있어요)' });
       }
       // 후보가 여럿 → 비고 주문번호로 확인(열어서 비고 칸만 보다가 번호가 다 나오면 바로 확정, 이지폼엔 안 씀)
@@ -313,7 +311,7 @@ function PendingModal({
           if (!row || used.has(rk(row))) {
             set(f.p.id, {
               kind: 'fail',
-              text: `같은 날 같은 거래처 명세서 ${f.cands.length}개 중 비고에 주문번호가 적힌 게 없어서 못 골랐어요 — 이지폼에서 직접 저장 반영해주세요`,
+              text: `비고에 이 주문번호가 적힌 명세서가 없어요(같은 날 같은 거래처 ${f.cands.length}건 확인) — 이지폼에서 그 명세서를 열어 [저장]→[예]로 반영해주세요`,
             });
             continue;
           }
@@ -433,7 +431,7 @@ function PendingModal({
       await deleteEasyformPending(token, p.id).catch(() => {});
       res.linked.forEach((l) => onSaved?.(l.id));
       window.dispatchEvent(new CustomEvent('hd:efauto-saved', { detail: { ids: res.linked.map((l) => l.id) } }));
-      const moved = digits(row.total) !== digits(p.efTotal) ? ` · 합계가 바뀌어서(${won(p.efTotal)}→${won(row.total)}) 거래처로 찾았어요` : '';
+      const moved = digits(row.total) !== digits(p.efTotal) ? ` · 합계가 바뀌어서(${won(p.efTotal)}→${won(row.total)}) 비고 주문번호로 찾았어요` : '';
       set(p.id, { kind: 'ok', text: `반영했어요${res.changed ? '' : ' · 바뀐 내용 없음'}${moved}`, warn });
     } catch (e) {
       set(p.id, { kind: 'fail', text: `홈페이지에 반영하지 못했어요 — ${(e as Error).message}` });
