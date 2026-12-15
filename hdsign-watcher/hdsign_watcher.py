@@ -3017,16 +3017,35 @@ def print_worksheet_from_url(pdf_url: str, order_number: str | None) -> tuple[bo
 
 
 _PREVIEW_BOX = (460, 330)  # 미리보기 그림 최대 크기 — 워처 창(440x640)의 절반쯤
+_PREVIEW_CACHE: dict = {}  # 주문번호 → 그림(최근 30개, 메모리 몇 MB)
 
 
 def render_worksheet_preview(order_number: str, box=_PREVIEW_BOX):
     """지시서 첫 장을 box 안에 맞춰 그림(PIL) 으로. 백엔드 프록시로 받음(R2 직접은 403·한글 경로)."""
     if fitz is None:
         raise RuntimeError("미리보기 라이브러리(pymupdf) 없음")
-    url = _safe_url(f"{API_BASE}/api/public/worksheets/{quote(order_number, safe='')}/pdf")
-    req = urllib.request.Request(url, method="GET", headers={"User-Agent": "Mozilla/5.0 HDSignWatcher"})
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        data = resp.read()
+    hit = _PREVIEW_CACHE.get(order_number)
+    if hit is not None:
+        return hit  # 같은 지시서 다시 보면 네트워크 안 씀
+    # 비용: PDF 는 R2 에서 직접(내려받기 무료). 서버 프록시는 Railway 송신량이 들어서 실패할 때만.
+    tries = []
+    direct = worksheet_pdf_url_for(order_number)  # 작은 JSON 하나
+    if direct:
+        tries.append(_safe_url(direct))
+    tries.append(_safe_url(f"{API_BASE}/api/public/worksheets/{quote(order_number, safe='')}/pdf"))
+    data, last = None, None
+    for url in tries:
+        try:
+            req = urllib.request.Request(url, method="GET", headers={"User-Agent": "Mozilla/5.0 HDSignWatcher"})
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                data = resp.read()
+            if data.startswith(b"%PDF"):
+                break
+            data = None
+        except Exception as e:
+            last = e
+    if data is None:
+        raise RuntimeError(f"PDF 를 못 받았어요: {last}")
     doc = fitz.open(stream=data, filetype="pdf")
     try:
         page = doc[0]
@@ -3037,6 +3056,9 @@ def render_worksheet_preview(order_number: str, box=_PREVIEW_BOX):
     finally:
         doc.close()
     pil.thumbnail(box, Image.LANCZOS)
+    if len(_PREVIEW_CACHE) > 30:
+        _PREVIEW_CACHE.pop(next(iter(_PREVIEW_CACHE)))
+    _PREVIEW_CACHE[order_number] = pil
     return pil
 
 
