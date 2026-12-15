@@ -8,7 +8,6 @@ import "./OrderAdmin.css";
 import {
   WORKSHEET_SIZE_WARN_BYTES,
   formatCardTime,
-  formatDateWithDay,
   formatDueDate,
   formatFileSize,
   getDueBadge,
@@ -211,8 +210,8 @@ export default function OrderCardFace({
               </>
             ) : null}
           </span>
-          {/* 완료 날짜는 안 띄움 — 다음날 오전 자동 완료라 의미 없음(사용자 2026-12-15). 늘 접수일 */}
-          <span className="oc2-date">접수 {formatDateWithDay(order.createdAt)}</span>
+          {/* 아래 회색 날짜(접수일·완료일)는 안 띄움 — 완료일은 다음날 오전 자동 완료 날짜라 의미 없고, 날짜는 위
+              마감(납기) 하나면 된다(사용자 2026-12-15) */}
         </div>
         {children}
       </div>
