@@ -60,9 +60,10 @@
 
 .photo-lightbox-share {
     position: absolute;
-    top: 16px;
-    left: 20px;
-    z-index: 1;
+    top: 50%;
+    left: calc(100% + 14px);
+    transform: translateY(-50%);
+    white-space: nowrap;
 }
 
 /* 아래 고정 막대: [‹] [정보] [›] — 화면 아래 같은 자리에 늘 고정 */
@@ -131,5 +132,5 @@
     .photo-lightbox-nav { width: 46px; height: 46px; font-size: 28px; }
     .photo-lightbox-meta { width: calc(100vw - 132px); gap: 8px; font-size: 12px; }
     .photo-lightbox-close { top: 10px; right: 10px; }
-    .photo-lightbox-share { top: 10px; left: 10px; }
+    .photo-lightbox-share { top: auto; left: auto; right: 0; bottom: calc(100% + 10px); transform: none; }
 }

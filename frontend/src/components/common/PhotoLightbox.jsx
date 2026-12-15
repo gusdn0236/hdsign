@@ -48,12 +48,6 @@ export default function PhotoLightbox({ photos, index, onClose, onIndexChange })
                 ×
             </button>
 
-            <KakaoShareButton
-                className="photo-lightbox-share"
-                getSource={() => ({ type: 'url', url: photo.src })}
-                fileName={() => safeFileName(photo.alt || `작업사진_${index + 1}`)}
-            />
-
             <figure className="photo-lightbox-fig" onClick={(e) => e.stopPropagation()}>
                 <img src={photo.src} alt={photo.alt || ''} className="photo-lightbox-img" />
             </figure>
@@ -86,6 +80,12 @@ export default function PhotoLightbox({ photos, index, onClose, onIndexChange })
                 >
                     ›
                 </button>
+                {/* 카톡공유 — 넘기기 버튼 바로 옆(막대 가운데 정렬엔 영향 없게 막대 밖에 붙임) */}
+                <KakaoShareButton
+                    className="photo-lightbox-share"
+                    getSource={() => ({ type: 'url', url: photo.src })}
+                    fileName={() => safeFileName(photo.alt || `작업사진_${index + 1}`)}
+                />
             </div>
         </div>
     );
