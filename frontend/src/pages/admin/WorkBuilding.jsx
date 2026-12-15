@@ -179,7 +179,7 @@ function OrderCard({ order, onOpen }) {
 }
 
 // 부서 점 한 줄 — 점 사이를 선으로 잇고, 완료된 부서 앞 선은 초록.
-function DeptTrack({ steps }) {
+function DeptTrack({ steps, order }) {
   // 점 위 카메라 → 그 사람이 올린 사진을 바로 크게(지시서 상세 모달 안 거치고).
   const [viewer, setViewer] = useState(null); // { photos, index }
   if (steps.length === 0) {
@@ -241,6 +241,12 @@ function DeptTrack({ steps }) {
         index={viewer ? viewer.index : null}
         onClose={() => setViewer(null)}
         onIndexChange={(i) => setViewer((v) => (v ? { ...v, index: i } : v))}
+        context={order ? {
+          company: order.clientCompanyName,
+          title: order.title,
+          dueDate: order.dueDate,
+          dueTime: order.dueTime,
+        } : null}
       />
     </>
   );
@@ -596,7 +602,7 @@ export default function WorkBuilding({ orders, onOpenOrder, focusOrderId, onFocu
           {shownRows.map(({ order, steps, allDone }) => (
             <div className={`wt-row${allDone ? " is-all-done" : ""}${flashId === order.id ? " is-flash" : ""}`} key={order.id} data-order-id={order.id}>
               <OrderCard order={order} onOpen={onOpenOrder} />
-              <DeptTrack steps={steps} />
+              <DeptTrack steps={steps} order={order} />
             </div>
           ))}
         </div>

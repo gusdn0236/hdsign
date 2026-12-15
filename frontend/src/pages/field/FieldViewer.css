@@ -526,6 +526,33 @@
     to { transform: translateY(0); opacity: 1; }
 }
 .fv-toast-success { background: #052e16; color: #d1fae5; }
+.fv-toast-action {
+    margin-left: 10px;
+    background: rgba(255, 255, 255, 0.16);
+    color: inherit;
+    border: none;
+    border-radius: 6px;
+    padding: 4px 9px;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+}
+/* 사무실 인쇄 요청 — 카톡공유 위, 같은 폭 */
+.fv-card-actions .fv-btn-print {
+    flex: none;
+    width: 100%;
+    height: 34px;
+    gap: 5px;
+    background: #f4f4f5;
+    color: #27272a;
+    border: 1px solid #e4e4e7;
+}
+.fv-card-actions .fv-btn-print svg { width: 15px; height: 15px; }
+.fv-card-actions .fv-btn-print.is-pending {
+    background: #eff6ff;
+    color: #1d4ed8;
+    border-color: #bfdbfe;
+}
 .fv-toast-warn { background: #78350f; color: #fef3c7; }
 .fv-toast-error { background: #7f1d1d; color: #fee2e2; }
 

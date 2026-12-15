@@ -3,14 +3,23 @@ import KakaoShareButton from './KakaoShareButton.jsx';
 import { safeFileName } from '../../utils/shareImage.js';
 import './PhotoLightbox.css';
 
+const DOW = ['일', '월', '화', '수', '목', '금', '토'];
+function bigDate(iso) {
+    if (!iso) return '';
+    const d = new Date(`${String(iso).slice(0, 10)}T00:00:00`);
+    if (Number.isNaN(d.getTime())) return String(iso);
+    return `${d.getMonth() + 1}월 ${d.getDate()}일 (${DOW[d.getDay()]})`;
+}
+
 /**
  * 사진 확대 보기 오버레이.
  * photos: [{ src, alt, dept, time }]
+ * context: { company, title, dueDate, dueTime } — 있으면 사진 왼쪽에 크게(어디 사진인지 바로 알게, 사용자 2026-12-15)
  * index: 현재 보고 있는 인덱스 (null/undefined면 닫힘)
  * onClose: () => void
  * onIndexChange: (nextIndex) => void
  */
-export default function PhotoLightbox({ photos, index, onClose, onIndexChange }) {
+export default function PhotoLightbox({ photos, index, onClose, onIndexChange, context }) {
     const open = index != null && photos && photos[index];
 
     useEffect(() => {
@@ -35,7 +44,34 @@ export default function PhotoLightbox({ photos, index, onClose, onIndexChange })
     const total = photos.length;
 
     return (
-        <div className="photo-lightbox-backdrop" onClick={onClose} role="dialog" aria-modal="true">
+        <div
+            className={`photo-lightbox-backdrop${context ? ' has-context' : ''}`}
+            onClick={onClose}
+            role="dialog"
+            aria-modal="true"
+        >
+            {context && (
+                <aside className="photo-lightbox-context" onClick={(e) => e.stopPropagation()}>
+                    <div className="plc-label">거래처</div>
+                    <div className="plc-company">{context.company || '거래처 미상'}</div>
+                    {context.title && <div className="plc-title">{context.title}</div>}
+                    {context.dueDate && (
+                        <>
+                            <div className="plc-label">납기</div>
+                            <div className="plc-date">
+                                {bigDate(context.dueDate)}
+                                {context.dueTime ? <span className="plc-time"> {context.dueTime}</span> : null}
+                            </div>
+                        </>
+                    )}
+                    {photo.time && (
+                        <>
+                            <div className="plc-label">사진 올린 때</div>
+                            <div className="plc-sub">{photo.time}{photo.dept ? ` · ${photo.dept}` : ''}</div>
+                        </>
+                    )}
+                </aside>
+            )}
 
             <figure className="photo-lightbox-fig" onClick={(e) => e.stopPropagation()}>
                 <img src={photo.src} alt={photo.alt || ''} className="photo-lightbox-img" />

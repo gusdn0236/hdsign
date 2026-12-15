@@ -2843,9 +2843,11 @@ def _fetch_recent_completions(after_id):
     token = _get_admin_token()
     if not token:
         return None
-    url = f"{API_BASE}/api/admin/orders/worker-completion-events/recent"
+    url = f"{API_BASE}/api/admin/orders/worker-completion-events/recent?print=1"
     if after_id is not None:
-        url += f"?afterId={int(after_id)}"
+        url += f"&afterId={int(after_id)}"
+    if _PRINT_STATE["after"] is not None:
+        url += f"&printAfter={int(_PRINT_STATE['after'])}"
     req = urllib.request.Request(url, method="GET")
     req.add_header("Authorization", f"Bearer {token}")
     try:
@@ -2854,6 +2856,15 @@ def _fetch_recent_completions(after_id):
         if not isinstance(data, dict):
             return None
         items = data.get("items") if isinstance(data.get("items"), list) else []
+        pr = data.get("print")
+        if isinstance(pr, dict):
+            pending = pr.get("pending") if isinstance(pr.get("pending"), list) else []
+            handled = pr.get("handled") if isinstance(pr.get("handled"), list) else []
+            try:
+                _PRINT_STATE["after"] = int(pr.get("lastId") or 0)
+            except Exception:
+                pass
+            _ui_queue.put(("print_requests", pending, handled))
         return int(data.get("lastId") or 0), items
     except urllib.error.HTTPError as e:
         if e.code in (401, 403):
@@ -2919,6 +2930,106 @@ def start_completion_alert_loop():
                 wait = _COMPLETION_POLL_SEC
 
     threading.Thread(target=_run, daemon=True).start()
+
+
+# ── 지시서 인쇄 요청(사용자 2026-12-15) ─────────────────────────────────────
+# 현장 프로그램·모바일 지시서 [인쇄 요청] → 사무실 워처 전부에 오른쪽 아래 팝업(누를 때까지 안 사라짐)
+# → 아무 PC 에서나 [인쇄하기] → 서버가 먼저 누른 PC 하나만 인정(claim) → 그 PC 삼성 프린터로 1장.
+# 다른 PC 팝업은 다음 조회 때 사라지고, 누가 인쇄했는지는 '작업 완료' 목록에 기록으로 남음.
+# 비용: 따로 묻지 않고 '작업 완료' 조회(5초)에 얹어서 받는다(?print=1) — 서버 요청 수 그대로.
+_PRINT_STATE = {"after": None}
+_PRINT_TMP_DIR = WATCH_DIR / "state" / "print_requests"
+
+
+def print_pc_name() -> str:
+    """기록에 남길 이 PC 이름 — config 'pc_label' 이 있으면 그걸, 없으면 윈도우 컴퓨터 이름."""
+    try:
+        v = (_load_config().get("pc_label") or "").strip()
+        if v:
+            return v[:100]
+    except Exception:
+        pass
+    return (os.environ.get("COMPUTERNAME") or "사무실 PC")[:100]
+
+
+def _admin_json(method: str, path: str, payload: dict | None = None, timeout: float = 10):
+    """관리자 API 한 번 → dict, 실패면 None."""
+    token = _get_admin_token()
+    if not token:
+        return None
+    data = json.dumps(payload or {}).encode("utf-8") if method == "POST" else None
+    req = urllib.request.Request(f"{API_BASE}{path}", data=data, method=method)
+    req.add_header("Authorization", f"Bearer {token}")
+    if data is not None:
+        req.add_header("Content-Type", "application/json")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        if e.code in (401, 403):
+            with _admin_token_lock:
+                _admin_token_cache["token"] = None
+        return None
+    except Exception:
+        return None
+
+
+def print_worksheet_from_url(pdf_url: str, order_number: str | None) -> tuple[bool, str]:
+    """서버 지시서 PDF 를 받아 이 PC 종이 프린터로 1장(분배함 칸 표시 포함). → (성공, 실패 사유)."""
+    if not pdf_url:
+        return False, "지시서 PDF 주소가 없어요"
+    try:
+        _PRINT_TMP_DIR.mkdir(parents=True, exist_ok=True)
+        path = _PRINT_TMP_DIR / f"print_{uuid.uuid4().hex[:10]}.pdf"
+        with urllib.request.urlopen(urllib.request.Request(pdf_url, method="GET"), timeout=60) as resp:
+            path.write_bytes(resp.read())
+    except Exception as e:
+        return False, f"지시서 PDF 를 못 받았어요: {e}"
+    try:
+        slots = recall_slot_selection(order_number) if order_number else []
+        ok = print_paper_with_slots(path, 1, slots)
+    except Exception as e:
+        ok = False
+        ui_log(f"인쇄 요청 인쇄 오류: {e}")
+    # printto 폴백은 비동기라 바로 지우면 깨질 수 있음 — 1분 뒤 정리
+    threading.Timer(60, lambda p=path: p.unlink(missing_ok=True)).start()
+    if not ok:
+        return False, "프린터로 보내지 못했어요(프린터 연결·전원 확인)"
+    return True, ""
+
+
+def worksheet_pdf_url_for(order_number: str) -> str | None:
+    """기록에서 [다시 인쇄] 할 때 — 서버에서 그 지시서 PDF 주소만."""
+    try:
+        url = f"{API_BASE}/api/public/worksheets/{quote(order_number, safe='')}"
+        with urllib.request.urlopen(urllib.request.Request(url, method="GET"), timeout=10) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        return (data.get("worksheetPdfUrl") if isinstance(data, dict) else None) or None
+    except Exception:
+        return None
+
+
+def claim_and_print(req_id: int, order_number: str | None) -> dict:
+    """[인쇄하기] — 서버에 '내가 인쇄' 등록(먼저 누른 PC 만 성공) → 인쇄. 실패하면 다시 대기로 돌림.
+    → {ok, other(다른 PC 가 이미), printedBy, pdfUrl, error}"""
+    pc = print_pc_name()
+    res = _admin_json("POST", f"/api/admin/print-requests/{int(req_id)}/claim", {"pc": pc}, timeout=15)
+    if not isinstance(res, dict):
+        return {"ok": False, "error": "서버에 연결하지 못했어요"}
+    if not res.get("claimed"):
+        st = res.get("status")
+        if st == "PRINTED":
+            return {"ok": False, "other": True, "printedBy": res.get("printedBy")}
+        if st == "CANCELED":
+            return {"ok": False, "other": True, "canceled": True}
+        return {"ok": False, "error": "이미 지난 요청이에요"}
+    pdf_url = res.get("pdfUrl")
+    ok, err = print_worksheet_from_url(pdf_url, order_number)
+    if not ok:
+        _admin_json("POST", f"/api/admin/print-requests/{int(req_id)}/release")
+        return {"ok": False, "error": err, "pdfUrl": pdf_url}
+    ui_log(f"인쇄 요청 처리: {order_number} → {pc}")
+    return {"ok": True, "printedBy": pc, "pdfUrl": pdf_url}
 
 
 def resolve_new_due_date_md(current_iso: str, month_input: int, day_input: int) -> date:
@@ -9266,6 +9377,12 @@ class App(tk.Tk):
         self._dev_log_text = None
         self._done: list[dict] = self._load_done()
         self._toasts = completion_toast.ToastManager(self)
+        # 인쇄 요청 — 서버 대기 목록·이 PC 팝업·인쇄 중·이미 기록한 것
+        self._print_pending: dict = {}
+        self._print_toasts: dict = {}
+        self._print_busy: set = set()
+        self._print_popped: set = set()
+        self._print_known: set = self._load_print_known()
         self._build_ui()
         if _TAKEOVER["pid"]:
             # 무중단 업데이트로 켜진 새 창 — 맨 앞에 '팍' 뜨지 않게(사용자 2026-11-26: 잘못 누를 수 있음).
@@ -9412,8 +9529,11 @@ class App(tk.Tk):
         # 업데이트 띠(헤더 밑) — [업데이트하기] → 받는 중 % → 바꾸기(껐다 켤 필요 없음)
         self._upd_bar = tk.Frame(self, bg="#1d4ed8")
         self._upd_lbl = tk.Label(self._upd_bar, text="", bg="#1d4ed8", fg="white",
-                                 font=(F, 9, "bold"), anchor="w", justify="left", wraplength=270)
+                                 font=(F, 9, "bold"), anchor="w", justify="left", wraplength=190)
         self._upd_lbl.pack(side="left", padx=(18, 8), pady=7, fill="x", expand=True)
+        # 버전 줄 오른쪽: [알림카톡방 설정] · [개발자 ▾] (사용자 2026-12-15 — 남는 공간은 목록 탭으로)
+        self._upd_tools = tk.Frame(self._upd_bar, bg="#1d4ed8")
+        self._upd_tools.pack(side="right", padx=(0, 10))
         self._upd_btn = tk.Button(self._upd_bar, text="업데이트하기", bg="white", fg="#1d4ed8",
                                   activebackground="#dbeafe", font=(F, 9, "bold"),
                                   relief="flat", bd=0, highlightthickness=0, cursor="hand2",
@@ -9423,24 +9543,21 @@ class App(tk.Tk):
         self._dialog_open = False
         self.after(500, self._poll_update)
 
-        # ── 도구 줄: [알림카톡방 설정] + 한 줄 요약 · [개발자 ▾] ──
-        tools = tk.Frame(self._card, bg="white", highlightbackground=self.LINE, highlightthickness=1)
-        tools.pack(fill="x")
-        tin = tk.Frame(tools, bg="white")
-        tin.pack(fill="x", padx=12, pady=10)
+        # ── [알림카톡방 설정] · [개발자 ▾] — 버전 줄 오른쪽에 가로로 ──
         tk.Button(
-            tin, text="💬  알림카톡방 설정",
+            self._upd_tools, text="💬 알림카톡방 설정",
             bg="#fee500", fg="#3c1e1e", activebackground="#f5d800",
-            font=(F, 9, "bold"), relief="flat", bd=0, highlightthickness=0,
-            cursor="hand2", padx=12, pady=6,
+            font=(F, 8, "bold"), relief="flat", bd=0, highlightthickness=0,
+            cursor="hand2", padx=9, pady=3,
             command=lambda: open_kakao_room_dialog(self),
         ).pack(side="left")
         dev_btn = tk.Menubutton(
-            tin, text="개발자 ▾", bg="white", fg=self.SUB,
-            activebackground="#f4f4f5", activeforeground=self.INK,
-            font=(F, 9), relief="flat", bd=0, highlightthickness=0,
-            cursor="hand2", padx=8, pady=6,
+            self._upd_tools, text="개발자 ▾", bg="#1d4ed8", fg="#e4e4e7",
+            activebackground="#3f3f46", activeforeground="white",
+            font=(F, 8), relief="flat", bd=0, highlightthickness=0,
+            cursor="hand2", padx=6, pady=3,
         )
+        self._dev_btn = dev_btn
         # 개발자 탭(사용자 2026-11-26) — 평소 안 쓰는 설정은 드롭다운 안으로.
         dev_menu = tk.Menu(dev_btn, tearoff=0, font=(F, 9))
         dev_menu.add_command(label="추적 폴더: (확인 중)", state="disabled")
@@ -9458,11 +9575,10 @@ class App(tk.Tk):
                              command=lambda: self._toasts.show("테스트", "알림 확인용", None,
                                                                "작업 완료 알림이 이렇게 떠요"))
         dev_btn.config(menu=dev_menu)
-        dev_btn.pack(side="right")
+        dev_btn.pack(side="left", padx=(6, 0))
         self._dev_menu = dev_menu
-        self._kakao_sum_lbl = tk.Label(tools, text="", bg="white", fg=self.SUB, font=(F, 8),
-                                       anchor="w", justify="left", wraplength=360)
-        self._kakao_sum_lbl.pack(fill="x", padx=14, pady=(0, 9))
+        # 카톡 한 줄 요약은 메인에서 뺌(설정 창 안에 같은 내용) — 남는 공간은 목록 탭으로
+        self._kakao_sum_lbl = None
         self._refresh_tracked_label()
         self.refresh_kakao_label()
 
@@ -9470,8 +9586,23 @@ class App(tk.Tk):
         panel = tk.Frame(self._card, bg="white", highlightbackground=self.LINE, highlightthickness=1)
         panel.pack(fill="both", expand=True, pady=(10, 0))
         ph = tk.Frame(panel, bg="white")
-        ph.pack(fill="x", padx=(14, 16), pady=(12, 0))
-        tk.Label(ph, text="작업 완료", bg="white", fg=self.INK, font=(F, 12, "bold")).pack(side="left")
+        ph.pack(fill="x", padx=(14, 16), pady=(10, 0))
+        # 탭: [작업 완료] [인쇄 요청] (사용자 2026-12-15)
+        self._list_tab = "done"
+        self._tab_widgets = {}
+        for key, title in (("done", "작업 완료"), ("print", "인쇄 요청")):
+            box = tk.Frame(ph, bg="white", cursor="hand2")
+            box.pack(side="left", padx=(0, 16))
+            row = tk.Frame(box, bg="white", cursor="hand2")
+            row.pack(side="top")
+            lbl = tk.Label(row, text=title, bg="white", font=(F, 12, "bold"), cursor="hand2")
+            lbl.pack(side="left")
+            badge = tk.Label(row, text="", bg=self.BLUE, fg="white", font=(F, 8, "bold"), padx=6)
+            line = tk.Frame(box, bg="white", height=3)
+            line.pack(side="top", fill="x", pady=(4, 0))
+            for w in (box, row, lbl):
+                w.bind("<Button-1>", lambda _e, k=key: self._set_list_tab(k))
+            self._tab_widgets[key] = (lbl, badge, line)
         self._done_badge = tk.Label(ph, text="", bg=self.BLUE, fg="white", font=(F, 8, "bold"), padx=7)
         self._done_count_lbl = tk.Label(ph, text="", bg="white", fg=self.MUTED, font=(F, 9))
         self._done_clear_btn = tk.Label(ph, text="전체 지우기", bg="white", fg=self.MUTED,
@@ -9479,8 +9610,8 @@ class App(tk.Tk):
         self._done_clear_btn.bind("<Button-1>", lambda _e: self._clear_done())
         self._done_clear_btn.bind("<Enter>", lambda _e: self._done_clear_btn.config(fg="#dc2626"))
         self._done_clear_btn.bind("<Leave>", lambda _e: self._done_clear_btn.config(fg=self.MUTED))
-        tk.Label(panel, text="누르면 홈페이지 작업현황에서 그 지시서를 바로 보여줘요.",
-                 bg="white", fg=self.MUTED, font=(F, 8), anchor="w").pack(fill="x", padx=14, pady=(2, 8))
+        self._list_hint = tk.Label(panel, text="", bg="white", fg=self.MUTED, font=(F, 8), anchor="w")
+        self._list_hint.pack(fill="x", padx=14, pady=(6, 8))
         tk.Frame(panel, bg=self.LINE, height=1).pack(fill="x")
 
         wrap = tk.Frame(panel, bg="white")
@@ -9604,7 +9735,8 @@ class App(tk.Tk):
         try:
             _DONE_STACK_FILE.parent.mkdir(parents=True, exist_ok=True)
             tmp = _DONE_STACK_FILE.with_suffix(".tmp")
-            tmp.write_text(json.dumps(self._done, ensure_ascii=False), encoding="utf-8")
+            rows = [{k: v for k, v in d.items() if not k.startswith("_")} for d in self._done]
+            tmp.write_text(json.dumps(rows, ensure_ascii=False), encoding="utf-8")
             tmp.replace(_DONE_STACK_FILE)
         except Exception:
             pass
@@ -9637,6 +9769,154 @@ class App(tk.Tk):
                     f"'{d['company']}' 완료 취소했습니다" if undo else None,
                     kind="undo" if undo else "done")
 
+    # ── 인쇄 요청 ──
+
+    _PRINT_KNOWN_FILE = WATCH_DIR / "state" / "print_known.json"
+
+    def _load_print_known(self) -> set:
+        try:
+            v = json.loads(self._PRINT_KNOWN_FILE.read_text(encoding="utf-8"))
+            return set(v) if isinstance(v, list) else set()
+        except Exception:
+            return set()
+
+    def _save_print_known(self):
+        try:
+            self._PRINT_KNOWN_FILE.parent.mkdir(parents=True, exist_ok=True)
+            self._PRINT_KNOWN_FILE.write_text(json.dumps(sorted(self._print_known)[-500:]), encoding="utf-8")
+        except Exception:
+            pass
+
+    @staticmethod
+    def _print_company(it: dict) -> str:
+        return (it.get("clientCompanyName") or "").strip() or "거래처 미상"
+
+    def _print_record(self, it: dict, printed_by: str, pdf_url: str | None = None, mine: bool = False):
+        """'작업 완료' 목록에 '누가 인쇄했는지' 한 줄 남기기(한 요청 = 한 줄)."""
+        rid = it.get("id")
+        if rid is None or rid in self._print_known:
+            return False
+        self._print_known.add(rid)
+        self._save_print_known()
+        self._done.insert(0, {
+            "id": f"p{rid}",
+            "type": "PRINT",
+            "worker": (it.get("requester") or "").strip() or "현장",
+            "company": self._print_company(it),
+            "orderId": it.get("orderId"),
+            "orderNumber": it.get("orderNumber"),
+            "printedBy": printed_by or "사무실 PC",
+            "pdfUrl": pdf_url,
+            "at": it.get("printedAt") or time.strftime("%Y-%m-%dT%H:%M:%S"),
+            "seen": True,  # 기록일 뿐 — '새' 배지는 안 셈(대기 중 요청만 셈)
+        })
+        self._done = self._done[:_DONE_STACK_MAX]
+        return True
+
+    def _handle_print_requests(self, pending: list, handled: list):
+        changed = False
+        now_ids = set()
+        for it in pending:
+            rid = it.get("id")
+            if rid is None:
+                continue
+            now_ids.add(rid)
+            if rid not in self._print_pending:
+                changed = True
+            self._print_pending[rid] = it
+            if rid not in self._print_popped:
+                self._print_popped.add(rid)
+                self._show_print_toast(it)
+                self._list_tab = "print"  # 새 요청 오면 인쇄 요청 탭으로
+        # 더는 대기 아님(다른 PC 가 인쇄·요청 취소·만료) → 이 PC 팝업 닫기
+        for rid in list(self._print_pending.keys()):
+            if rid not in now_ids and rid not in self._print_busy:
+                self._print_pending.pop(rid, None)
+                self._toasts.close(self._print_toasts.pop(rid, None))
+                changed = True
+        for it in handled:
+            if (it.get("status") or "") == "PRINTED" and self._print_record(it, it.get("printedBy") or ""):
+                changed = True
+        if changed:
+            self._save_done()
+            self._refresh_done()
+
+    def _show_print_toast(self, it: dict):
+        rid = it.get("id")
+        who = (it.get("requester") or "").strip() or "현장"
+        where = "현장 PC" if (it.get("source") or "") == "FIELD" else "휴대폰"
+        win = self._toasts.show(
+            f"{who} · {where}", self._print_company(it), None,
+            f"'{self._print_company(it)}' 지시서 인쇄",
+            kind="print", action_text="인쇄하기",
+            on_action=lambda w, rid=rid: self._start_print(rid), sticky=True)
+        self._print_toasts[rid] = win
+
+    def _start_print(self, rid):
+        if rid in self._print_busy:
+            return
+        it = self._print_pending.get(rid)
+        if not it:
+            return
+        self._print_busy.add(rid)
+        self._toasts.set_action(self._print_toasts.get(rid), "인쇄 중…", False)
+        self._refresh_done()
+        order_number = it.get("orderNumber")
+
+        def _run():
+            try:
+                res = claim_and_print(rid, order_number)
+            except Exception as e:
+                res = {"ok": False, "error": str(e)}
+            _ui_queue.put(("print_result", rid, res))
+        threading.Thread(target=_run, daemon=True).start()
+
+    def _on_print_result(self, rid, res: dict):
+        self._print_busy.discard(rid)
+        it = self._print_pending.get(rid) or {"id": rid}
+        company = self._print_company(it)
+        self._toasts.close(self._print_toasts.pop(rid, None))
+        if res.get("ok"):
+            self._print_pending.pop(rid, None)
+            self._print_record(dict(it, printedAt=None), res.get("printedBy") or print_pc_name(),
+                               res.get("pdfUrl"), mine=True)
+            self._save_done()
+            self._toasts.show("인쇄했어요", company, None, f"'{company}' 1장 — 프린터 확인", kind="info")
+        elif res.get("other"):
+            self._print_pending.pop(rid, None)
+            msg = "요청이 취소됐어요" if res.get("canceled") else f"이미 {res.get('printedBy') or '다른 PC'}에서 인쇄했어요"
+            self._toasts.show("인쇄 안 함", company, None, msg, kind="info")
+        else:
+            # 실패 — 서버는 다시 대기로 돌림. 목록 [인쇄하기]로 다시 누를 수 있게 팝업도 다시
+            err = res.get("error") or "알 수 없는 오류"
+            ui_log(f"인쇄 요청 실패({it.get('orderNumber')}): {err}")
+            self._toasts.show("인쇄 실패", company, None, err, kind="undo")
+            if rid in self._print_pending:
+                self._show_print_toast(self._print_pending[rid])
+        self._refresh_done()
+
+    def _reprint(self, d: dict):
+        """기록 줄 [다시 인쇄] — 서버 요청 없이 이 PC 에서 바로 1장 더."""
+        if d.get("_reprinting"):
+            return
+        d["_reprinting"] = True
+        self._refresh_done()
+
+        def _run():
+            url = d.get("pdfUrl") or (worksheet_pdf_url_for(d["orderNumber"]) if d.get("orderNumber") else None)
+            ok, err = print_worksheet_from_url(url, d.get("orderNumber")) if url else (False, "지시서 PDF 주소를 못 찾았어요")
+            _ui_queue.put(("print_result_local", d, ok, err))
+        threading.Thread(target=_run, daemon=True).start()
+
+    def _on_reprint_result(self, d: dict, ok: bool, err: str):
+        d.pop("_reprinting", None)
+        if ok:
+            self._toasts.show("다시 인쇄했어요", d.get("company") or "", None,
+                              f"'{d.get('company')}' 지시서 1장 더", kind="info")
+        else:
+            self._toasts.show("인쇄 실패", d.get("company") or "", None, err, kind="undo")
+        self._refresh_done()
+
     def _open_done(self, d: dict):
         d["seen"] = True
         self._save_done()
@@ -9648,13 +9928,6 @@ class App(tk.Tk):
 
     def _dismiss_done(self, d: dict):
         self._done = [x for x in self._done if x is not d]
-        self._save_done()
-        self._refresh_done()
-
-    def _clear_done(self):
-        if self._done and not messagebox.askyesno("작업 완료 목록", "목록을 전부 지울까요?", parent=self):
-            return
-        self._done = []
         self._save_done()
         self._refresh_done()
 
@@ -9672,37 +9945,105 @@ class App(tk.Tk):
         if self._done_scroll.winfo_ismapped():
             self._done_canvas.yview_scroll(int(-e.delta / 120), "units")
 
+    def _set_list_tab(self, key: str):
+        if key == self._list_tab:
+            return
+        self._list_tab = key
+        try:
+            self._done_canvas.yview_moveto(0)
+        except Exception:
+            pass
+        self._refresh_done()
+
+    def _clear_done(self):
+        is_print = self._list_tab == "print"
+        rows = [d for d in self._done if (d.get("type") == "PRINT") == is_print]
+        name = "인쇄 기록" if is_print else "작업 완료 목록"
+        if rows and not messagebox.askyesno(name, f"{name}을 전부 지울까요?", parent=self):
+            return
+        self._done = [d for d in self._done if (d.get("type") == "PRINT") != is_print]
+        self._save_done()
+        self._refresh_done()
+
     def _refresh_done(self):
         F = "맑은 고딕"
         for child in self._done_list.winfo_children():
             child.destroy()
-        n = len(self._done)
-        unseen = sum(1 for d in self._done if not d.get("seen"))
-        if unseen:
-            self._done_badge.config(text=f"새 {unseen}")
-            self._done_badge.pack(side="left", padx=(8, 0), pady=(3, 0))
-        else:
-            self._done_badge.pack_forget()
-        if n:
-            self._done_count_lbl.config(text=f"{n}건")
-            self._done_count_lbl.pack(side="left", padx=(6, 0), pady=(3, 0))
+        pend = list(self._print_pending.values())
+        done_rows = [d for d in self._done if d.get("type") != "PRINT"]
+        print_rows = [d for d in self._done if d.get("type") == "PRINT"]
+        # 탭 머리: 선택 표시 + 배지(작업 완료=새로 온 것, 인쇄 요청=대기 중)
+        counts = {"done": sum(1 for d in done_rows if not d.get("seen")), "print": len(pend)}
+        for key, (lbl, badge, line) in self._tab_widgets.items():
+            on = key == self._list_tab
+            lbl.config(fg=self.INK if on else self.MUTED)
+            line.config(bg=self.INK if on else "white")
+            c = counts[key]
+            if c:
+                badge.config(text=f"새 {c}" if key == "done" else f"{c}", bg=self.BLUE if key == "done" else self.ORANGE)
+                if not badge.winfo_ismapped():
+                    badge.pack(side="left", padx=(6, 0), pady=(2, 0))
+            else:
+                badge.pack_forget()
+        is_print = self._list_tab == "print"
+        rows = print_rows if is_print else done_rows
+        self._list_hint.config(text=("현장·휴대폰 인쇄 요청이 여기 떠요 · [인쇄하기] = 이 PC로 1장"
+                                     if is_print else "누르면 홈페이지 작업현황에서 그 지시서를 바로 보여줘요."))
+        if rows:
             self._done_clear_btn.pack(side="right", pady=(4, 0))
         else:
-            self._done_count_lbl.pack_forget()
             self._done_clear_btn.pack_forget()
+        if is_print:
+            for it in pend:
+                self._render_print_pending_row(it)
+        if not rows and not (is_print and pend):
             box = tk.Frame(self._done_list, bg="white")
             box.pack(fill="x", pady=(60, 0))
-            tk.Label(box, text="✓", bg="white", fg="#d4d4d8", font=(F, 26, "bold")).pack()
-            tk.Label(box, text="아직 들어온 작업완료가 없어요", bg="white", fg=self.SUB,
-                     font=(F, 10, "bold")).pack(pady=(4, 2))
-            tk.Label(box, text="직원이 휴대폰이나 QR로 완료를 보내면\n여기에 바로 쌓여요.",
+            tk.Label(box, text="🖨" if is_print else "✓", bg="white", fg="#d4d4d8",
+                     font=(F, 22 if is_print else 26, "bold")).pack()
+            tk.Label(box, text="아직 들어온 인쇄 요청이 없어요" if is_print else "아직 들어온 작업완료가 없어요",
+                     bg="white", fg=self.SUB, font=(F, 10, "bold")).pack(pady=(4, 2))
+            tk.Label(box, text=("현장 프로그램이나 휴대폰 지시서에서\n[인쇄]를 누르면 여기에 떠요." if is_print
+                                else "직원이 휴대폰이나 QR로 완료를 보내면\n여기에 바로 쌓여요."),
                      bg="white", fg=self.MUTED, font=(F, 9), justify="center").pack()
             return
         today = time.strftime("%Y-%m-%d")
-        for d in self._done:
+        for d in rows:
             self._render_done_row(d, today)
 
+    def _render_print_pending_row(self, it: dict):
+        """대기 중 인쇄 요청 — 팝업을 닫았어도 여기서 [인쇄하기] 가능."""
+        F = "맑은 고딕"
+        rid = it.get("id")
+        busy = rid in self._print_busy
+        bg = "#eff6ff"
+        row = tk.Frame(self._done_list, bg=bg)
+        row.pack(fill="x")
+        tk.Frame(row, bg=self.BLUE, width=3).pack(side="left", fill="y")
+        av = tk.Canvas(row, width=34, height=34, bg=bg, highlightthickness=0, bd=0)
+        av.pack(side="left", padx=(10, 10), pady=9)
+        av.create_oval(1, 1, 33, 33, fill=self.BLUE, outline=self.BLUE)
+        av.create_text(17, 17, text="🖨", fill="white", font=(F, 10, "bold"))
+        btn = tk.Label(row, text="인쇄 중…" if busy else "인쇄하기", bg="#93c5fd" if busy else self.BLUE,
+                       fg="white", font=(F, 9, "bold"), padx=10, pady=4, cursor="arrow" if busy else "hand2")
+        btn.pack(side="right", padx=(4, 10))
+        if not busy:
+            btn.bind("<Button-1>", lambda _e, rid=rid: self._start_print(rid))
+        col = tk.Frame(row, bg=bg)
+        col.pack(side="left", fill="x", expand=True)
+        line1 = tk.Frame(col, bg=bg)
+        line1.pack(fill="x")
+        who = (it.get("requester") or "").strip() or "현장"
+        tk.Label(line1, text=who, bg=bg, fg=self.INK, font=(F, 10, "bold"), anchor="w").pack(side="left")
+        tk.Label(line1, text="인쇄 요청", bg="#dbeafe", fg=self.BLUE, font=(F, 7, "bold"), padx=5).pack(
+            side="left", padx=(6, 0), pady=(2, 0))
+        tk.Label(col, text=f"'{self._print_company(it)}' 지시서 1장", bg=bg, fg="#3f3f46",
+                 font=(F, 9), anchor="w").pack(fill="x")
+        tk.Frame(self._done_list, bg="#f4f4f5", height=1).pack(fill="x")
+
     def _render_done_row(self, d: dict, today: str):
+        if d.get("type") == "PRINT":
+            return self._render_print_record_row(d, today)
         F = "맑은 고딕"
         seen = bool(d.get("seen"))
         undo = d.get("type") == "UNDO"
@@ -9774,6 +10115,45 @@ class App(tk.Tk):
             if w is not close:
                 w.bind("<Button-1>", lambda _e, d=d: self._open_done(d))
 
+    def _render_print_record_row(self, d: dict, today: str):
+        """인쇄 기록 — '누가(어느 PC) 인쇄했는지'. [다시 인쇄] 는 이 PC 에서 바로 1장 더."""
+        F = "맑은 고딕"
+        at = str(d.get("at") or "")
+        try:
+            when = at[11:16] if at[:10] == today else f"{int(at[5:7])}/{int(at[8:10])} {at[11:16]}"
+        except Exception:
+            when = ""
+        bg = "white"
+        row = tk.Frame(self._done_list, bg=bg)
+        row.pack(fill="x")
+        tk.Frame(row, bg=bg, width=3).pack(side="left", fill="y")
+        av = tk.Canvas(row, width=34, height=34, bg=bg, highlightthickness=0, bd=0)
+        av.pack(side="left", padx=(10, 10), pady=9)
+        av.create_oval(1, 1, 33, 33, fill="#bfdbfe", outline="#bfdbfe")
+        av.create_text(17, 17, text="🖨", fill="white", font=(F, 10, "bold"))
+        right = tk.Frame(row, bg=bg)
+        right.pack(side="right", padx=(4, 8))
+        close = tk.Label(right, text="✕", bg=bg, fg="#c4c4c8", font=(F, 8), cursor="hand2", padx=4)
+        close.pack(side="right")
+        close.bind("<Button-1>", lambda _e, d=d: self._dismiss_done(d))
+        busy = bool(d.get("_reprinting"))
+        again = tk.Label(right, text="인쇄 중…" if busy else "다시 인쇄", bg=bg,
+                         fg=self.MUTED if busy else self.BLUE, font=(F, 9, "bold"),
+                         cursor="arrow" if busy else "hand2")
+        again.pack(side="right", padx=(0, 6))
+        if not busy:
+            again.bind("<Button-1>", lambda _e, d=d: self._reprint(d))
+        col = tk.Frame(row, bg=bg)
+        col.pack(side="left", fill="x", expand=True)
+        line1 = tk.Frame(col, bg=bg)
+        line1.pack(fill="x")
+        tk.Label(line1, text=f"{d.get('printedBy') or '사무실 PC'} 인쇄", bg=bg, fg=self.INK,
+                 font=(F, 10, "bold"), anchor="w").pack(side="left")
+        tk.Label(line1, text=f"  {when}", bg=bg, fg=self.MUTED, font=(F, 8), anchor="w").pack(side="left", pady=(2, 0))
+        tk.Label(col, text=f"'{d.get('company')}' 지시서 · 요청 {d.get('worker') or '현장'}", bg=bg,
+                 fg="#3f3f46", font=(F, 9), anchor="w").pack(fill="x")
+        tk.Frame(self._done_list, bg="#f4f4f5", height=1).pack(fill="x")
+
     # ── 카톡 자동 보내기 ──
 
     def refresh_kakao_label(self):
@@ -9790,7 +10170,8 @@ class App(tk.Tk):
             t = f"인쇄하면 '{names}'에 전달 · " + ("묻지 않고 바로 보내요" if _get_kakao_no_ask() else "보내기 전에 물어봐요")
             fg = "#3f3f46"
         try:
-            self._kakao_sum_lbl.config(text=t, fg=fg)
+            if self._kakao_sum_lbl is not None:
+                self._kakao_sum_lbl.config(text=t, fg=fg)
         except Exception:
             pass
 
@@ -9853,13 +10234,15 @@ class App(tk.Tk):
                     txt, btn, bg = f"✓ 최신 버전{when}", None, "#52525b"
                 self._upd_bar.config(bg=bg)
                 self._upd_lbl.config(text=txt, bg=bg)
+                self._upd_tools.config(bg=bg)
+                self._dev_btn.config(bg=bg)
                 if btn:
                     latest = ph not in ("available", "failed")
                     self._upd_btn.config(text=btn, fg=bg, state="disabled" if latest else "normal",
                                          disabledforeground="#a1a1aa", bg="#e4e4e7" if latest else "white",
                                          cursor="arrow" if latest else "hand2")
                     if not self._upd_btn.winfo_ismapped():
-                        self._upd_btn.pack(side="right", padx=(0, 20), pady=8)
+                        self._upd_btn.pack(side="right", padx=(0, 8), pady=8, before=self._upd_tools)
                 else:
                     self._upd_btn.pack_forget()
                 if not self._upd_bar.winfo_ismapped():
@@ -9932,6 +10315,12 @@ class App(tk.Tk):
                         self.after(4000, lambda: setattr(self, "_upd_finish", None))
                 elif item[0] == "completions":
                     self._handle_completions(item[1], item[2])
+                elif item[0] == "print_requests":
+                    self._handle_print_requests(item[1], item[2])
+                elif item[0] == "print_result":
+                    self._on_print_result(item[1], item[2])
+                elif item[0] == "print_result_local":
+                    self._on_reprint_result(item[1], item[2], item[3])
         except Exception:
             pass
         self.after(100, self._poll_queue)
@@ -9939,7 +10328,8 @@ class App(tk.Tk):
     # ── watcher startup ──
 
     def start_watcher(self):
-        self.set_status("starting", "Illustrator와 FlexSign을 확인하고 있습니다")
+        # 시작 확인 문구(노란 띠)는 뺌(사용자 2026-12-15: 필요 없음) — 확인 자체는 뒤에서 조용히
+        self.set_status("starting", "")
 
         def _run():
             if not check_prerequisites():
@@ -9993,6 +10383,7 @@ class App(tk.Tk):
 
             # 작업 완료 알림 — 휴대폰 [작업완료]·QR 완료를 5초마다 확인 → 오른쪽 아래 팝업 + '작업 완료' 목록.
             start_completion_alert_loop()
+
 
             if _TAKEOVER["pid"]:
                 _ui_queue.put(("upd_finish", 100))

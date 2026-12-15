@@ -78,10 +78,17 @@ class ToastManager:
         return self._logo_img
 
     # ── 공개 ──
-    def show(self, worker: str, company: str, on_click=None, message: str | None = None, kind: str = "done"):
+    def show(self, worker: str, company: str, on_click=None, message: str | None = None, kind: str = "done",
+             action_text: str | None = None, on_action=None, sticky: bool = False):
+        """kind: done(작업 완료)·undo(완료 취소)·print(인쇄 요청)·info(그냥 알림).
+        action_text/on_action: 오른쪽 아래 버튼(예: [인쇄하기]). sticky: 누가 닫을 때까지 안 사라짐.
+        돌려주는 창은 close(win) 로 밖에서 닫을 수 있다(다른 PC 가 인쇄하면 닫기용)."""
         if len(self.active) >= MAX_VISIBLE:
-            self._close(self.active[0], fast=True)
-        win = self._build(worker, company, on_click, message, kind)
+            # 꽉 차면 안 붙잡는(=sticky 아닌) 것부터 밀어냄
+            victim = next((w for w in self.active if not getattr(w, "_sticky", False)), self.active[0])
+            self._close(victim, fast=True)
+        win = self._build(worker, company, on_click, message, kind, action_text, on_action)
+        win._sticky = sticky
         self.active.append(win)
         self._layout()
         _no_activate(win)
@@ -91,10 +98,30 @@ class ToastManager:
             ctypes.windll.user32.SetWindowPos(int(win.wm_frame(), 16), -1, 0, 0, 0, 0, 0x0002 | 0x0001 | 0x0010 | 0x0040)
         except Exception:
             pass
-        self._fade(win, 0.0, 1.0, FADE_IN_MS, lambda: self._schedule_hide(win))
+        self._fade(win, 0.0, 1.0, FADE_IN_MS, (lambda: None) if sticky else (lambda: self._schedule_hide(win)))
+        return win
+
+    def close(self, win):
+        try:
+            if win is not None and win in self.active:
+                self._close(win)
+        except Exception:
+            pass
+
+    def set_action(self, win, text: str, enabled: bool = True):
+        """버튼 글자 바꾸기(예: '인쇄 중…')."""
+        try:
+            b = getattr(win, "_action_btn", None)
+            if b is not None:
+                b.config(text=text, state="normal" if enabled else "disabled",
+                         cursor="hand2" if enabled else "arrow")
+                win._action_enabled = enabled
+        except Exception:
+            pass
 
     # ── 화면 ──
-    def _build(self, worker: str, company: str, on_click, message, kind: str = "done"):
+    def _build(self, worker: str, company: str, on_click, message, kind: str = "done",
+               action_text: str | None = None, on_action=None):
         bg, line = "#ffffff", "#e3e3e6"
         win = tk.Toplevel(self.root)
         win.withdraw()
@@ -116,8 +143,12 @@ class ToastManager:
         else:
             tk.Label(top, text="●", bg=bg, fg="#16a34a", font=(FONT, 7)).pack(side="left")
         undo = kind == "undo"
-        tk.Label(top, text=" HD사인 완료 취소" if undo else " HD사인 작업 완료", bg=bg,
-                 fg="#ea580c" if undo else "#8b8b93", font=(FONT, 8, "bold" if undo else "normal")).pack(side="left")
+        head, head_fg, head_bold = {
+            "undo": (" HD사인 완료 취소", "#ea580c", True),
+            "print": (" HD사인 인쇄 요청", "#2563eb", True),
+            "info": (" HD사인", "#8b8b93", False),
+        }.get(kind, (" HD사인 작업 완료", "#8b8b93", False))
+        tk.Label(top, text=head, bg=bg, fg=head_fg, font=(FONT, 8, "bold" if head_bold else "normal")).pack(side="left")
         close = tk.Label(top, text="✕", bg=bg, fg="#b4b4bb", font=(FONT, 8), cursor="hand2")
         close.pack(side="right")
         tk.Label(top, text="지금", bg=bg, fg="#b4b4bb", font=(FONT, 8)).pack(side="right", padx=(0, 8))
@@ -127,14 +158,39 @@ class ToastManager:
         color = _AVATAR_COLORS[sum(map(ord, name)) % len(_AVATAR_COLORS)]
         av = tk.Canvas(card, width=44, height=44, bg=bg, highlightthickness=0, bd=0)
         av.place(x=14, y=33)
+        if kind == "print":
+            color = "#2563eb"
         av.create_oval(1, 1, 43, 43, fill=color, outline=color)
-        av.create_text(22, 22, text=name[0], fill="white", font=(FONT, 14, "bold"))
+        av.create_text(22, 22, text="🖨" if kind == "print" else name[0], fill="white",
+                       font=(FONT, 13 if kind == "print" else 14, "bold"))
 
+        text_w = W - 90 - (86 if action_text else 0)
         tk.Label(card, text=name, bg=bg, fg="#18181b", font=(FONT, 10, "bold"), anchor="w").place(
-            x=68, y=32, width=W - 90, height=22)
+            x=68, y=32, width=text_w, height=22)
         msg = message or f"'{company or '거래처 미상'}' 완료했습니다"
         tk.Label(card, text=msg, bg=bg, fg="#52525b", font=(FONT, 9), anchor="w").place(
-            x=68, y=55, width=W - 90, height=20)
+            x=68, y=55, width=text_w, height=20)
+
+        win._action_btn = None
+        win._action_enabled = True
+        if action_text:
+            btn = tk.Label(card, text=action_text, bg="#2563eb", fg="white", font=(FONT, 9, "bold"),
+                           cursor="hand2", padx=10, pady=6)
+            btn.place(x=W - 2 - 14 - 80, y=40, width=80, height=32)
+
+            def act(_e=None):
+                if not win._action_enabled:
+                    return "break"
+                if on_action:
+                    try:
+                        on_action(win)
+                    except Exception:
+                        pass
+                return "break"
+            btn.bind("<Button-1>", act)
+            btn.bind("<Enter>", lambda _e: win._action_enabled and btn.config(bg="#1d4ed8"))
+            btn.bind("<Leave>", lambda _e: win._action_enabled and btn.config(bg="#2563eb"))
+            win._action_btn = btn
 
         def click(_e=None):
             self._close(win, fast=True)
@@ -145,7 +201,7 @@ class ToastManager:
                     pass
 
         def bind_all(w):
-            if w is close:
+            if w is close or w is win._action_btn:
                 return
             w.bind("<Button-1>", click)
             w.configure(cursor="hand2")
@@ -156,7 +212,9 @@ class ToastManager:
         close.bind("<Button-1>", lambda _e: self._close(win, fast=True))
         # 마우스 올리면 안 사라지고 기다림
         win.bind("<Enter>", lambda _e: setattr(win, "_hover", True))
-        win.bind("<Leave>", lambda _e: (setattr(win, "_hover", False), self._schedule_hide(win, 1200)))
+        win.bind("<Leave>", lambda _e: (setattr(win, "_hover", False),
+                                        None if win._sticky else self._schedule_hide(win, 1200)))
+        win._sticky = False
         win._hover = False
         win._closing = False
         win._after = None

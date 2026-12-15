@@ -326,6 +326,12 @@ function WorkStatusDetailModal({ card, hasPrev, hasNext, onPrev, onNext, onClose
         index={lightboxIndex}
         onClose={() => setLightboxIndex(null)}
         onIndexChange={setLightboxIndex}
+        context={{
+          company: order.clientCompanyName,
+          title: order.title,
+          dueDate: order.dueDate,
+          dueTime: order.dueTime,
+        }}
       />
     </>
   );

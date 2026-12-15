@@ -12,6 +12,12 @@ import { getStoredWorker, setStoredWorker } from '../../data/workerStorage.js';
 import CompletionConfirmModal from '../../components/common/CompletionConfirmModal.jsx';
 import { compressImage } from '../../utils/compressImage.js';
 import {
+    sendPrintRequest,
+    cancelPrintRequest,
+    getTrackedPrintRequest,
+    subscribePrintRequests,
+} from '../../utils/printRequest.js';
+import {
     peekDetail,
     rememberDetail,
     prefetchSiblingByOrderNumber,
@@ -181,6 +187,32 @@ export default function WorksheetViewer() {
     // 지시서 자체(현재 페이지) 카톡 공유 — 캔버스를 JPEG 로 만들어 navigator.share files API 로.
     const [sharingWorksheet, setSharingWorksheet] = useState(false);
     const [worksheetShareToast, setWorksheetShareToast] = useState('');
+    // 사무실 인쇄 요청(사용자 2026-12-15) — 보내면 사무실 워처에 팝업, 누가 [인쇄하기] 누르면 알림.
+    const [printSending, setPrintSending] = useState(false);
+    const [printToast, setPrintToast] = useState(null); // { kind:'info'|'ok'|'error', text, cancelFor? }
+    const [, setPrintTick] = useState(0);
+    const printToastTimer = useRef(null);
+    const showPrintToast = useCallback((t, ms = 6000) => {
+        clearTimeout(printToastTimer.current);
+        setPrintToast(t);
+        if (t && ms) printToastTimer.current = setTimeout(() => setPrintToast(null), ms);
+    }, []);
+    useEffect(() => () => clearTimeout(printToastTimer.current), []);
+    useEffect(() => subscribePrintRequests((evt) => {
+        setPrintTick((n) => n + 1);
+        const label = evt.req?.label || evt.orderNumber;
+        if (evt.type === 'printed') {
+            try { navigator.vibrate?.(200); } catch { /* 진동 없는 폰 */ }
+            showPrintToast({
+                kind: 'ok',
+                text: `🖨 '${label}' 지시서 인쇄됐어요${evt.req?.printedBy ? ` (${evt.req.printedBy})` : ''} — 사무실에서 가져가세요`,
+            }, 15000);
+        } else if (evt.type === 'canceled') {
+            showPrintToast({ kind: 'info', text: `'${label}' 인쇄 요청을 취소했어요` }, 4000);
+        } else if (evt.type === 'expired') {
+            showPrintToast({ kind: 'error', text: `'${label}' 인쇄 요청이 하루 동안 처리되지 않아 취소됐어요` }, 8000);
+        }
+    }), [showPrintToast]);
 
     const requestPdfQualityForScale = useCallback((scale) => {
         const nextScale = getPdfQualityScale(scale);
@@ -918,6 +950,48 @@ export default function WorksheetViewer() {
         }
     };
 
+    // [인쇄] — 사무실 프린터로 1장 요청. 이미 대기 중이면 새로 안 보내고 안내(+취소).
+    const handlePrintRequest = async () => {
+        if (printSending || !orderNumber) return;
+        const cur = getTrackedPrintRequest(orderNumber);
+        if (cur && cur.status === 'PENDING') {
+            showPrintToast({
+                kind: 'info',
+                text: '이미 인쇄 요청했어요 · 사무실 워처에서 [인쇄하기]를 누르면 나와요',
+                cancelFor: orderNumber,
+            }, 8000);
+            return;
+        }
+        setPrintSending(true);
+        try {
+            const r = await sendPrintRequest(orderNumber, {
+                requester: worker || '',
+                source: 'MOBILE',
+                label: detail?.companyName || detail?.title || orderNumber,
+            });
+            showPrintToast({
+                kind: 'info',
+                text: r.alreadyPending
+                    ? '이미 인쇄 요청돼 있어요 · 사무실에서 [인쇄하기]를 누르면 나와요'
+                    : '사무실에 인쇄 요청을 보냈어요 · 인쇄되면 알려드릴게요',
+                cancelFor: orderNumber,
+            }, 8000);
+        } catch (err) {
+            showPrintToast({ kind: 'error', text: err.message || '인쇄 요청을 보내지 못했습니다.' }, 8000);
+        } finally {
+            setPrintSending(false);
+        }
+    };
+    const handlePrintCancel = async (on) => {
+        try {
+            const ok = await cancelPrintRequest(on);
+            if (!ok) showPrintToast({ kind: 'info', text: '이미 사무실에서 인쇄했어요' }, 5000);
+        } catch (err) {
+            showPrintToast({ kind: 'error', text: err.message || '취소하지 못했습니다.' }, 6000);
+        }
+    };
+    const printPending = getTrackedPrintRequest(orderNumber)?.status === 'PENDING';
+
     // [작업완료] — 본인 작업이 끝났음을 신고. 성공해도 이 지시서에 그대로 머물고 버튼만 '완료됨'.
     // confirm 다이얼로그는 호출 측(CompletionConfirmModal) 에서 처리한다.
     const handleWorkerComplete = async () => {
@@ -1051,6 +1125,26 @@ export default function WorksheetViewer() {
                         {detail.dueTime ? ` ${detail.dueTime}` : ''}
                     </div>
                 )}
+                <button
+                    type="button"
+                    className={`wsv-topbar-print${printPending ? ' is-pending' : ''}`}
+                    onClick={handlePrintRequest}
+                    onTouchEnd={tapHandler(handlePrintRequest)}
+                    disabled={printSending || (!detail?.worksheetPdfUrl && !loadingDetail)}
+                    aria-label={printPending ? '사무실 인쇄 요청됨' : '사무실에 인쇄 요청'}
+                    title={printPending ? '인쇄 요청됨 — 사무실에서 누르면 나와요' : '사무실 프린터로 1장 인쇄 요청'}
+                >
+                    {printSending ? (
+                        <span className="wsv-topbar-share-spinner" aria-hidden="true" />
+                    ) : (
+                        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <path d="M6 7V3h8v4" />
+                            <rect x="2.5" y="7" width="15" height="7" rx="1.5" />
+                            <path d="M6 12h8v5H6z" />
+                        </svg>
+                    )}
+                    {printPending && <span className="wsv-topbar-print-dot" aria-hidden="true" />}
+                </button>
                 <button
                     type="button"
                     className="wsv-topbar-share"
@@ -1413,6 +1507,23 @@ export default function WorksheetViewer() {
                 )}
             </div>
             {completeError && <div className="wsv-toast error">{completeError}</div>}
+            {printToast && (
+                <div
+                    className={`wsv-toast wsv-print-toast${printToast.kind === 'error' ? ' error' : ''}${printToast.kind === 'ok' ? ' ok' : ''}`}
+                    onClick={() => showPrintToast(null)}
+                >
+                    <span>{printToast.text}</span>
+                    {printToast.cancelFor && getTrackedPrintRequest(printToast.cancelFor)?.status === 'PENDING' && (
+                        <button
+                            type="button"
+                            className="wsv-print-toast-cancel"
+                            onClick={(e) => { e.stopPropagation(); showPrintToast(null); handlePrintCancel(printToast.cancelFor); }}
+                        >
+                            요청 취소
+                        </button>
+                    )}
+                </div>
+            )}
             {worksheetShareToast && (
                 <div
                     className="wsv-toast"

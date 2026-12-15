@@ -124,6 +124,65 @@ body:has(.wsv-page) {
     line-height: 1;
     letter-spacing: -0.01em;
 }
+/* 사무실 인쇄 요청 — 공유 버튼 옆 38x38. 요청 대기 중이면 파란 점. */
+.wsv-topbar-print {
+    position: relative;
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 38px;
+    height: 38px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.1);
+    color: #fafafa;
+    border: none;
+    cursor: pointer;
+    padding: 0;
+    -webkit-tap-highlight-color: transparent;
+    pointer-events: auto !important;
+    touch-action: manipulation;
+    user-select: none;
+    -webkit-user-select: none;
+    transition: background 0.12s ease;
+}
+.wsv-topbar-print:active { background: rgba(255, 255, 255, 0.2); }
+.wsv-topbar-print:disabled { opacity: 0.4; cursor: not-allowed; }
+.wsv-topbar-print.is-pending { background: rgba(59, 130, 246, 0.25); color: #bfdbfe; }
+.wsv-topbar-print svg { width: 20px; height: 20px; display: block; }
+.wsv-topbar-print-dot {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    width: 8px;
+    height: 8px;
+    border-radius: 999px;
+    background: #60a5fa;
+    box-shadow: 0 0 0 2px #18181b;
+}
+.wsv-print-toast {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+.wsv-print-toast > span { flex: 1; }
+.wsv-print-toast.ok {
+    background: #14532d;
+    color: #dcfce7;
+    border: 1px solid #166534;
+}
+.wsv-print-toast-cancel {
+    flex-shrink: 0;
+    background: rgba(255, 255, 255, 0.14);
+    color: inherit;
+    border: none;
+    border-radius: 8px;
+    padding: 7px 10px;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
 /* 지시서 자체를 카톡 공유 — 38x38 아이콘 버튼. 뒤로 버튼과 톤은 다르게 카톡 옐로우. */
 .wsv-topbar-share {
     flex-shrink: 0;

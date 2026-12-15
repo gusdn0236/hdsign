@@ -135,3 +135,73 @@
     .photo-lightbox-close { top: 8px; right: 8px; background: rgba(0, 0, 0, 0.55); }
     .photo-lightbox-share { top: auto; left: auto; right: 0; bottom: calc(100% + 10px); transform: none; }
 }
+
+/* 사진 왼쪽 '어디 사진인지' 칸(사용자 2026-12-15) — 거래처·납기를 크게. context 있을 때만. */
+.photo-lightbox-backdrop.has-context {
+    padding-left: 320px;
+}
+.photo-lightbox-backdrop.has-context .photo-lightbox-img {
+    max-width: calc(100vw - 320px - 110px);
+}
+.photo-lightbox-context {
+    position: absolute;
+    left: 28px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 270px;
+    max-height: calc(100vh - 160px);
+    overflow: auto;
+    color: #fafafa;
+    text-align: left;
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+}
+.photo-lightbox-context .plc-label {
+    font-size: 13px;
+    font-weight: 600;
+    color: #a1a1aa;
+    letter-spacing: 0.02em;
+    margin-top: 22px;
+}
+.photo-lightbox-context .plc-label:first-child { margin-top: 0; }
+.photo-lightbox-context .plc-company {
+    font-size: 34px;
+    font-weight: 800;
+    line-height: 1.2;
+    margin-top: 4px;
+}
+.photo-lightbox-context .plc-title {
+    font-size: 16px;
+    color: #d4d4d8;
+    margin-top: 8px;
+    line-height: 1.4;
+}
+.photo-lightbox-context .plc-date {
+    font-size: 28px;
+    font-weight: 800;
+    margin-top: 4px;
+    color: #fde68a;
+}
+.photo-lightbox-context .plc-time {
+    font-size: 18px;
+    font-weight: 700;
+}
+.photo-lightbox-context .plc-sub {
+    font-size: 16px;
+    color: #e4e4e7;
+    margin-top: 4px;
+}
+/* 좁은 화면 — 위쪽 띠로 */
+@media (max-width: 900px) {
+    .photo-lightbox-backdrop.has-context { padding-left: 24px; padding-top: 120px; }
+    .photo-lightbox-backdrop.has-context .photo-lightbox-img {
+        max-width: calc(100vw - 160px);
+        max-height: calc(100vh - 260px);
+    }
+    .photo-lightbox-context {
+        top: 18px; left: 20px; right: 20px; width: auto; transform: none;
+    }
+    .photo-lightbox-context .plc-company { font-size: 24px; }
+    .photo-lightbox-context .plc-date { font-size: 20px; }
+    .photo-lightbox-context .plc-label { margin-top: 6px; }
+}

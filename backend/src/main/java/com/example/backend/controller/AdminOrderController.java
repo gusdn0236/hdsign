@@ -62,6 +62,7 @@ public class AdminOrderController {
     private final OrderArchiveService orderArchiveService;
     private final StorageUsageService storageUsageService;
     private final JdbcTemplate jdbcTemplate;
+    private final com.example.backend.service.PrintRequestQueries printRequestQueries;
     private final com.example.backend.service.WorksheetPushNotifier worksheetPushNotifier;
 
     // 명세서 작성 잠금 TTL — 마지막 하트비트로부터 이 시간이 지나면 stale(자동 만료)로 본다.
@@ -200,8 +201,15 @@ public class AdminOrderController {
     // 워처 '작업 완료' 알림 v2 — 완료(DONE) + 완료취소(UNDO) 기록. 응답 모양은 위 recent 와 같고 type 만 추가.
     // 위 /worker-completions/recent 는 아직 업데이트 안 한 워처용으로 남겨 둠.
     @GetMapping("/worker-completion-events/recent")
-    public ResponseEntity<Map<String, Object>> recentWorkerCompletionEvents(@RequestParam(required = false) Long afterId) {
+    public ResponseEntity<Map<String, Object>> recentWorkerCompletionEvents(
+            @RequestParam(required = false) Long afterId,
+            // 인쇄 요청(2026-12-15) — 워처가 같은 조회에 얹어 받음(HTTP 요청 수 안 늘리게). 옛 워처는 안 보내서 영향 없음.
+            @RequestParam(required = false, defaultValue = "false") boolean print,
+            @RequestParam(required = false) Long printAfter) {
         Map<String, Object> body = new HashMap<>();
+        if (print) {
+            body.put("print", printRequestQueries.snapshot(printAfter));
+        }
         if (afterId == null) {
             body.put("lastId", jdbcTemplate.queryForObject(
                     "SELECT COALESCE(MAX(id), 0) FROM worker_completion_events", Long.class));

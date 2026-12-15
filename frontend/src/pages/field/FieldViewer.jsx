@@ -5,6 +5,12 @@ import { safeFileName } from '../../utils/shareImage.js';
 import { fetchCompletedPages, fetchCompletedPage, appendUnique } from '../../utils/completedPages.js';
 import { ALL_WORKERS, matchesWorker } from '../../data/workers.js';
 import { getStoredWorker as readWorker, setStoredWorker as writeWorker } from '../../data/workerStorage.js';
+import {
+    sendPrintRequest,
+    cancelPrintRequest,
+    getTrackedPrintRequest,
+    subscribePrintRequests,
+} from '../../utils/printRequest.js';
 import './FieldViewer.css';
 
 // 현장 PC 사이드바 뷰어 — Chrome --app=https://.../field 로 띄워 화면 한쪽에 박아두는 용도.
@@ -261,10 +267,60 @@ export default function FieldViewer() {
         };
     }, [fetchList]);
 
-    const showToast = useCallback((kind, text, ms = 4000) => {
-        setToast({ kind, text });
-        window.setTimeout(() => setToast(null), ms);
+    const toastTimerRef = useRef(null);
+    const showToast = useCallback((kind, text, ms = 4000, action = null) => {
+        window.clearTimeout(toastTimerRef.current);
+        setToast({ kind, text, action });
+        toastTimerRef.current = window.setTimeout(() => setToast(null), ms);
     }, []);
+
+    // 사무실 인쇄 요청(사용자 2026-12-15) — [🖨] 누르면 사무실 워처에 팝업, 누가 [인쇄하기] 누르면 여기 알림.
+    const [printSending, setPrintSending] = useState(null); // 보내는 중인 orderNumber
+    const [, setPrintTick] = useState(0);
+    useEffect(() => subscribePrintRequests((evt) => {
+        setPrintTick((n) => n + 1);
+        const label = evt.req?.label || evt.orderNumber;
+        if (evt.type === 'printed') {
+            showToast('success', `🖨 '${label}' 지시서 인쇄됐어요${evt.req?.printedBy ? ` (${evt.req.printedBy})` : ''} — 사무실에서 가져가세요`, 15000);
+        } else if (evt.type === 'canceled') {
+            showToast('warn', `'${label}' 인쇄 요청을 취소했어요`, 4000);
+        } else if (evt.type === 'expired') {
+            showToast('error', `'${label}' 인쇄 요청이 하루 동안 처리되지 않아 취소됐어요`, 8000);
+        }
+    }), [showToast]);
+    const handlePrintRequest = async (it) => {
+        const on = it.orderNumber;
+        if (!on || printSending) return;
+        const cancelAction = { label: '요청 취소', on, run: () => handlePrintCancel(on) };
+        if (getTrackedPrintRequest(on)?.status === 'PENDING') {
+            showToast('warn', '이미 인쇄 요청했어요 · 사무실 워처에서 [인쇄하기]를 누르면 나와요', 8000, cancelAction);
+            return;
+        }
+        setPrintSending(on);
+        try {
+            const r = await sendPrintRequest(on, {
+                requester: worker || '',
+                source: 'FIELD',
+                label: it.companyName || it.title || on,
+            });
+            showToast('success', r.alreadyPending
+                ? '이미 인쇄 요청돼 있어요 · 사무실에서 [인쇄하기]를 누르면 나와요'
+                : '사무실에 인쇄 요청을 보냈어요 · 인쇄되면 알려드릴게요', 8000, cancelAction);
+        } catch (err) {
+            showToast('error', err.message || '인쇄 요청을 보내지 못했습니다.', 8000);
+        } finally {
+            setPrintSending(null);
+        }
+    };
+    const handlePrintCancel = async (on) => {
+        setToast(null);
+        try {
+            const ok = await cancelPrintRequest(on);
+            if (!ok) showToast('warn', '이미 사무실에서 인쇄했어요', 5000);
+        } catch (err) {
+            showToast('error', err.message || '취소하지 못했습니다.', 6000);
+        }
+    };
 
     // '내 지시서만 보기' 가 켜져 있고 담당자가 설정돼 있을 때만 본인 슬롯에 잡힌 것만 보여준다.
     // 끄면(또는 담당자 미설정) 전 부서 전체가 다 보인다.
@@ -916,6 +972,27 @@ export default function FieldViewer() {
                                         >
                                             {openingDir ? '여는 중…' : '폴더열기'}
                                         </button>
+                                        {it.worksheetPdfUrl && (() => {
+                                            const pending = getTrackedPrintRequest(it.orderNumber)?.status === 'PENDING';
+                                            const sending = printSending === it.orderNumber;
+                                            return (
+                                                <button
+                                                    type="button"
+                                                    className={`fv-btn fv-btn-print${pending ? ' is-pending' : ''}`}
+                                                    onClick={(e) => { e.stopPropagation(); handlePrintRequest(it); }}
+                                                    disabled={sending}
+                                                    title={pending ? '인쇄 요청됨 — 사무실에서 [인쇄하기]를 누르면 나와요' : '사무실 프린터로 1장 인쇄 요청'}
+                                                    aria-label="사무실에 인쇄 요청"
+                                                >
+                                                    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                                        <path d="M6 7V3h8v4" />
+                                                        <rect x="2.5" y="7" width="15" height="7" rx="1.5" />
+                                                        <path d="M6 12h8v5H6z" />
+                                                    </svg>
+                                                    <span>{sending ? '보내는 중…' : pending ? '요청됨' : '인쇄'}</span>
+                                                </button>
+                                            );
+                                        })()}
                                         {it.worksheetPdfUrl && (
                                             <KakaoShareButton
                                                 className="fv-btn-share"
@@ -974,6 +1051,11 @@ export default function FieldViewer() {
             {toast && (
                 <div className={`fv-toast fv-toast-${toast.kind}`} role="status">
                     {toast.text}
+                    {toast.action && getTrackedPrintRequest(toast.action.on)?.status === 'PENDING' && (
+                        <button type="button" className="fv-toast-action" onClick={toast.action.run}>
+                            {toast.action.label}
+                        </button>
+                    )}
                 </div>
             )}
 
