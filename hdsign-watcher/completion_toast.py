@@ -193,7 +193,8 @@ class ToastManager:
             win._action_btn = btn
 
         def click(_e=None):
-            self._close(win, fast=True)
+            if not win._sticky:  # 인쇄 요청 팝업은 본문 눌러 미리보기 봐도 그대로(버튼 눌러야 닫힘)
+                self._close(win, fast=True)
             if on_click:
                 try:
                     on_click()

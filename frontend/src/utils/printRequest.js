@@ -1,6 +1,8 @@
 // 지시서 인쇄 요청(사용자 2026-12-15) — 현장 프로그램·모바일 지시서 공용.
 // [인쇄 요청] → 서버에 쌓임 → 사무실 워처에 팝업 → 누가 [인쇄하기] 누르면 그 PC 프린터로 1장.
 // 요청한 화면은 몇 초마다 상태를 물어 '인쇄됐어요' 알림을 띄운다(다른 지시서로 넘어가도 계속 지켜봄).
+import { ensurePrintPushEndpoint } from './push.js';
+
 const BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8080';
 
 const POLL_MS = 3000;
@@ -79,12 +81,14 @@ function ensurePolling() {
  * @returns {Promise<{id, status, alreadyPending}>}
  */
 export async function sendPrintRequest(orderNumber, { requester, source, label } = {}) {
+    // 인쇄 완료 알림용 — 처음이면 '알림 허용?' 한 번(이 함수는 버튼 누른 직후 바로 불려야 아이폰도 창이 뜸)
+    const pushEndpoint = await ensurePrintPushEndpoint();
     const res = await fetch(
         `${BASE_URL}/api/public/worksheets/${encodeURIComponent(orderNumber)}/print-request`,
         {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ requester: requester || '', source: source || 'MOBILE' }),
+            body: JSON.stringify({ requester: requester || '', source: source || 'MOBILE', pushEndpoint }),
         },
     );
     const body = await res.json().catch(() => ({}));

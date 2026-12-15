@@ -79,6 +79,7 @@ public class WorksheetPushNotifier {
             boolean shouldSend = switch (sub.getMode()) {
                 case ALL -> true;
                 case MINE -> WorkerSlots.matchesWorker(slots, sub.getWorker());
+                case PRINT -> false; // 인쇄 완료 알림만 받기로 한 기기
             };
             if (!shouldSend) continue;
 

@@ -3016,6 +3016,30 @@ def print_worksheet_from_url(pdf_url: str, order_number: str | None) -> tuple[bo
     return True, ""
 
 
+_PREVIEW_BOX = (460, 330)  # 미리보기 그림 최대 크기 — 워처 창(440x640)의 절반쯤
+
+
+def render_worksheet_preview(order_number: str, box=_PREVIEW_BOX):
+    """지시서 첫 장을 box 안에 맞춰 그림(PIL) 으로. 백엔드 프록시로 받음(R2 직접은 403·한글 경로)."""
+    if fitz is None:
+        raise RuntimeError("미리보기 라이브러리(pymupdf) 없음")
+    url = _safe_url(f"{API_BASE}/api/public/worksheets/{quote(order_number, safe='')}/pdf")
+    req = urllib.request.Request(url, method="GET", headers={"User-Agent": "Mozilla/5.0 HDSignWatcher"})
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        data = resp.read()
+    doc = fitz.open(stream=data, filetype="pdf")
+    try:
+        page = doc[0]
+        pw, ph = max(1.0, float(page.rect.width)), max(1.0, float(page.rect.height))
+        zoom = min(box[0] / pw, box[1] / ph) * 2  # 2배로 그린 뒤 줄여 글자 또렷하게
+        pix = page.get_pixmap(matrix=fitz.Matrix(zoom, zoom), alpha=False)
+        pil = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
+    finally:
+        doc.close()
+    pil.thumbnail(box, Image.LANCZOS)
+    return pil
+
+
 def worksheet_pdf_url_for(order_number: str) -> str | None:
     """기록에서 [다시 인쇄] 할 때 — 서버에서 그 지시서 PDF 주소만."""
     try:
@@ -9401,6 +9425,7 @@ class App(tk.Tk):
         self._print_busy: set = set()
         self._print_popped: set = set()
         self._print_known: set = self._load_print_known()
+        self._preview_win = None  # 지시서 미리보기 창(하나만)
         self._build_ui()
         if _TAKEOVER["pid"]:
             # 무중단 업데이트로 켜진 새 창 — 맨 앞에 '팍' 뜨지 않게(사용자 2026-11-26: 잘못 누를 수 있음).
@@ -9771,6 +9796,7 @@ class App(tk.Tk):
                 "worker": (it.get("worker") or "").strip() or "직원",
                 "company": (it.get("clientCompanyName") or "").strip() or "거래처 미상",
                 "orderId": it.get("orderId"),
+                "orderNumber": it.get("orderNumber"),
                 "at": it.get("completedAt") or time.strftime("%Y-%m-%dT%H:%M:%S"),
                 "seen": False,
             })
@@ -9864,7 +9890,8 @@ class App(tk.Tk):
         who = (it.get("requester") or "").strip() or "현장"
         where = "현장 PC" if (it.get("source") or "") == "FIELD" else "휴대폰"
         win = self._toasts.show(
-            f"{who} · {where}", self._print_company(it), None,
+            f"{who} · {where}", self._print_company(it),
+            lambda it=it, rid=rid: self._open_preview(it.get("orderNumber"), self._print_company(it), rid),
             f"'{self._print_company(it)}' 지시서 인쇄",
             kind="print", action_text="인쇄하기",
             on_action=lambda w, rid=rid: self._start_print(rid), sticky=True)
@@ -9912,6 +9939,109 @@ class App(tk.Tk):
             if rid in self._print_pending:
                 self._show_print_toast(self._print_pending[rid])
         self._refresh_done()
+
+    # ── 지시서 미리보기(사용자 2026-12-15) — 워처 옆에 절반 크기로 펼쳐서 뭔지 보고 뽑게 ──
+
+    def _close_preview(self):
+        w = self._preview_win
+        self._preview_win = None
+        try:
+            if w is not None and w.winfo_exists():
+                w.destroy()
+        except Exception:
+            pass
+
+    def _open_preview(self, order_number: str | None, company: str = "", rid=None):
+        if not order_number:
+            return
+        w = self._preview_win
+        if w is not None:
+            try:
+                same = w.winfo_exists() and w._order == order_number
+            except Exception:
+                same = False
+            self._close_preview()
+            if same:
+                return  # 같은 걸 또 누르면 접기
+        F = "맑은 고딕"
+        bw, bh = _PREVIEW_BOX
+        w = tk.Toplevel(self)
+        w.title(f"미리보기 — {company or order_number}")
+        w.configure(bg="#18181b")
+        w.resizable(False, False)
+        w.transient(self)
+        w._order = order_number
+        w._rid = rid
+        w._hd_not_dialog = True  # 업데이트를 막는 '열린 대화창'으로 안 봄
+        try:
+            w.iconbitmap(str(resource_path("hdsign_worksheet.ico")))
+        except Exception:
+            pass
+        head = tk.Frame(w, bg="#18181b")
+        head.pack(fill="x", padx=14, pady=(10, 6))
+        tk.Label(head, text=company or "거래처 미상", bg="#18181b", fg="white",
+                 font=(F, 12, "bold"), anchor="w").pack(side="left")
+        tk.Label(head, text=f"  {order_number}", bg="#18181b", fg="#a1a1aa",
+                 font=(F, 8), anchor="w").pack(side="left", pady=(3, 0))
+        holder = tk.Frame(w, bg="#27272a", width=bw, height=bh)  # 그림 자리 고정(픽셀)
+        holder.pack(padx=14)
+        holder.pack_propagate(False)
+        img = tk.Label(holder, text="불러오는 중…", bg="#27272a", fg="#d4d4d8", font=(F, 10))
+        img.pack(fill="both", expand=True)
+        w._img_lbl = img
+        bar = tk.Frame(w, bg="#18181b")
+        bar.pack(fill="x", padx=14, pady=10)
+        close = tk.Label(bar, text="닫기", bg="#3f3f46", fg="white", font=(F, 9, "bold"),
+                         padx=14, pady=5, cursor="hand2")
+        close.pack(side="right")
+        close.bind("<Button-1>", lambda _e: self._close_preview())
+        if rid is not None and rid in self._print_pending:
+            pr = tk.Label(bar, text="인쇄하기", bg=self.BLUE, fg="white", font=(F, 9, "bold"),
+                          padx=14, pady=5, cursor="hand2")
+            pr.pack(side="right", padx=(0, 8))
+
+            def _go(_e=None, rid=rid):
+                self._close_preview()
+                self._start_print(rid)
+            pr.bind("<Button-1>", _go)
+        w.bind("<Escape>", lambda _e: self._close_preview())
+        w.protocol("WM_DELETE_WINDOW", self._close_preview)
+        # 워처 오른쪽에 붙여서(자리 없으면 왼쪽)
+        try:
+            self.update_idletasks()
+            ww, wh = bw + 28, bh + 100
+            x = self.winfo_rootx() + self.winfo_width() + 8
+            if x + ww > self.winfo_screenwidth():
+                x = max(0, self.winfo_rootx() - ww - 16)
+            y = max(0, self.winfo_rooty())
+            w.geometry(f"+{x}+{y}")
+        except Exception:
+            pass
+        self._preview_win = w
+        token = uuid.uuid4().hex
+        w._token = token
+
+        def _run():
+            try:
+                pil = render_worksheet_preview(order_number)
+                _ui_queue.put(("preview_ready", token, pil, None))
+            except Exception as e:
+                ui_log(f"미리보기 실패({order_number}): {e}")
+                _ui_queue.put(("preview_ready", token, None, str(e)))
+        threading.Thread(target=_run, daemon=True).start()
+
+    def _on_preview_ready(self, token, pil, err):
+        w = self._preview_win
+        try:
+            if w is None or not w.winfo_exists() or w._token != token:
+                return
+            if pil is None:
+                w._img_lbl.config(text=f"미리보기를 못 불러왔어요\n{(err or '')[:60]}", fg="#fca5a5")
+                return
+            w._photo = ImageTk.PhotoImage(pil, master=w)
+            w._img_lbl.config(image=w._photo, text="")
+        except Exception:
+            pass
 
     def _reprint(self, d: dict):
         """기록 줄 [다시 인쇄] — 서버 요청 없이 이 PC 에서 바로 1장 더."""
@@ -10047,6 +10177,10 @@ class App(tk.Tk):
         btn.pack(side="right", padx=(4, 10))
         if not busy:
             btn.bind("<Button-1>", lambda _e, rid=rid: self._start_print(rid))
+        pv = tk.Label(row, text="미리보기", bg=bg, fg=self.BLUE, font=(F, 9, "bold"), cursor="hand2")
+        pv.pack(side="right", padx=(4, 6))
+        pv.bind("<Button-1>", lambda _e, it=it, rid=rid: self._open_preview(
+            it.get("orderNumber"), self._print_company(it), rid))
         col = tk.Frame(row, bg=bg)
         col.pack(side="left", fill="x", expand=True)
         line1 = tk.Frame(col, bg=bg)
@@ -10096,6 +10230,11 @@ class App(tk.Tk):
         go = tk.Label(right, text="보기 ›", bg=base_bg, fg=self.BLUE if not seen else self.MUTED,
                       font=(F, 9, "bold"), cursor="hand2")
         go.pack(side="right", padx=(0, 6))
+        pv = None
+        if d.get("orderNumber"):
+            pv = tk.Label(right, text="미리보기", bg=base_bg, fg=self.BLUE if not seen else self.MUTED,
+                          font=(F, 9, "bold"), cursor="hand2")
+            pv.pack(side="right", padx=(0, 8))
 
         col = tk.Frame(row, bg=base_bg)
         col.pack(side="left", fill="x", expand=True)
@@ -10118,7 +10257,7 @@ class App(tk.Tk):
         sep = tk.Frame(self._done_list, bg="#f4f4f5", height=1)
         sep.pack(fill="x")
 
-        paint = [row, av, right, close, go, col, line1, nm, tm, ms]
+        paint = [row, av, right, close, go, col, line1, nm, tm, ms] + ([pv] if pv else [])
 
         def set_bg(c):
             for w in paint:
@@ -10130,8 +10269,10 @@ class App(tk.Tk):
         for w in paint + [bar] + ([tag] if tag else []):
             w.bind("<Enter>", lambda _e: set_bg(hover_bg), add="+")
             w.bind("<Leave>", lambda _e: set_bg(base_bg), add="+")
-            if w is not close:
+            if w is not close and w is not pv:
                 w.bind("<Button-1>", lambda _e, d=d: self._open_done(d))
+        if pv is not None:
+            pv.bind("<Button-1>", lambda _e, d=d: self._open_preview(d.get("orderNumber"), d.get("company") or ""))
 
     def _render_print_record_row(self, d: dict, today: str):
         """인쇄 기록 — '누가(어느 PC) 인쇄했는지'. [다시 인쇄] 는 이 PC 에서 바로 1장 더."""
@@ -10161,6 +10302,10 @@ class App(tk.Tk):
         again.pack(side="right", padx=(0, 6))
         if not busy:
             again.bind("<Button-1>", lambda _e, d=d: self._reprint(d))
+        if d.get("orderNumber"):
+            pv = tk.Label(right, text="미리보기", bg=bg, fg=self.BLUE, font=(F, 9, "bold"), cursor="hand2")
+            pv.pack(side="right", padx=(0, 8))
+            pv.bind("<Button-1>", lambda _e, d=d: self._open_preview(d.get("orderNumber"), d.get("company") or ""))
         col = tk.Frame(row, bg=bg)
         col.pack(side="left", fill="x", expand=True)
         line1 = tk.Frame(col, bg=bg)
@@ -10337,6 +10482,8 @@ class App(tk.Tk):
                     self._handle_print_requests(item[1], item[2])
                 elif item[0] == "print_result":
                     self._on_print_result(item[1], item[2])
+                elif item[0] == "preview_ready":
+                    self._on_preview_ready(item[1], item[2], item[3])
                 elif item[0] == "print_result_local":
                     self._on_reprint_result(item[1], item[2], item[3])
         except Exception:

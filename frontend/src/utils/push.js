@@ -104,3 +104,37 @@ export async function applyPushMode(mode, worker) {
         return { ok: false, mode: 'off', message: '알림 구독 중 오류가 발생했습니다.' };
     }
 }
+
+// 인쇄 완료 알림(2026-12-15) — [인쇄 요청] 누를 때 부름(사용자 터치 안이라 아이폰도 권한 창이 뜸).
+// 처음 한 번만 "알림 허용?" — 허용하면 이 기기를 'PRINT'(인쇄 완료 알림만)로 등록하고 주소를 돌려줌.
+// 이미 변경 알림(전체/내 것)을 켠 기기는 그대로 두고 주소만. 지원 안 함·거절이면 null(화면 팝업만).
+export async function ensurePrintPushEndpoint() {
+    try {
+        if (!isPushSupported()) return null;
+        if (Notification.permission === 'denied') return null;
+        if (Notification.permission === 'default') {
+            const p = await Notification.requestPermission();
+            if (p !== 'granted') return null;
+        }
+        const reg = await navigator.serviceWorker.ready;
+        let sub = await reg.pushManager.getSubscription();
+        if (!sub) {
+            sub = await reg.pushManager.subscribe({
+                userVisibleOnly: true,
+                applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY),
+            });
+        }
+        const stored = getStoredPushMode();
+        if (stored !== 'all' && stored !== 'mine') {
+            // 서버 등록(있으면 갱신) — 서버는 이미 ALL/MINE 인 기기를 PRINT 로 낮추지 않는다
+            await fetch(`${BASE_URL}/api/public/push-subscriptions`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ ...sub.toJSON(), mode: 'PRINT', worker: null }),
+            }).catch(() => {});
+        }
+        return sub.endpoint || null;
+    } catch {
+        return null;
+    }
+}

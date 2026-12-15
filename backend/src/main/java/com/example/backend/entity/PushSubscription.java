@@ -57,7 +57,9 @@ public class PushSubscription {
     private LocalDateTime lastSuccessAt;
 
     public enum Mode {
-        ALL, MINE
+        ALL, MINE,
+        // 인쇄 완료 알림만(2026-12-15) — [인쇄 요청] 누를 때 알림 허용만 받은 기기. 지시서 변경 알림은 안 감.
+        PRINT
         // OFF 는 별도 상태로 저장하지 않고 구독 row 자체를 삭제한다(= 발송 대상에서 자동 제외).
     }
 }

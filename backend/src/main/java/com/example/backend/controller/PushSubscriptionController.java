@@ -69,7 +69,7 @@ public class PushSubscriptionController {
         try {
             mode = PushSubscription.Mode.valueOf(modeRaw);
         } catch (IllegalArgumentException e) {
-            return ResponseEntity.badRequest().body(Map.of("message", "mode 는 ALL 또는 MINE 이어야 합니다."));
+            return ResponseEntity.badRequest().body(Map.of("message", "mode 는 ALL·MINE·PRINT 중 하나여야 합니다."));
         }
 
         String worker = body.get("worker") instanceof String s && !s.isBlank() ? s.trim() : null;
@@ -81,6 +81,11 @@ public class PushSubscriptionController {
                 PushSubscription.builder().endpoint(endpoint).createdAt(LocalDateTime.now()).build());
         sub.setP256dh(p256dh);
         sub.setAuth(auth);
+        // 인쇄 요청에서 온 PRINT 등록은 이미 변경 알림(ALL/MINE)을 켠 기기를 낮추지 않는다
+        if (mode == PushSubscription.Mode.PRINT && sub.getMode() != null && sub.getMode() != PushSubscription.Mode.PRINT) {
+            mode = sub.getMode();
+            worker = sub.getWorker();
+        }
         sub.setMode(mode);
         sub.setWorker(worker);
         repository.save(sub);

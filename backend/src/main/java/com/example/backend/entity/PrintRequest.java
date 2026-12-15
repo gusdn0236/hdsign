@@ -64,6 +64,10 @@ public class PrintRequest {
     @Column(name = "printed_by", length = 100)
     private String printedBy;
 
+    /** 요청한 기기의 웹푸시 주소(알림 켠 기기만) — 인쇄되면 이 기기로 '가져가세요' 알림 */
+    @Column(name = "push_endpoint", length = 500)
+    private String pushEndpoint;
+
     @Column(name = "printed_at")
     private LocalDateTime printedAt;
 

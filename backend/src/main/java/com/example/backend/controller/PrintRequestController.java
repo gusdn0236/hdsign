@@ -45,6 +45,7 @@ public class PrintRequestController {
     private final PrintRequestRepository printRequestRepository;
     private final JdbcTemplate jdbcTemplate;
     private final PrintRequestQueries printRequestQueries;
+    private final com.example.backend.service.PrintPushNotifier printPushNotifier;
 
     // ── 공개: 현장·모바일 ─────────────────────────────────────────────
 
@@ -74,6 +75,7 @@ public class PrintRequestController {
                 .orderNumber(order.getOrderNumber())
                 .requester(requester == null ? "현장" : requester)
                 .source(source)
+                .pushEndpoint(str(body, "pushEndpoint", 500))
                 .status(PrintRequest.PENDING)
                 .build());
         log.info("인쇄 요청 [{}] by {} ({})", orderNumber, pr.getRequester(), source);
@@ -133,6 +135,9 @@ public class PrintRequestController {
             m.put("pdfUrl", o == null ? null
                     : (!isBlank(o.getWorksheetOriginalPdfUrl()) ? o.getWorksheetOriginalPdfUrl() : o.getWorksheetPdfUrl()));
             log.info("인쇄 요청 처리 [{}] by {}", pr.getOrderNumber(), pr.getPrintedBy());
+            // 요청한 휴대폰에 '인쇄 완료 — 가져가세요' 푸시(지시서 변경 알림과 같은 길). 실패해도 인쇄는 그대로.
+            String company = o != null && o.getClient() != null ? o.getClient().getCompanyName() : null;
+            printPushNotifier.notifyPrinted(pr, company);
         }
         return ResponseEntity.ok(m);
     }

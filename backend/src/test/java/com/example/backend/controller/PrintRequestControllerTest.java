@@ -144,6 +144,26 @@ class PrintRequestControllerTest {
         assertThat(st.get("status").asText()).isEqualTo("PENDING");
     }
 
+    @Autowired private com.example.backend.repository.PushSubscriptionRepository pushRepo;
+
+    @Test
+    void printPushMode_registersButNeverDowngradesAllMine() throws Exception {
+        String ep = "https://fcm.googleapis.com/fcm/send/print-" + System.nanoTime();
+        String sub = "{\"endpoint\":\"" + ep + "\",\"keys\":{\"p256dh\":\"k\",\"auth\":\"a\"},";
+        call("/api/public/push-subscriptions", HttpMethod.POST, sub + "\"mode\":\"PRINT\"}", json(), HttpStatus.OK);
+        assertThat(pushRepo.findByEndpoint(ep).orElseThrow().getMode().name()).isEqualTo("PRINT");
+        // 변경 알림 켜면 ALL 로, 그 뒤 인쇄 요청의 PRINT 등록이 와도 ALL 유지
+        call("/api/public/push-subscriptions", HttpMethod.POST, sub + "\"mode\":\"ALL\"}", json(), HttpStatus.OK);
+        call("/api/public/push-subscriptions", HttpMethod.POST, sub + "\"mode\":\"PRINT\"}", json(), HttpStatus.OK);
+        assertThat(pushRepo.findByEndpoint(ep).orElseThrow().getMode().name()).isEqualTo("ALL");
+        // 요청에 pushEndpoint 실어 보내고 인쇄 처리까지 문제없이(푸시 키 없으면 발송은 건너뜀)
+        String no = order(true);
+        long id = call("/api/public/worksheets/" + no + "/print-request", HttpMethod.POST,
+                "{\"pushEndpoint\":\"" + ep + "\"}", json(), HttpStatus.OK).get("id").asLong();
+        JsonNode c = call("/api/admin/print-requests/" + id + "/claim", HttpMethod.POST, "{\"pc\":\"PC1\"}", admin(), HttpStatus.OK);
+        assertThat(c.get("claimed").asBoolean()).isTrue();
+    }
+
     @Test
     void rejectsWithoutPdf_andAdminNeedsAuth() throws Exception {
         String no = order(false);
