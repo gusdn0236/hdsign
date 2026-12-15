@@ -400,7 +400,7 @@ def _handle_save(form, t_click: float) -> None:
             logging.info("이지폼 저장 감지(늦은 질문창) — %s", why2)
             if not ok2:
                 # [예]를 눌렀는데 아무 일도 없는 것처럼 보이지 않게 알려 줌(사용자 2026-11-25)
-                ef.ef_notice("이지폼에 저장이 안 돼서 홈페이지에 반영하지 않았어요",
+                ef.ef_notice("이지폼에 저장이 안 돼서 홈페이지에 업로드하지 않았어요",
                              "이지폼에서 [저장] → [Yes]까지 눌러 저장하면 다시 물어볼게요.")
                 return
         if not bulk._shown(form) or bulk._popups_left(main):
@@ -425,7 +425,7 @@ def _handle_save(form, t_click: float) -> None:
         _push(ev)
     except Exception as e:  # noqa: BLE001
         logging.exception("이지폼 저장 자동반영 오류")
-        ef.ef_messagebox(f"홈페이지 반영 중 오류가 났어요.\n{e}", "홈페이지 반영")
+        ef.ef_messagebox(f"홈페이지 업로드 중 오류가 났어요.\n{e}", "홈페이지 업로드")
     finally:
         with _LOCK:
             _STATE["busy"] = False
@@ -518,9 +518,9 @@ def _ask_reflect(form, pre=None, tab_t=None) -> "str | None":
             return "now" if ans is True else "link" if ans is False else None
         ef._EF_UI_QUEUE.put(("auto_ask_cancel", holder))
         return None
-    ok = ef.ef_confirm("이지폼에 명세서를 저장했어요.\n\n홈페이지에도 반영할까요?\n\n"
-                       "[예] = 지금 반영(명세서를 읽는 동안 마우스가 잠깁니다)\n"
-                       "[아니오] = 지시서만 골라 두고 반영은 나중에 한꺼번에", "홈페이지 반영")
+    ok = ef.ef_confirm("이지폼에 명세서를 저장했어요.\n\n홈페이지에도 업로드할까요?\n\n"
+                       "[예] = 지금 업로드하기(명세서를 읽는 동안 마우스가 잠깁니다)\n"
+                       "[아니오] = 연결만 해놓고 업로드는 나중에 한꺼번에", "홈페이지 업로드")
     return "now" if ok else "link"
 
 
@@ -592,7 +592,7 @@ def _read_saved(main, form, pre=None) -> "dict | None":
         ef.ef_guard_stop()
         _overlay(None)
         bulk._ABORT.clear()
-        ef.ef_messagebox(f"명세서를 다 못 읽어서 홈페이지에 반영 안 했어요.\n{e}", "홈페이지 반영")
+        ef.ef_messagebox(f"명세서를 다 못 읽어서 홈페이지에 업로드 안 했어요.\n{e}", "홈페이지 업로드")
         return None
     finally:
         if not done.is_set():
@@ -620,9 +620,25 @@ def _quick_header(main, form, pre=None) -> "dict | None":
     biz, name = _biz_of(main)
     got = _pre_client(pre, date, total)  # 질문창 뜬 동안 미리 찾아 둔 것
     client, biz_no, first = got if got else _client_from_list(main, date, total, [], with_first=True)
-    logging.info("이지폼 저장 자동반영(연결만) — %s %s원 거래처(목록)='%s' %s", date, total, client, biz_no)
+    # 비고에 이미 적힌 주문번호 = 이미 작성(연결)된 지시서 → 고르기 화면에 골라진 채로(사용자 2026-12-15:
+    # 작성돼 있으면 연결도 돼 있는 것). 품목코드·비고 두 칸만 읽음(표 전체보다 빠름).
+    nos: list = []
+    _overlay("이지폼 비고에 적힌 지시서를 확인하고 있어요.", ef.EF_SUB_NOESC)
+    ef.ef_guard_start()
+    try:
+        bulk._ABORT.clear()
+        for r in bulk._read_form(form, cols=("item_code", "remark")):
+            for no in ef._EF_ORDER_NO_RE.findall(r.get("remark") or ""):
+                if no not in nos:
+                    nos.append(no)
+    except Exception as e:  # noqa: BLE001 — 못 읽어도 연결은 그냥 고르기로
+        logging.warning("이지폼 저장 자동반영(연결만) — 비고 번호 읽기 실패: %s", e)
+    finally:
+        ef.ef_guard_stop()
+        _overlay(None)
+    logging.info("이지폼 저장 자동반영(연결만) — %s %s원 거래처(목록)='%s' %s 비고번호=%s", date, total, client, biz_no, nos)
     return {"biz": biz, "bizName": name, "client": client, "bizNo": biz_no, "date": date, "total": total,
-            "rows": [], "nos": [], "form": int(form), "quick": True, "firstItem": first}
+            "rows": [], "nos": nos, "form": int(form), "quick": True, "firstItem": first}
 
 
 def _client_from_list(main, date: str, total: str, rows: list, with_first: bool = False):

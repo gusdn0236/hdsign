@@ -2226,24 +2226,33 @@ def install(root, accent="#0a9396", accent_dark="#097a7d") -> None:
     ask.configure(bg=accent)  # 테두리 색
     ask_in = tk.Frame(ask, bg="#ffffff", padx=int(34 * s), pady=int(26 * s))
     ask_in.pack(fill="both", expand=True, padx=int(4 * s), pady=int(4 * s))
-    tk.Label(ask_in, text="🧾  이지폼에 명세서를 저장했어요", font=("맑은 고딕", int(14 * s), "bold"),
-             fg="#374151", bg="#ffffff").pack(anchor="w")
+    # 오른쪽 위 ✕ = 홈페이지엔 아무것도 안 함(이지폼에만 저장, 사용자 2026-12-15)
+    ask_top = tk.Frame(ask_in, bg="#ffffff")
+    ask_top.pack(fill="x")
+    tk.Label(ask_top, text="🧾  이지폼에 명세서를 저장했어요", font=("맑은 고딕", int(14 * s), "bold"),
+             fg="#374151", bg="#ffffff").pack(side="left", anchor="w")
+    ask_x = tk.Label(ask_top, text="✕ 닫기", font=("맑은 고딕", int(11 * s), "bold"), fg="#6b7280", bg="#f3f4f6",
+                     padx=int(10 * s), pady=int(4 * s), cursor="hand2")
+    ask_x.pack(side="right", anchor="n")
+    ask_x.bind("<Enter>", lambda _e: ask_x.config(bg="#e5e7eb", fg="#111827"))
+    ask_x.bind("<Leave>", lambda _e: ask_x.config(bg="#f3f4f6", fg="#6b7280"))
     ask_client = tk.Label(ask_in, text="", font=("맑은 고딕", int(12 * s)), fg="#6b7280", bg="#ffffff")
     ask_client.pack(anchor="w", pady=(int(4 * s), 0))
     # 홈페이지 연결 상태(관리자 화면이 켜져 있고 로그인됐나)
     ask_status = tk.Label(ask_in, text="", font=("맑은 고딕", int(11 * s), "bold"), fg="#15803d", bg="#ffffff",
                           justify="left", wraplength=int(520 * s))
     ask_status.pack(anchor="w", pady=(int(8 * s), 0))
-    tk.Label(ask_in, text="홈페이지에도 반영할까요?", font=("맑은 고딕", int(24 * s), "bold"),
+    tk.Label(ask_in, text="홈페이지에도 업로드할까요?", font=("맑은 고딕", int(24 * s), "bold"),
              fg="#111827", bg="#ffffff").pack(anchor="w", pady=(int(14 * s), int(6 * s)))
-    tk.Label(ask_in, text="[예]를 누르면 지금 바로 반영해요 — 명세서를 읽는 동안 마우스가 잠깁니다.\n"
-                          "[아니오]를 누르면 지시서만 골라 두고, 반영은 나중에 한꺼번에 해요(바로 끝나요).",
+    tk.Label(ask_in, text="[예]를 누르면 지금 바로 업로드해요 — 명세서를 읽는 동안 마우스가 잠깁니다.\n"
+                          "[아니오]를 누르면 지시서만 연결해 두고, 업로드는 나중에 한꺼번에 해요(바로 끝나요).\n"
+                          "[✕ 닫기]를 누르면 홈페이지엔 아무것도 안 하고 이지폼에만 저장돼요.",
              font=("맑은 고딕", int(11 * s)), fg="#6b7280", bg="#ffffff", justify="left").pack(anchor="w")
     ask_btns = tk.Frame(ask_in, bg="#ffffff")
     ask_btns.pack(fill="x", pady=(int(22 * s), 0))
     ask_state = {"holder": None}
 
-    def ask_answer(ans):  # True = 지금 반영 / False = 지시서만 연결(나중에) / None = 그냥 닫힘
+    def ask_answer(ans):  # True = 지금 업로드 / False = 지시서만 연결(나중에) / None = 닫기(이지폼에만 저장)
         h = ask_state["holder"]
         ask_state["holder"] = None
         ask.withdraw()
@@ -2252,17 +2261,18 @@ def install(root, accent="#0a9396", accent_dark="#097a7d") -> None:
             h["ans"] = ans
             h["ev"].set()
 
-    ask_yes = tk.Button(ask_btns, text="예, 지금 반영  (Enter)", font=("맑은 고딕", int(15 * s), "bold"),
+    ask_yes = tk.Button(ask_btns, text="예, 지금 업로드하기  (Enter)", font=("맑은 고딕", int(15 * s), "bold"),
                         bg=accent, fg="white", activebackground=accent_dark, activeforeground="white",
                         relief="flat", bd=0, padx=int(22 * s), pady=int(12 * s), cursor="hand2",
                         command=lambda: ask_answer(True))
     ask_yes.pack(side="left", expand=True, fill="x", padx=(0, int(10 * s)))
-    tk.Button(ask_btns, text="아니오 · 지시서만 고르기  (Esc)", font=("맑은 고딕", int(13 * s)), bg="#e5e7eb", fg="#374151",
+    tk.Button(ask_btns, text="아니오, 연결만 해놓기  (Esc)", font=("맑은 고딕", int(13 * s)), bg="#e5e7eb", fg="#374151",
               activebackground="#d1d5db", relief="flat", bd=0, padx=int(18 * s), pady=int(12 * s),
               cursor="hand2", command=lambda: ask_answer(False)).pack(side="left")
     ask.bind("<Return>", lambda _e: ask_answer(True))
     ask.bind("<KP_Enter>", lambda _e: ask_answer(True))
     ask.bind("<Escape>", lambda _e: ask_answer(False))
+    ask_x.bind("<Button-1>", lambda _e: ask_answer(None))
     ask.withdraw()
 
     def ask_raise(_e=None):

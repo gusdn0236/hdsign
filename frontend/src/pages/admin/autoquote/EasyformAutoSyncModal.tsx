@@ -147,7 +147,7 @@ export default function EasyformAutoSyncModal({ ev, token, more, onClose: drop }
   // 이 명세서를 같이 쓰는 지시서가 있으면 더 골라 합친 명세서로 묶는다.
   // ev.quick = 이지폼 질문창에서 [아니오] — 표는 안 읽었고 지시서만 골라 연결해 둔다(반영은 나중에 한꺼번에, 사용자 2026-12-14)
   const quick = !!ev.quick;
-  const [phase, setPhase] = useState<Phase>(ev.nos.length && !quick ? 'confirm' : 'pick');
+  const [phase, setPhase] = useState<Phase>(ev.nos.length ? 'confirm' : 'pick');
   const [cands, setCands] = useState<EasyformCandidateOrder[] | null>(null); // null = 불러오는 중
   const [days, setDays] = useState(7);
   const [showAll, setShowAll] = useState(false);
@@ -282,14 +282,14 @@ export default function EasyformAutoSyncModal({ ev, token, more, onClose: drop }
         // 명세서 탭 카드에 바로 '명세서 완료' 표시 + 목록 새로고침(OrderAdmin 이 받음)
         window.dispatchEvent(new CustomEvent('hd:efauto-saved', { detail: { ids: res.linked.map((l) => l.id) } }));
         setMsg({
-          main: '홈페이지 명세서에 반영했어요',
+          main: '홈페이지 명세서에 업로드했어요',
           sub: `${nos.length > 1 ? '합친 명세서 ' : '주문 '}${nos.join(', ')}${res.changed ? '' : ' · 바뀐 내용 없음'}`,
           warn,
         });
         setPhase('done');
         return true;
       } catch (e) {
-        setMsg({ main: '홈페이지에 반영하지 못했어요', sub: (e as Error).message, warn });
+        setMsg({ main: '홈페이지에 업로드하지 못했어요', sub: (e as Error).message, warn });
         setPhase('error');
         return false;
       }
@@ -322,7 +322,7 @@ export default function EasyformAutoSyncModal({ ev, token, more, onClose: drop }
         window.dispatchEvent(new CustomEvent('hd:efpending-changed'));
         setMsg({
           main: '지시서를 연결해 뒀어요',
-          sub: `${nos.join(', ')} · 반영은 명세서 탭 [반영 대기]에서 한꺼번에 해요`,
+          sub: `${nos.join(', ')} · 업로드는 명세서 탭 [명세서 연결 대기중]에서 한꺼번에 해요`,
           ...(warn ? { warn } : {}),
         });
         setLinkWarn(!!warn);
@@ -371,7 +371,7 @@ export default function EasyformAutoSyncModal({ ev, token, more, onClose: drop }
         const identical =
           !!base && n > 0 && n === pairs.length && saved.every((r, k) => sameSig(r) === sameSig(pairs[k].g));
         const sameDone = () => {
-          setMsg({ main: '홈페이지와 이미 같아요', sub: `주문 ${ev.nos.join(', ')} · 반영할 내용이 없어요` });
+          setMsg({ main: '홈페이지와 이미 같아요', sub: `주문 ${ev.nos.join(', ')} · 업로드할 내용이 없어요` });
           setPhase('done');
         };
         if (identical && ev.nos.length === 1) {
@@ -481,11 +481,22 @@ export default function EasyformAutoSyncModal({ ev, token, more, onClose: drop }
   const hiddenCount = ranked.length - visible.length;
   const clientKnown = ranked.some((r) => r.sim >= 0.5);
 
-  const toggle = (o: EasyformCandidateOrder) =>
+  // [다른 지시서 찾기]에서 고른 지시서 = 목록 맨 위(이미 든 지시서 다음)에 둔다 — 'n개 선택완료'가 뭘 말하는지 보이게(사용자 2026-12-15).
+  // 목록에서 바로 누른 카드는 자리 그대로(누르는 순간 카드가 움직이면 헷갈림).
+  const [pinned, setPinned] = useState<number[]>([]);
+  const toggle = (o: EasyformCandidateOrder) => {
+    if (finder) setPinned((ps) => (ps.includes(o.id) ? ps : [...ps, o.id]));
     setExtra((xs) => (xs.some((x) => x.id === o.id) ? xs.filter((x) => x.id !== o.id) : [...xs, o]));
+  };
   // 비고 번호가 적힌 줄(거기 뒤에 더 고른 번호를 붙여 적음)
   const holderRow = ev.rows.findIndex((r) => extractOrderNos(r.remark || '').length > 0);
   const confirm = () => {
+    if (phase === 'confirm' && quick) {
+      // [아니오] 연결만 — 비고에 이미 적힌(작성된) 지시서 + 더 고른 지시서를 함께 연결(사용자 2026-12-15)
+      if (linked === null) return;
+      void linkSave([...linked, ...extra]);
+      return;
+    }
     if (phase === 'confirm') {
       if (!extra.length) {
         // 비고에 지시서가 여러 개면 매번 줄 고르기 화면(지금 구간이 미리 골라져 있음) — 구간을 다시 잡으려고 저장했는데
@@ -575,7 +586,7 @@ export default function EasyformAutoSyncModal({ ev, token, more, onClose: drop }
           ? msg.main
           : quick
             ? '연결하는 중…'
-            : '홈페이지에 반영하는 중…';
+            : '홈페이지에 업로드하는 중…';
   const who = ev.client || added?.base.clientCompanyName || '';
   const price = (v: string) => (v ? `${Number(v.replace(/,/g, '')).toLocaleString('ko-KR')}원` : '');
   const preview = useMemo(
@@ -699,7 +710,7 @@ export default function EasyformAutoSyncModal({ ev, token, more, onClose: drop }
           </Suspense>
         </div>
       )}
-    <div className={'efas' + (onAq ? ' on-aq' : '') + (onAq && other ? ' picking' : '')} role="dialog" aria-modal="true" aria-label="이지폼 명세서 홈페이지 반영">
+    <div className={'efas' + (onAq ? ' on-aq' : '') + (onAq && other ? ' picking' : '')} role="dialog" aria-modal="true" aria-label="이지폼 명세서 홈페이지 업로드">
       <div className="efas-card">
         <header className="efas-head">
           <div>
@@ -770,7 +781,7 @@ export default function EasyformAutoSyncModal({ ev, token, more, onClose: drop }
                 ＋
               </div>
               <b>다른 지시서</b>
-              <span>골라서 함께 반영</span>
+              <span>골라서 함께 업로드</span>
             </button>
           </div>
         )}
@@ -779,10 +790,12 @@ export default function EasyformAutoSyncModal({ ev, token, more, onClose: drop }
           <section className="efas-pick">
             <div className="efas-tools">
               <span className="efas-hint">
-                {phase === 'confirm' ? (
-                  '추가한 줄도 이 지시서로 반영돼요. 다른 지시서 줄이 있으면 그 지시서도 같이 골라 묶어요'
+                {phase === 'confirm' && quick ? (
+                  '이미 작성된 지시서는 골라져 있어요 — 같이 쓴 지시서가 더 있으면 더 골라요. 업로드는 나중에 [명세서 연결 대기중]에서 한꺼번에'
+                ) : phase === 'confirm' ? (
+                  '추가한 줄도 이 지시서로 업로드돼요. 다른 지시서 줄이 있으면 그 지시서도 같이 골라 묶어요'
                 ) : phase === 'pick' && quick ? (
-                  '고르기만 하면 끝나요 — 표 읽기·반영은 나중에 명세서 탭 [반영 대기]에서 한꺼번에. 여러 지시서가 같이 쓰면 여러 개 골라요'
+                  '고르기만 하면 끝나요 — 업로드는 나중에 명세서 탭 [명세서 연결 대기중]에서 한꺼번에. 이미 작성된 지시서는 골라져 있어요. 여러 지시서가 같이 쓰면 더 골라요'
                 ) : phase === 'pick' ? (
                   '여러 지시서가 같이 쓰는 명세서면 여러 개 골라 묶어요'
                 ) : phase === 'added' && added ? (
@@ -832,8 +845,13 @@ export default function EasyformAutoSyncModal({ ev, token, more, onClose: drop }
                   </div>
                 )}
                 {phase === 'confirm' && (linked || []).map((o) => card(o, true))}
-                {extra.filter((o) => !visible.slice(0, 24).some((r) => r.o.id === o.id)).map((o) => card(o))}
-                {visible.slice(0, 24).map(({ o }) => card(o))}
+                {extra
+                  .filter((o) => pinned.includes(o.id) || !visible.slice(0, 24).some((r) => r.o.id === o.id))
+                  .map((o) => card(o))}
+                {visible
+                  .slice(0, 24)
+                  .filter(({ o }) => !(pinned.includes(o.id) && extra.some((x) => x.id === o.id)))
+                  .map(({ o }) => card(o))}
               </div>
             )}
           </section>
@@ -849,14 +867,14 @@ export default function EasyformAutoSyncModal({ ev, token, more, onClose: drop }
             {msg.warn && <p className="efas-result-warn">{msg.warn}</p>}
             {(phase === 'error' || msg.warn) && !isExpectedMiss(msg.main, msg.sub, msg.warn) && (
               <div className="efas-failcopy">
-                <FailCopyButton title={`이지폼 저장 반영 — ${msg.main}`} msg={[msg.sub, msg.warn].filter(Boolean).join(' / ')} />
+                <FailCopyButton title={`이지폼 저장 업로드 — ${msg.main}`} msg={[msg.sub, msg.warn].filter(Boolean).join(' / ')} />
                 <span>{FAIL_COPY_GUIDE}</span>
               </div>
             )}
           </section>
         )}
 
-        {busy && <div className="efas-busy">{phase === 'check' ? '확인하는 중…' : quick ? '연결하는 중…' : '반영하는 중…'}</div>}
+        {busy && <div className="efas-busy">{phase === 'check' ? '확인하는 중…' : quick ? '연결하는 중…' : '업로드하는 중…'}</div>}
 
         <footer className="efas-foot">
           {phase === 'assign' && assign ? (
@@ -874,20 +892,26 @@ export default function EasyformAutoSyncModal({ ev, token, more, onClose: drop }
                   : assign.step < assign.orders.length - 1
                     ? '다음 지시서 →'
                     : assignDone
-                      ? `지시서 ${assign.orders.length}개 묶어서 반영`
+                      ? `지시서 ${assign.orders.length}개 묶어서 업로드`
                       : '안 고른 지시서로'}
               </button>
             </>
           ) : phase === 'added' && !other ? (
             <button type="button" className="efas-btn ghost" onClick={onClose}>
-              반영 안 함
+              취소
             </button>
-          ) : quick && phase === 'pick' ? (
-            // 연결만 — 알아보기 쉽게 [확인](왼쪽) [취소](오른쪽)(사용자 2026-12-14)
+          ) : quick && (phase === 'pick' || phase === 'confirm') ? (
+            // 연결만 — [선택완료](왼쪽) [취소](오른쪽)(사용자 2026-12-14). 확인 화면 = 비고에 이미 적힌 지시서 포함
             <>
-              <button type="button" className="efas-btn primary" disabled={!extra.length} onClick={confirm}>
-                확인{extra.length > 1 ? ` (지시서 ${extra.length}개)` : ''}
-              </button>
+              {(() => {
+                const n = extra.length + (phase === 'confirm' ? (linked || []).length : 0);
+                const wait = phase === 'confirm' && linked === null;
+                return (
+                  <button type="button" className="efas-btn primary" disabled={wait || !n} onClick={confirm}>
+                    {wait ? '지시서 확인 중…' : n ? `지시서 ${n}개 선택완료` : '지시서를 골라주세요'}
+                  </button>
+                );
+              })()}
               <button type="button" className="efas-btn ghost" onClick={onClose}>
                 취소
               </button>
@@ -908,20 +932,20 @@ export default function EasyformAutoSyncModal({ ev, token, more, onClose: drop }
                 </button>
               ) : (
                 <button type="button" className="efas-btn ghost" onClick={onClose}>
-                  반영 안 함
+                  취소
                 </button>
               )}
               {phase === 'confirm' ? (
                 <button type="button" className="efas-btn primary" disabled={linked === null} onClick={confirm}>
-                  {linked === null ? '지시서 확인 중…' : extra.length ? `지시서 ${ev.nos.length + extra.length}개 묶어서 반영` : '이 지시서가 맞아요'}
+                  {linked === null ? '지시서 확인 중…' : `지시서 ${ev.nos.length + extra.length}개 선택완료`}
                 </button>
               ) : phase === 'pick' ? (
                 <button type="button" className="efas-btn primary" disabled={!extra.length} onClick={confirm}>
-                  {!extra.length ? '지시서를 골라주세요' : extra.length > 1 ? `지시서 ${extra.length}개 묶어서 반영` : '반영하기'}
+                  {!extra.length ? '지시서를 골라주세요' : `지시서 ${extra.length}개 선택완료`}
                 </button>
               ) : (
                 <button type="button" className="efas-btn primary" disabled={!picked} onClick={confirm}>
-                  {picked ? '반영하기' : '지시서를 골라주세요'}
+                  {picked ? '업로드하기' : '지시서를 골라주세요'}
                 </button>
               )}
             </>
@@ -960,7 +984,7 @@ export default function EasyformAutoSyncModal({ ev, token, more, onClose: drop }
               {ask.o.clientCompanyName ? ` · ${ask.o.clientCompanyName}` : ''}
             </p>
             {ask.o.title && <p className="efas-ask-sub">{ask.o.title}</p>}
-            {added && <p className="efas-ask-sub">추가한 {added.count}줄을 이 지시서로 홈페이지에 반영해요.</p>}
+            {added && <p className="efas-ask-sub">추가한 {added.count}줄을 이 지시서로 홈페이지에 업로드해요.</p>}
             {/* 왼쪽 = 예(초록), 오른쪽 = 아니요(회색) — 사용자 결정 2026-11-20 */}
             <div className="efas-ask-foot">
               <button
