@@ -440,11 +440,26 @@ export default function WorkBuilding({ orders, onOpenOrder }) {
   // 거래처 검색 — 띄어쓰기·대소문자 무시, 이 날 지시서 안에서만 거름.
   const [query, setQuery] = useState("");
   const normQ = query.replace(/\s+/g, "").toLowerCase();
-  const shownRows = normQ
-    ? rows.filter((r) =>
-        String(r.order.clientCompanyName || "").replace(/\s+/g, "").toLowerCase().includes(normQ),
-      )
-    : rows;
+  const clientHit = (o) =>
+    String(o.clientCompanyName || "").replace(/\s+/g, "").toLowerCase().includes(normQ);
+  const shownRows = normQ ? rows.filter((r) => clientHit(r.order)) : rows;
+
+  // 검색어가 들어간 거래처의 지시서가 있는 날짜들 — 눌러서 그 날로 왔다갔다.
+  const hitDates = useMemo(() => {
+    if (!normQ) return [];
+    const counts = new Map();
+    orders.forEach((o) => {
+      if (o.requestType !== "ORDER" || !clientHit(o)) return;
+      const d = dueYmd(o);
+      if (d) counts.set(d, (counts.get(d) || 0) + 1);
+    });
+    return [...counts.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([d, n]) => ({ d, n }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [orders, normQ]);
+  const goYmd = (d) => {
+    const [y, m, dd] = d.split("-").map(Number);
+    setDay(new Date(y, m - 1, dd));
+  };
 
   return (
     <section className="wt" aria-label="날짜별 작업 현황">
@@ -486,6 +501,36 @@ export default function WorkBuilding({ orders, onOpenOrder }) {
           <InfoMenu />
         </div>
       </header>
+
+      {normQ && (
+        <div className="wt-hitdates">
+          {hitDates.length === 0 ? (
+            <span className="wt-hitdates-none">'{query.trim()}' 들어간 거래처 지시서가 없어요</span>
+          ) : (
+            <>
+              <span className="wt-hitdates-label">'{query.trim()}' 있는 날짜</span>
+              {hitDates.map(({ d, n }) => {
+                const [y, m, dd] = d.split("-").map(Number);
+                const dt = new Date(y, m - 1, dd);
+                const diff = dayDiff(d);
+                return (
+                  <button
+                    type="button"
+                    key={d}
+                    className={`wt-hitdate${d === ymd ? " is-active" : ""}${diff === 0 ? " is-today" : ""}`}
+                    onClick={() => goYmd(d)}
+                    title={`${y}-${m}-${dd} · ${n}건`}
+                  >
+                    {y !== new Date().getFullYear() ? `${String(y).slice(2)}.` : ""}
+                    {m}/{dd} ({WEEK[dt.getDay()]})
+                    {n > 1 && <b>{n}</b>}
+                  </button>
+                );
+              })}
+            </>
+          )}
+        </div>
+      )}
 
       {rows.length === 0 ? (
         <div className="wt-empty">이 날 나갈 지시서가 없어요</div>

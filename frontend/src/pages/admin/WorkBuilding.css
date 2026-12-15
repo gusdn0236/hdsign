@@ -145,6 +145,56 @@
 }
 .wt-search-clear:hover { color: var(--text); background: #f4f4f5; }
 
+/* 검색어 있는 날짜 칩 */
+.wt-hitdates {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: -6px 0 16px;
+  max-height: 96px;
+  overflow-y: auto;
+}
+.wt-hitdates-label,
+.wt-hitdates-none {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--faint);
+  margin-right: 4px;
+}
+.wt-hitdate {
+  height: 30px;
+  padding: 0 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+  cursor: pointer;
+}
+.wt-hitdate:hover { border-color: var(--faint); }
+.wt-hitdate b {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: #f4f4f5;
+  font-size: 11px;
+  line-height: 18px;
+  text-align: center;
+}
+.wt-hitdate.is-today { border-color: #93c5fd; }
+.wt-hitdate.is-active {
+  background: #18181b;
+  border-color: #18181b;
+  color: #fff;
+}
+.wt-hitdate.is-active b { background: rgba(255, 255, 255, 0.2); }
+
 /* ── 오른쪽 위: 요약 + 배치·명단 드롭다운 ─────────── */
 .wt-head-right {
   display: flex;
