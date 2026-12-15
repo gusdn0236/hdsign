@@ -5,6 +5,10 @@ const BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8080';
 
 const POLL_MS = 3000;
 const WATCH_MAX_MS = 24 * 60 * 60 * 1000; // 서버도 24시간 지나면 만료
+// 비용: 10분 넘게 아무도 안 누르면 30초에 한 번만 물음(켜 둔 현장 PC 가 하루 종일 3초마다 묻지 않게)
+const SLOW_AFTER_MS = 10 * 60 * 1000;
+const SLOW_EVERY = 10; // 3초 × 10 = 30초
+let tick = 0;
 
 // orderNumber → { id, status, printedBy, label, startedAt }
 const tracked = new Map();
@@ -36,7 +40,9 @@ async function pollOnce() {
     }
     // 화면이 안 보이면(폰 잠금·다른 앱) 묻지 않음 — 돌아오면 다음 차례에 바로
     if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+    tick += 1;
     await Promise.all(pending.map(async ([orderNumber, r]) => {
+        if (Date.now() - r.startedAt > SLOW_AFTER_MS && tick % SLOW_EVERY !== 0) return;
         if (Date.now() - r.startedAt > WATCH_MAX_MS) {
             tracked.set(orderNumber, { ...r, status: 'EXPIRED' });
             emit({ type: 'expired', orderNumber, req: tracked.get(orderNumber) });
