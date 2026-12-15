@@ -27,6 +27,7 @@ import {
   getOrder,
   getEstimate,
   putEstimate,
+  putEstimateOnLeave,
   setEstimateReview,
   uploadEstimateRefPhoto,
   deleteEstimate,
@@ -579,6 +580,7 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onRe
           setMergeSel([]);
         }
         setStatus('이지폼에서 저장한 내용으로 명세서를 새로 불러왔어요');
+        markCleanSoon();
       })();
     };
     window.addEventListener('hd:efauto-saved', on);
@@ -893,6 +895,7 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onRe
         }
         // 이지폼 저장 자동반영 미리보기 — 저장본 대신 이지폼 줄(추가된 줄 포함)로 표를 채워 보여준다(저장 안 함).
         if (alive && efPreviewRef.current) applyEasyformRows(efPreviewRef.current.rows, 'replace');
+        if (alive) markCleanSoon(); // 불러온 그대로 = 저장된 상태(자동 임시저장 기준)
       } catch (e) {
         console.error(e);
         if (alive) setLoadingImg(false);
@@ -2962,6 +2965,67 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onRe
     return out;
   };
 
+  // ---- 자동 임시저장(사용자 2026-12-15) ---------------------------------
+  // 저장 안 하고 떠나면(닫기 X·다른 지시서·다른 화면·워처 '작업 완료'로 이동·탭/창 닫기) 거기까지 서버에 임시저장 →
+  // 다른 PC 에서도 이어서 봄. 마지막 저장(또는 불러온) 상태와 달라졌을 때만. 비워 둔 건 자동으로 지우지 않음.
+  // 이지폼 자동반영 미리보기(efPreview)는 저장 안 하는 화면이라 제외.
+  const cleanSigRef = useRef<string | null>(null);
+  const [cleanTick, setCleanTick] = useState(0);
+  const needCleanRef = useRef(false);
+  const markCleanSoon = () => {
+    needCleanRef.current = true;
+    setCleanTick((t) => t + 1);
+  };
+  const sigNow = () => JSON.stringify({ g: buildGrid(), r: refsRef.current });
+  useEffect(() => {
+    if (!needCleanRef.current) return;
+    needCleanRef.current = false;
+    cleanSigRef.current = sigNow();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cleanTick, pins]);
+  const leaveSaveRef = useRef<() => void>(() => {});
+  // 저장 안 한 변경이 있나 — 비워 둔 건 제외(자동으로 지우지 않음)
+  const isDirty = () => {
+    if (!order || efPreviewRef.current || cleanSigRef.current == null || needCleanRef.current) return false;
+    if (buildGrid().length === 0) return false;
+    return sigNow() !== cleanSigRef.current;
+  };
+  leaveSaveRef.current = () => {
+    if (!isDirty() || !order) return;
+    const grid = buildGrid();
+    cleanSigRef.current = sigNow();
+    const refPhotos = refsRef.current.filter((u) => !u.startsWith('data:')); // 아직 안 올린 사진은 못 보냄
+    putEstimateOnLeave(token, order.id, { grid, total, savedFrom: 'autoquote', refPhotos, autoSaved: true });
+    onSaved?.(false); // 카드에 '임시저장' 라벨(화면이 아직 살아 있으면)
+  };
+  useEffect(() => {
+    const onHide = () => leaveSaveRef.current();
+    window.addEventListener('pagehide', onHide);
+    return () => {
+      window.removeEventListener('pagehide', onHide);
+      leaveSaveRef.current(); // 닫기·다른 화면으로 이동(언마운트)
+    };
+  }, []);
+
+  // 닫기(X)를 직접 누름 → 저장 안 한 게 있으면 물어봄(사용자 2026-12-15). 워처 알림 등으로 화면이 바뀌어
+  // 닫히는 건 묻지 않고 강제 임시저장(위 언마운트). 브라우저 탭/창을 닫는 건 브라우저가 묻게 못 해서 자동 임시저장.
+  const requestClose = () => {
+    if (!onClose) return;
+    if (!isDirty()) {
+      onClose();
+      return;
+    }
+    cdlg(
+      '<b style="font-size:15px">임시저장 하시겠습니까?</b>' +
+        '<div style="font-size:13px;margin-top:8px;line-height:1.6">저장하지 않은 내용이 있어요.</div>',
+      [
+        { label: '임시저장하고 닫기', fn: () => { leaveSaveRef.current(); onClose(); } },
+        { label: '저장 안 하고 닫기', sec: true, fn: () => { cleanSigRef.current = sigNow(); onClose(); } },
+        { label: '취소', sec: true },
+      ],
+    );
+  };
+
   // [확인요청] 붙였다 떼기(사용자 2026-11-26) — 명세서가 아직 없으면 임시저장하면서 붙인다.
   const reviewOn = !!order?.estimateReviewRequested;
   const toggleReview = async () => {
@@ -2992,6 +3056,7 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onRe
         // 행을 전부 지운 채 임시저장 → 임시저장 자체를 해제(원래 빈 상태로). 기존 임시저장이 있으면
         // 서버에서 지우고 '임시저장' 라벨을 뗀다. 없으면 deleteEstimate 가 404 를 조용히 흡수.
         await deleteEstimate(token, order.id);
+        markCleanSoon();
         // 새 명세서로 완전히 초기화(사용자 2026-11-25) — 서버는 명세서 행(이지폼 연결 지문·거래처·합친 명세서·
         // 작성완료 시각)을 통째로 지웠으니 화면에 남은 연결도 다 뗀다. 안 떼면 이지폼 거래처 칩·[이지폼에 적용하기]가
         // 그대로 남아 옛 이지폼 명세서를 찾아감.
@@ -3017,6 +3082,7 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onRe
         return;
       }
       await putEstimate(token, order.id, { grid, total, savedFrom: 'autoquote', refPhotos }, review);
+      markCleanSoon();
       setOrder((o) => (o ? { ...o, hasEstimate: true } : o));
       onSaved?.(review);
       if (review) setOrder((o) => (o ? { ...o, estimateReviewRequested: true } : o));
@@ -3065,6 +3131,7 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onRe
           console.error('이지폼 입력 시 참고사진 업로드 실패', e);
         }
         await putEstimate(token, order.id, { grid, total, savedFrom: 'easyform', ...(refPhotos ? { refPhotos } : {}) });
+        markCleanSoon();
         // 다른 주문도 같이 → 합친 명세서로 연결(이 주문이 대표, 나머지는 공유).
         if (extras.length) {
           try {
@@ -3415,6 +3482,7 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onRe
         console.error('참고사진 업로드 실패', e);
       }
       await putEstimate(token, order.id, { grid, total, savedFrom: 'autoquote', ...(refPhotos ? { refPhotos } : {}) });
+      markCleanSoon();
       setOrder((o) => (o ? { ...o, hasEstimate: true } : o));
       onSaved?.();
       // 2) 이지폼에 그 명세서를 띄우고 워처 카드 "이 명세서가 맞나요?"(네/아니오) — 사용자 2026-11-23.
@@ -3555,6 +3623,7 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onRe
         console.error('참고사진 업로드 실패', e);
       }
       await putEstimate(token, order.id, { grid, total, savedFrom: 'easyform', ...(refPhotos ? { refPhotos } : {}) });
+      markCleanSoon();
       setOrder((o) => (o ? { ...o, hasEstimate: true } : o));
       onSaved?.();
       // 예전에 어디로 끊었나 — 이지폼 목록(올해, 주식회사·개인) × 이 거래처 주문들의 지문
@@ -4363,7 +4432,7 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onRe
           ↺
         </button>
         {onClose && (
-          <button className="aq-x aq-close" title="닫기" onClick={onClose}>
+          <button className="aq-x aq-close" title="닫기" onClick={requestClose}>
             ✕
           </button>
         )}

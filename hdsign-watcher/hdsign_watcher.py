@@ -733,6 +733,9 @@ class _PingHandler(BaseHTTPRequestHandler):
             u = self_update.snapshot()
             self._send_json(200, {"ok": True, "app": "hdsign_worksheet", "version": u["current"],
                                   "update": {"phase": u["phase"], "pct": u["pct"]}})
+        elif self.path == "/work-status/poll":
+            # 작업현황 전용 창 — 살아 있음 신호 + 보여줄 지시서
+            self._send_json(200, ws_window_poll())
         elif self.path == "/easyform/probe":
             # 이지폼 자동기입 feature-detect — 관리자 명세서작성 모달이 호출.
             self._send_json(200, easyform.handle_probe())
@@ -2790,6 +2793,49 @@ _DONE_STACK_MAX = 100
 
 def work_status_url(order_id) -> str:
     return f"{WORK_STATUS_URL}?order={order_id}" if order_id else WORK_STATUS_URL
+
+
+# ── 작업 완료 클릭 = 열려 있는 홈페이지 탭을 그 지시서로 옮기기(사용자 2026-12-15) ─────────────
+# 브라우저는 밖에서 탭 주소를 못 바꾸게 막혀 있어서: 워처가 "보여줄 지시서"를 들고 있고 → 관리자 탭을 맨 앞으로
+# 가져오면 → 그 탭(보이는 탭만 물어봄)이 127.0.0.1:5577/work-status/poll 로 받아 가서 스스로 작업현황으로 이동.
+# 작성 중이던 명세서는 홈페이지가 떠나기 전에 자동 임시저장. 관리자 탭이 없거나 3초 안에 안 받아 가면 새 탭.
+_WS_PENDING = {"orderId": None, "at": 0.0}
+_WS_LOCK = threading.Lock()
+
+
+def ws_window_poll() -> dict:
+    """보이는 관리자 탭이 1초마다 부름 — 보여줄 지시서가 있으면 넘김(한 탭만, 한 번만)."""
+    with _WS_LOCK:
+        oid = _WS_PENDING["orderId"]
+        if oid and time.time() - _WS_PENDING["at"] > 8:
+            oid = None  # 너무 오래된 건 버림(그 사이 새 탭으로 열었음)
+        _WS_PENDING["orderId"] = None
+    return {"ok": True, "orderId": oid}
+
+
+def open_work_status(order_id) -> None:
+    """작업 완료 목록·팝업 클릭 → 열려 있는 홈페이지 탭을 그 지시서로. 없으면 새 탭."""
+    with _WS_LOCK:
+        _WS_PENDING.update(orderId=order_id, at=time.time())
+
+    def _run():
+        try:
+            import easyform_autosync
+            easyform_autosync._front_admin()  # 관리자 탭을 골라 맨 앞으로 → 보이면 바로 받아 감
+        except Exception as e:
+            ui_log(f"홈페이지 탭 앞으로 가져오기 실패: {e}")
+        deadline = time.time() + 3.0
+        while time.time() < deadline:
+            with _WS_LOCK:
+                if _WS_PENDING["orderId"] is None:
+                    return  # 탭이 받아 감 = 그 탭이 이동함
+            time.sleep(0.1)
+        with _WS_LOCK:
+            if _WS_PENDING["orderId"] is None:
+                return
+            _WS_PENDING["orderId"] = None
+        webbrowser.open(work_status_url(order_id))
+    threading.Thread(target=_run, daemon=True).start()
 
 
 def _fetch_recent_completions(after_id):
@@ -9596,7 +9642,7 @@ class App(tk.Tk):
         self._save_done()
         self._refresh_done()
         try:
-            webbrowser.open(work_status_url(d.get("orderId")))
+            open_work_status(d.get("orderId"))
         except Exception as e:
             ui_log(f"작업현황 열기 실패: {e}")
 

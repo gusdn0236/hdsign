@@ -341,22 +341,13 @@ export default function WorkStatus() {
   // 워처 '작업 완료' 팝업·목록을 누르면 ?order=<id> 로 들어옴 → 그 지시서 날짜로 가서 반짝.
   const [searchParams, setSearchParams] = useSearchParams();
   const focusOrderId = Number(searchParams.get("order")) || null;
-  // 워처 완료 알림이 연 탭(?order= 로 들어온 탭)은 다음 알림을 눌러 새 탭이 열리면 스스로 닫힘 — 탭이 쌓이지 않게.
-  // 이 탭이 아직 작업현황에 있을 때만(다른 화면으로 옮겨 쓰는 중이면 안 닫음). 명세서·발주관리 탭은 해당 없음.
+  // 워처에서 다른 완료 건을 누르면(이 탭이 그대로 이동) 열려 있던 상세는 닫고, 방금 완료된 게 점에 보이게 다시 불러옴.
   useEffect(() => {
-    if (focusOrderId) sessionStorage.setItem("hd-watcher-tab", "1");
-    let ch = null;
-    try { ch = new BroadcastChannel("hd-watcher-tabs"); } catch { return undefined; }
-    ch.onmessage = (e) => {
-      if (e.data === "opened" && sessionStorage.getItem("hd-watcher-tab") === "1"
-          && window.location.pathname.startsWith("/admin/work-status")) {
-        window.close(); // 브라우저가 막으면(직접 연 탭 등) 그냥 그대로 둠
-      }
-    };
-    if (focusOrderId) ch.postMessage("opened");
-    return () => ch.close();
+    if (!focusOrderId || !token) return;
+    setDetail(null);
+    loadOrders();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [focusOrderId]);
 
   const clearFocus = () => {
     const next = new URLSearchParams(searchParams);

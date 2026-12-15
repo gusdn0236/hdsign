@@ -363,6 +363,23 @@ export async function putEstimate(
   return res.json();
 }
 
+/** 자동 임시저장(사용자 2026-12-15) — 명세서 화면을 저장 안 하고 떠날 때(닫기·다른 화면·탭 닫기·워처 알림으로 이동).
+ *  탭이 닫혀도 끝까지 가도록 keepalive(본문 60KB 이하일 때만 — 브라우저 제한). 결과는 기다리지 않음. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function putEstimateOnLeave(token: string | null | undefined, orderId: number | string, doc: any): void {
+  const body = JSON.stringify(doc);
+  try {
+    void fetch(`${BASE_URL}/api/admin/orders/${encodeURIComponent(String(orderId))}/estimate${editorNameQuery()}`, {
+      method: 'PUT',
+      headers: authHeaders(token, true),
+      body,
+      keepalive: body.length < 60000,
+    }).catch(() => {});
+  } catch {
+    /* 무시 */
+  }
+}
+
 /** [확인요청] 붙였다 떼기 — 명세서 내용은 그대로. 명세서가 없으면 404(먼저 임시저장). */
 export async function setEstimateReview(token: string | null | undefined, orderId: number | string, on: boolean): Promise<void> {
   const res = await fetch(

@@ -8,14 +8,19 @@ const BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8080';
 // 일괄 등록 화면과 동일한 임시폴더 패턴 — '새 폴더', '새 폴더 (N)', '(N)'.
 const isTempFolder = (name) => /^\(\d+\)$|^새 폴더( \(\d+\))?$/.test(name || '');
 
-const DISMISS_KEY = 'hdsign.folderChangeDismiss';
+const SHOWN_DAY_KEY = 'hdsign.folderChangeShownDay';
+const todayKey = () => {
+    const d = new Date();
+    return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+};
 
 /**
  * 관리자 페이지 어디서든 마운트되어, 워처가 보고한 네트워크 거래처 폴더와
  * 등록된 거래처의 차이를 감지하면 안내 모달을 띄운다.
  * - 새 폴더(미등록): "거래처 관리"의 일괄 등록 화면을 바로 열어준다.
  * - 폴더가 사라진 거래처: 폴더명 수정/통합/삭제가 필요하니 거래처 관리로 유도.
- * "닫기"를 누르면 같은 내용에 대해서는 이번 브라우저 세션 동안 다시 뜨지 않는다.
+ * 하루에 한 번만 뜬다(사용자 2026-12-15: 창 열 때마다 떠서 귀찮음) — 이 PC 브라우저(localStorage)에
+ * 오늘 날짜를 적어 두고, 같은 날 다른 탭·창을 열어도 다시 안 띄움. 다음 날 아직 정리 안 됐으면 또 뜸.
  */
 export default function AdminFolderChangeNotice() {
     const { token } = useAuth();
@@ -29,15 +34,6 @@ export default function AdminFolderChangeNotice() {
     );
     const missingClients = diff?.missingClients || [];
     const renameSuggestions = diff?.renameSuggestions || [];
-
-    // 같은 변경 내용인지 식별하는 서명 — 내용이 달라지면 닫았어도 다시 띄운다.
-    const signature = useMemo(() => {
-        if (!diff) return '';
-        return JSON.stringify({
-            n: [...newFolders].sort(),
-            m: missingClients.map((c) => `${c.id}:${c.networkFolderName}`).sort(),
-        });
-    }, [diff, newFolders, missingClients]);
 
     useEffect(() => {
         if (!token) return;
@@ -56,18 +52,16 @@ export default function AdminFolderChangeNotice() {
         if (!diff) return;
         const hasChanges = newFolders.length > 0 || missingClients.length > 0;
         if (!hasChanges) return;
-        let dismissed = null;
-        try { dismissed = sessionStorage.getItem(DISMISS_KEY); } catch { /* ignore */ }
-        if (dismissed === signature) return;
+        try {
+            if (localStorage.getItem(SHOWN_DAY_KEY) === todayKey()) return;
+            localStorage.setItem(SHOWN_DAY_KEY, todayKey()); // 띄우는 순간 오늘은 끝(닫든 말든)
+        } catch { /* ignore */ }
         setOpen(true);
-    }, [diff, signature, newFolders.length, missingClients.length]);
+    }, [diff, newFolders.length, missingClients.length]);
 
     if (!open) return null;
 
-    const dismiss = () => {
-        try { sessionStorage.setItem(DISMISS_KEY, signature); } catch { /* ignore */ }
-        setOpen(false);
-    };
+    const dismiss = () => setOpen(false);
 
     const goManage = (state) => {
         dismiss();

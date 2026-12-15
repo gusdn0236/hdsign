@@ -6,6 +6,7 @@ import SubNav from '../../components/common/SubNav.jsx';
 import { supportBannerImg } from '../../assets/img';
 import { useAuth } from '../../context/AuthContext';
 import AdminFolderChangeNotice from './AdminFolderChangeNotice.jsx';
+import WatcherOpenRequest from './WatcherOpenRequest.jsx';
 import DemoBanner from '../../components/common/DemoBanner.jsx';
 import DemoButtonLock from '../../components/common/DemoButtonLock.jsx';
 import { isDemoToken } from '../../utils/demoGuard';
@@ -65,6 +66,7 @@ const AdminLayout = () => {
             {pwOpen && <AdminPasswordModal token={token} onClose={() => setPwOpen(false)} />}
             <SubNav links={adminMenu} />
             <AdminFolderChangeNotice />
+            <WatcherOpenRequest />
             <div className="admin-content">
                 <Outlet />
             </div>
