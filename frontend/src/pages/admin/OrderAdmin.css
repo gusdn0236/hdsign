@@ -3689,9 +3689,10 @@ html:has(.order-admin-page)::-webkit-scrollbar-thumb:hover {
 }
 .oc2-meta {
   display: flex;
+  flex-wrap: wrap; /* 칸이 좁으면 납기를 다음 줄로 — 거래처명이 안 잘리게(사용자 2026-12-15) */
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 2px 8px;
 }
 .oc2-co {
   font-size: 13.5px;
@@ -3704,6 +3705,7 @@ html:has(.order-admin-page)::-webkit-scrollbar-thumb:hover {
   min-width: 0;
 }
 .oc2-due {
+  margin-left: auto;
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -3739,8 +3741,9 @@ html:has(.order-admin-page)::-webkit-scrollbar-thumb:hover {
 }
 .oc2-sub {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: 8px;
+  gap: 2px 8px;
   font-size: 11px;
   font-weight: 500;
   color: #a3aab6;
@@ -3752,7 +3755,7 @@ html:has(.order-admin-page)::-webkit-scrollbar-thumb:hover {
   white-space: nowrap;
   min-width: 0;
 }
-.oc2-date { white-space: nowrap; flex: none; }
+.oc2-date { white-space: nowrap; flex: none; margin-left: auto; }
 .oc2-size-large { color: #c81e1e; font-weight: 700; }
 
 /* 버튼 — 아이콘 버튼(FS·폴더·공유) + 명세서 주 버튼 / 상태 버튼 줄 */

@@ -211,10 +211,8 @@ export default function OrderCardFace({
               </>
             ) : null}
           </span>
-          <span className="oc2-date">
-            {isTrash ? "완료 " : "접수 "}
-            {formatDateWithDay(isTrash ? order.deletedAt : order.createdAt)}
-          </span>
+          {/* 완료 날짜는 안 띄움 — 다음날 오전 자동 완료라 의미 없음(사용자 2026-12-15). 늘 접수일 */}
+          <span className="oc2-date">접수 {formatDateWithDay(order.createdAt)}</span>
         </div>
         {children}
       </div>

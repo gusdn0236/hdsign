@@ -686,7 +686,7 @@
 
 /* 지시서 고르기 — 명세서 탭과 같은 카드(order-card, OrderAdmin.css) + 고른 카드 파란 테두리·체크 (2026-11-24) */
 .efas-cards {
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); /* 명세서 탭 카드 글자가 덜 잘리게(2026-12-15) */
 }
 .efas-cards .order-card {
   text-align: left;
