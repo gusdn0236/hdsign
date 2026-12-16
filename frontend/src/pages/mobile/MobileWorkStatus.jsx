@@ -6,7 +6,8 @@ import CompletionConfirmModal from '../../components/common/CompletionConfirmMod
 import './MobileWorkStatus.css';
 
 // 모바일 '작업현황' 탭(2026-12-16 사용자) — 관리자 작업현황(WorkBuilding)과 같은 내용을 세로 화면에 맞게.
-// 날짜별 한 화면, 그 날 나갈 지시서만. 카드 = 지시서(눌러서 열기) + 아래 부서 칩(줄바꿈으로 쌓임).
+// 날짜별 한 화면(좌우로 밀어서 날짜 이동), 그 날 나갈 지시서만.
+// 카드 = 왼쪽 정사각 지시서(눌러서 열기) + 오른쪽 거래처·진행 막대·부서 칩(줄바꿈으로 쌓임).
 // 점 계산은 웹과 같은 data/workProgress.js stepsOf.
 // 아직 안 된 부서 칩을 누르면 "'도장실' 완료되면 알려드릴까요?" → 그 부서 완료 때 푸시 1번.
 // 서버 요청: 탭 열 때 '내 알림 목록' 1번뿐(지시서 목록은 목록 화면이 이미 받아 둔 것을 그대로 씀).
@@ -29,14 +30,6 @@ const dayName = (ymd) => {
     const [y, m, d] = ymd.split('-').map(Number);
     return WEEK[new Date(y, m - 1, d).getDay()];
 };
-const shortDay = (ymd) => {
-    const diff = dayDiff(ymd);
-    if (diff === 0) return '오늘';
-    if (diff === 1) return '내일';
-    if (diff === -1) return '어제';
-    const [, m, d] = ymd.split('-').map(Number);
-    return `${m}/${d}(${dayName(ymd)})`;
-};
 function hhmm(iso) {
     const d = new Date(iso);
     if (Number.isNaN(d.getTime())) return '';
@@ -53,7 +46,6 @@ export default function MobileWorkStatus({ items, onOpenCard }) {
     const [ask, setAsk] = useState(null); // { order, step, kind }
     const [busy, setBusy] = useState(false);
     const [toast, setToast] = useState(null); // { text, error }
-    const stripRef = useRef(null);
 
     useEffect(() => {
         let alive = true;
@@ -66,16 +58,6 @@ export default function MobileWorkStatus({ items, onOpenCard }) {
         const t = setTimeout(() => setToast(null), toast.error ? 5000 : 2500);
         return () => clearTimeout(t);
     }, [toast]);
-
-    // 납기 날짜별 건수 — 위쪽 날짜 띠
-    const dates = useMemo(() => {
-        const counts = new Map();
-        for (const o of items) {
-            const d = dueYmd(o);
-            if (d) counts.set(d, (counts.get(d) || 0) + 1);
-        }
-        return [...counts.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([d, n]) => ({ d, n }));
-    }, [items]);
 
     // 그 날 지시서 — 덜 끝난 것 먼저, 같으면 배송방법 순(퀵→화물/택배→납품…)·거래처명
     const rows = useMemo(() => {
@@ -93,11 +75,22 @@ export default function MobileWorkStatus({ items, onOpenCard }) {
     const siblings = useMemo(() => rows.map((r) => r.order.orderNumber), [rows]);
     const doneCount = rows.filter((r) => r.allDone).length;
 
-    // 날짜 띠에서 지금 날짜가 보이게
-    useEffect(() => {
-        const el = stripRef.current?.querySelector('.is-active');
-        el?.scrollIntoView({ block: 'nearest', inline: 'center' });
-    }, [day, dates.length]);
+    // 좌우로 밀어서 날짜 이동(2026-12-16 사용자 — 날짜 띠 대신). 세로 스크롤은 그대로.
+    const touchRef = useRef(null);
+    const onTouchStart = (e) => {
+        const t = e.touches[0];
+        touchRef.current = { x: t.clientX, y: t.clientY, at: Date.now() };
+    };
+    const onTouchEnd = (e) => {
+        const st = touchRef.current;
+        touchRef.current = null;
+        if (!st) return;
+        const t = e.changedTouches[0];
+        const dx = t.clientX - st.x;
+        const dy = t.clientY - st.y;
+        if (Date.now() - st.at > 800 || Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+        setDay(shiftYmd(day, dx < 0 ? 1 : -1)); // 왼쪽으로 밀면 다음날
+    };
 
     const onChip = (order, st) => {
         if (st.doneAt || st.added) return;
@@ -133,7 +126,7 @@ export default function MobileWorkStatus({ items, onOpenCard }) {
     const diff = dayDiff(day);
 
     return (
-        <div className="mws">
+        <div className="mws" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
             <div className="mws-daynav">
                 <button type="button" className="mws-nav-btn" onClick={() => setDay(shiftYmd(day, -1))} aria-label="전날">‹</button>
                 <div className="mws-day">
@@ -146,28 +139,13 @@ export default function MobileWorkStatus({ items, onOpenCard }) {
                 <button type="button" className="mws-nav-btn" onClick={() => setDay(shiftYmd(day, 1))} aria-label="다음날">›</button>
             </div>
 
-            {dates.length > 0 && (
-                <div className="mws-strip" ref={stripRef}>
-                    {dates.map(({ d, n }) => (
-                        <button
-                            key={d}
-                            type="button"
-                            className={`mws-strip-chip${d === day ? ' is-active' : ''}${dayDiff(d) < 0 ? ' is-past' : ''}`}
-                            onClick={() => setDay(d)}
-                        >
-                            {shortDay(d)} <b>{n}</b>
-                        </button>
-                    ))}
-                </div>
-            )}
-
             {rows.length === 0 ? (
                 <div className="mws-empty">이 날 나가는 지시서가 없어요</div>
             ) : (
                 <>
                     <p className="mws-summary">
                         지시서 <b>{rows.length}</b>건 · 다 끝난 것 <b className="ok">{doneCount}</b>
-                        <span>회색 부서를 누르면 완료 알림을 받아요</span>
+                        <span>흰 부서를 누르면 완료 알림 · 좌우로 밀면 다른 날</span>
                     </p>
                     <ul className="mws-list">
                         {rows.map(({ order, steps, allDone }) => {
@@ -178,16 +156,23 @@ export default function MobileWorkStatus({ items, onOpenCard }) {
                                     <Link
                                         to={`/m/worksheets/${encodeURIComponent(order.orderNumber)}`}
                                         state={{ siblings }}
-                                        className="mws-card-top"
+                                        className="mws-thumb"
                                         onPointerDown={() => onOpenCard?.(true)}
                                         onClick={() => onOpenCard?.(false)}
+                                        aria-label={`${order.companyName || ''} 지시서 열기`}
                                     >
-                                        <span className="mws-thumb">
-                                            {order.worksheetThumbnailUrl
-                                                ? <img src={order.worksheetThumbnailUrl} alt="" loading="lazy" />
-                                                : <span className="mws-thumb-none">지시서</span>}
-                                        </span>
-                                        <span className="mws-info">
+                                        {order.worksheetThumbnailUrl
+                                            ? <img src={order.worksheetThumbnailUrl} alt="" loading="lazy" />
+                                            : <span className="mws-thumb-none">지시서</span>}
+                                    </Link>
+                                    <div className="mws-body">
+                                        <Link
+                                            to={`/m/worksheets/${encodeURIComponent(order.orderNumber)}`}
+                                            state={{ siblings }}
+                                            className="mws-info"
+                                            onPointerDown={() => onOpenCard?.(true)}
+                                            onClick={() => onOpenCard?.(false)}
+                                        >
                                             <span className="mws-co">{order.companyName || '거래처 미상'}</span>
                                             {order.title && <span className="mws-title">{order.title}</span>}
                                             <span className="mws-meta">
@@ -198,36 +183,36 @@ export default function MobileWorkStatus({ items, onOpenCard }) {
                                                     </span>
                                                 )}
                                             </span>
-                                        </span>
-                                    </Link>
-                                    {steps.length > 0 && (
-                                        <div className="mws-bar" aria-hidden="true">
-                                            <span style={{ width: `${(done / steps.length) * 100}%` }} />
+                                        </Link>
+                                        {steps.length > 0 && (
+                                            <div className="mws-bar" aria-hidden="true">
+                                                <span style={{ width: `${(done / steps.length) * 100}%` }} />
+                                            </div>
+                                        )}
+                                        <div className="mws-chips">
+                                            {steps.length === 0 && <span className="mws-nodept">배정된 부서가 없어요</span>}
+                                            {steps.map((st) => {
+                                                const watched = watches.has(watchKey(order.orderNumber, st.key));
+                                                const cls = st.doneAt ? 'is-done' : watched ? 'is-watched' : 'is-todo';
+                                                return (
+                                                    <button
+                                                        key={st.key}
+                                                        type="button"
+                                                        className={`mws-chip ${cls}${st.added ? ' is-added' : ''}`}
+                                                        onClick={() => onChip(order, st)}
+                                                        disabled={!!st.doneAt || st.added}
+                                                    >
+                                                        {st.doneAt ? (
+                                                            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7" /></svg>
+                                                        ) : watched ? (
+                                                            <span aria-hidden="true">🔔</span>
+                                                        ) : null}
+                                                        <span className="mws-chip-name">{st.added ? `+ ${st.label}` : st.label}</span>
+                                                        {st.doneAt && <span className="mws-chip-time">{hhmm(st.doneAt)}</span>}
+                                                    </button>
+                                                );
+                                            })}
                                         </div>
-                                    )}
-                                    <div className="mws-chips">
-                                        {steps.length === 0 && <span className="mws-nodept">배정된 부서가 없어요</span>}
-                                        {steps.map((st) => {
-                                            const watched = watches.has(watchKey(order.orderNumber, st.key));
-                                            const cls = st.doneAt ? 'is-done' : watched ? 'is-watched' : 'is-todo';
-                                            return (
-                                                <button
-                                                    key={st.key}
-                                                    type="button"
-                                                    className={`mws-chip ${cls}${st.added ? ' is-added' : ''}`}
-                                                    onClick={() => onChip(order, st)}
-                                                    disabled={!!st.doneAt || st.added}
-                                                >
-                                                    {st.doneAt ? (
-                                                        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7" /></svg>
-                                                    ) : watched ? (
-                                                        <span aria-hidden="true">🔔</span>
-                                                    ) : null}
-                                                    <span className="mws-chip-name">{st.added ? `+ ${st.label}` : st.label}</span>
-                                                    {st.doneAt && <span className="mws-chip-time">{hhmm(st.doneAt)}</span>}
-                                                </button>
-                                            );
-                                        })}
                                     </div>
                                 </li>
                             );
