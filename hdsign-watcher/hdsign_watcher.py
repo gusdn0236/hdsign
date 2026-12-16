@@ -9245,7 +9245,7 @@ def process_zip(zip_path: Path):
         ui_alert(
             "프로그램 실행 필요",
             f"아래 프로그램이 실행 중이 아닙니다:\n\n  • " + "\n  • ".join(missing)
-            + "\n\n먼저 실행한 뒤 어드민에서 [지시서 작성하기] 를 다시 눌러주세요.",
+            + "\n\n먼저 실행하고, 다 켜지면(몇 초 뒤) 어드민에서 [지시서 작성하기] 를 다시 눌러주세요.",
         )
         _seen_zips.discard(key)
         return
@@ -10701,9 +10701,12 @@ class App(tk.Tk):
         self.set_status("starting", "")
 
         def _run():
-            if not check_prerequisites():
-                self.after(0, self.destroy)
-                return
+            # 2026-12-16 사용자: 인쇄·업로드 안 하는 PC 에서도 완료 알림·인쇄 요청용으로 워처를 쓰고 싶음
+            # → 일러스트·플렉사인 없어도 켜짐. 그 둘이 필요한 지시서 작성(process_zip)은 작업 직전에
+            # missing_required_apps/check_illustrator_com_ready 로 막고 '켜주세요' 알림 + 보류(그대로).
+            _missing = missing_required_apps()
+            if _missing:
+                ui_log("일러스트·플렉사인 없이 시작 (지시서 작성 때만 필요): " + ", ".join(_missing))
 
             WATCH_DIR.mkdir(parents=True, exist_ok=True)
             DONE_DIR.mkdir(parents=True, exist_ok=True)
