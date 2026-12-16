@@ -5,19 +5,25 @@ import { ALL_WORKERS, matchesWorker, isDoneFor } from '../../data/workers.js';
 import { getStoredWorker, setStoredWorker } from '../../data/workerStorage.js';
 import { applyPushMode, getStoredPushMode, isPushSupported } from '../../utils/push.js';
 import { rememberAllListItems } from './pdfPrefetch.js';
+import { fetchCompletedPages, fetchCompletedPage, appendUnique } from '../../utils/completedPages.js';
 import MobileWorkStatus from './MobileWorkStatus.jsx';
 import './WorksheetList.css';
 
 const BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8080';
 let worksheetListSnapshot = {
     items: null,
+    completedItems: null,
+    // 완료 목록은 30일씩 — 펼친 페이지 수/더 있음 여부도 화면 복귀 시 유지.
+    donePages: 1,
+    doneHasMore: false,
     syncedAt: null,
     scrollY: 0,
     dateFilter: 'all',
     companyFilter: 'ALL',
     companySearch: '',
     // 'due' = 진행중 지시서를 납기 임박순 그룹.
-    // 'status' = 작업현황(2026-12-16 사용자 — 옛 '완료작업건' 탭 대신). 웹 작업현황과 같은 부서 진행도.
+    // 'status' = 작업현황(2026-12-16 사용자) — 웹 작업현황과 같은 부서 진행도(MobileWorkStatus).
+    // 'completed' = 발주관리 [작업완료] 탭(=deletedAt != null) 의 마감 건들을 완료일자 그룹으로.
     sortMode: 'due',
 };
 
@@ -101,10 +107,59 @@ function getGroupKey(dateStr) {
 }
 
 // 완료일(timestamp) 그룹 헤더용 — '5월 6일 (수) 완료'. 올해가 아니면 연도 노출.
+function formatCompletedDateLabel(dateStr) {
+    if (!dateStr) return '완료일 미상';
+    const d = new Date(dateStr + 'T00:00:00');
+    if (Number.isNaN(d.getTime())) return dateStr;
+    const yearPrefix = d.getFullYear() !== new Date().getFullYear()
+        ? `${d.getFullYear()}년 ` : '';
+    const md = `${d.getMonth() + 1}월 ${d.getDate()}일`;
+    const dow = ['일', '월', '화', '수', '목', '금', '토'][d.getDay()];
+    return `${yearPrefix}${md} (${dow})`;
+}
+
+// '5/14' 형식의 짧은 완료일. 올해가 아니면 'YYYY/M/D'.
+function formatCompletedShort(iso) {
+    if (!iso) return '';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    const md = `${d.getMonth() + 1}/${d.getDate()}`;
+    return d.getFullYear() !== new Date().getFullYear()
+        ? `${d.getFullYear()}/${md}` : md;
+}
+
+// 완료일 → 'X일 전' 라벨(7일 초과면 날짜 노출). 그룹 헤더 보조 표시용.
+function formatCompletedRelative(iso) {
+    if (!iso) return '';
+    const t = new Date(iso).getTime();
+    if (Number.isNaN(t)) return '';
+    const diffDays = Math.floor((Date.now() - t) / 86400000);
+    if (diffDays <= 0) return '오늘';
+    if (diffDays === 1) return '어제';
+    if (diffDays < 7) return `${diffDays}일 전`;
+    return formatCompletedShort(iso);
+}
+
+// ISO timestamp(2026-05-14T12:34:56...) → 그룹 키로 쓸 'YYYY-MM-DD'.
+function getCompletedGroupKey(iso) {
+    if (!iso) return 'none';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return 'none';
+    const yyyy = d.getFullYear();
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const dd = String(d.getDate()).padStart(2, '0');
+    return `${yyyy}-${mm}-${dd}`;
+}
 
 export default function WorksheetList() {
     const [items, setItems] = useState(() => worksheetListSnapshot.items || []);
     // 발주관리 [작업완료] 탭(=deletedAt != null) 의 마감 건들. 30일 후 자동 삭제 전까지 남아 있음.
+    const [completedItems, setCompletedItems] = useState(() => worksheetListSnapshot.completedItems || []);
+    const [donePages, setDonePages] = useState(() => worksheetListSnapshot.donePages || 1);
+    const [doneHasMore, setDoneHasMore] = useState(() => !!worksheetListSnapshot.doneHasMore);
+    const [doneLoadingMore, setDoneLoadingMore] = useState(false);
+    const doneLoadingMoreRef = useRef(false);
+    const doneSentinelRef = useRef(null);
     const [loading, setLoading] = useState(() => !worksheetListSnapshot.items);
     const [refreshing, setRefreshing] = useState(false);
     const [error, setError] = useState('');
@@ -112,7 +167,7 @@ export default function WorksheetList() {
     const [companyFilter, setCompanyFilter] = useState(() => worksheetListSnapshot.companyFilter);
     const [companySearch, setCompanySearch] = useState(() => worksheetListSnapshot.companySearch);
     // 'due' = 진행중 지시서를 납기 임박순 날짜 그룹.
-    // 'status' = 작업현황 — 날짜별 지시서 + 부서 진행도(MobileWorkStatus).
+    // 'completed' = 발주관리 [작업완료] 처리된 작업건들을 완료일자 그룹으로(최신 일자가 위).
     const [sortMode, setSortMode] = useState(() => worksheetListSnapshot.sortMode);
     // 체크 시 본인 슬롯에 매핑된 지시서만 노출 + 본인이 [작업완료] 누른 건 자동 제외(per-worker).
     // 담당자가 있으면 default = ON. 사용자가 직접 풀면 그 직원 이름이 MINE_OFF_KEY 에 저장되어
@@ -207,11 +262,18 @@ export default function WorksheetList() {
     };
 
     // 캐시버스터 + cache: no-store — 모바일/CDN 캐시로 인해 옛 데이터가 보이는 문제 방지.
+    // 진행중(/worksheets) + 완료(/worksheets/completed) 를 병렬 fetch. 완료 fetch 실패는
+    // 진행중 흐름을 막지 않는다(완료작업건 탭은 빈 화면 폴백).
     const fetchList = useCallback(async ({ manual = false } = {}) => {
         if (manual) setRefreshing(true);
         try {
-            // 옛 완료작업건(/completed) 은 더 안 받는다 — 그 탭이 작업현황으로 바뀜(2026-12-16)
-            const activeRes = await fetch(`${BASE_URL}/api/public/worksheets?_=${Date.now()}`, { cache: 'no-store' });
+            const [activeRes, done] = await Promise.all([
+                fetch(`${BASE_URL}/api/public/worksheets?_=${Date.now()}`, { cache: 'no-store' }),
+                // 완료 — 지금까지 펼친 30일 페이지들만(기본 최근 30일). 실패해도 진행중 흐름은 계속.
+                fetchCompletedPages(`${BASE_URL}/api/public/worksheets/completed?_=${Date.now()}`,
+                    worksheetListSnapshot.donePages || 1, { cache: 'no-store' })
+                    .catch(() => ({ items: [], hasMore: false })),
+            ]);
             if (!activeRes.ok) {
                 const body = await activeRes.json().catch(() => ({}));
                 throw new Error(body.message || '목록을 불러오지 못했습니다.');
@@ -219,12 +281,17 @@ export default function WorksheetList() {
             const data = await activeRes.json();
             if (!aliveRef.current) return;
             const nextItems = Array.isArray(data) ? data : [];
+            const nextCompleted = Array.isArray(done.items) ? done.items : [];
             worksheetListSnapshot = {
                 ...worksheetListSnapshot,
                 items: nextItems,
+                completedItems: nextCompleted,
+                doneHasMore: done.hasMore,
                 syncedAt: new Date(),
             };
             setItems(nextItems);
+            setCompletedItems(nextCompleted);
+            setDoneHasMore(done.hasMore);
             setError('');
             setLastSyncedAt(worksheetListSnapshot.syncedAt);
         } catch (err) {
@@ -236,6 +303,45 @@ export default function WorksheetList() {
             if (manual) setRefreshing(false);
         }
     }, []);
+
+    // 완료 탭 '이전 30일' 더 받기 — 더보기 버튼 / 목록 끝 스크롤.
+    const loadMoreDone = useCallback(async () => {
+        if (doneLoadingMoreRef.current) return;
+        doneLoadingMoreRef.current = true;
+        setDoneLoadingMore(true);
+        try {
+            const page = worksheetListSnapshot.donePages || 1;
+            const r = await fetchCompletedPage(`${BASE_URL}/api/public/worksheets/completed?_=${Date.now()}`,
+                page, { cache: 'no-store' });
+            if (!aliveRef.current) return;
+            const merged = appendUnique(worksheetListSnapshot.completedItems || [], r.items);
+            worksheetListSnapshot = {
+                ...worksheetListSnapshot,
+                completedItems: merged,
+                donePages: page + 1,
+                doneHasMore: r.hasMore,
+            };
+            setCompletedItems(merged);
+            setDonePages(page + 1);
+            setDoneHasMore(r.hasMore);
+        } catch (err) {
+            if (aliveRef.current) setError(err.message || '이전 완료 작업건을 불러오지 못했습니다.');
+        } finally {
+            doneLoadingMoreRef.current = false;
+            if (aliveRef.current) setDoneLoadingMore(false);
+        }
+    }, []);
+
+    // 목록 끝 감지점이 화면에 닿으면 자동으로 이전 30일 로드(무한 스크롤).
+    useEffect(() => {
+        const el = doneSentinelRef.current;
+        if (!el || !doneHasMore || sortMode !== 'completed') return undefined;
+        const io = new IntersectionObserver((entries) => {
+            if (entries.some((e) => e.isIntersecting)) loadMoreDone();
+        }, { rootMargin: '300px' });
+        io.observe(el);
+        return () => io.disconnect();
+    });
 
     // 캐시버스터(_v) 가 URL 에 남아 있으면 한 번 들어온 뒤 깨끗하게 제거.
     useEffect(() => {
@@ -272,19 +378,22 @@ export default function WorksheetList() {
     // PDF 자체는 미리 받지 않는다 — sw.js 가 Range 를 우회하므로 byte-range 워밍은
     // 캐시에 못 들어가고 PDF.js 의 실제 fetch 와 경합만 한다. PDF 는 PDF.js + 브라우저
     // HTTP 캐시(?v= long max-age) + SW 의 자연 경로에 맡긴다.
+    // 완료작업건도 동일하게 detail 캐시에 저장 — 완료 카드 탭 시 PDF 뷰어가 빈 화면 없이 즉시 표시.
     useEffect(() => {
-        const all = items || [];
+        const all = [...(items || []), ...(completedItems || [])];
         if (all.length === 0) return;
         rememberAllListItems(all);
         preloadWorksheetViewerChunk(false);
-    }, [items]);
+    }, [items, completedItems]);
 
-    // 두 탭 모두 진행중 지시서. 작업현황 탭은 자기 날짜 이동이 있어 '오늘/3일내' 필터를 안 씀.
-    const activeSource = items;
+    // 활성 source — 'due' 는 진행중, 'completed' 는 발주관리 [작업완료] 처리된 마감 건.
+    // 작업현황('status')도 진행중 지시서 — 자기 날짜 이동이 있어 '오늘/3일내' 필터는 안 씀.
+    const activeSource = sortMode === 'completed' ? completedItems : items;
 
     // 날짜 필터까지만 적용한 중간 결과 — 거래처 옵션의 건수도 이걸 기준으로 매김.
+    // 완료작업건 모드는 dueDate 대신 deletedAt 기준이라 '오늘/3일내' 필터를 적용하지 않는다(전체).
     const dateFilteredItems = useMemo(() => {
-        if (sortMode === 'status' || dateFilter === 'all') return activeSource;
+        if (sortMode !== 'due' || dateFilter === 'all') return activeSource;
         return activeSource.filter((it) => {
             if (typeof it.daysUntilDue !== 'number') return false;
             if (dateFilter === 'today') return it.daysUntilDue === 0;
@@ -327,6 +436,26 @@ export default function WorksheetList() {
     }, [companyFilteredItems, myWorker]);
 
     const groups = useMemo(() => {
+        // 완료작업건 — 작업완료 처리일(deletedAt) 기준 일자 그룹, 최신 일자가 위.
+        // 같은 날 안에서는 처리시각 늦은 게 위.
+        if (sortMode === 'completed') {
+            const map = new Map();
+            filtered.forEach((it) => {
+                const key = getCompletedGroupKey(it.deletedAt);
+                if (!map.has(key)) map.set(key, []);
+                map.get(key).push(it);
+            });
+            map.forEach((list) => list.sort((a, b) => {
+                const ta = a.deletedAt ? new Date(a.deletedAt).getTime() : 0;
+                const tb = b.deletedAt ? new Date(b.deletedAt).getTime() : 0;
+                return tb - ta;
+            }));
+            return Array.from(map.entries()).sort(([a], [b]) => {
+                if (a === 'none') return 1;
+                if (b === 'none') return -1;
+                return b.localeCompare(a); // 최신 일자가 위.
+            });
+        }
         const map = new Map();
         filtered.forEach((it) => {
             const key = getGroupKey(it.dueDate);
@@ -346,7 +475,7 @@ export default function WorksheetList() {
             if (b === 'none') return -1;
             return a.localeCompare(b);
         });
-    }, [filtered, myWorker]);
+    }, [filtered, sortMode, myWorker]);
 
     // 뷰어로 진입 시 좌·우 스와이프 네비게이션에 쓸 형제 orderNumber 배열.
     // 현재 화면에 보이는 그룹 순서대로 평탄화 — 사용자가 보는 순서 그대로 다음/이전.
@@ -463,6 +592,13 @@ export default function WorksheetList() {
                         className={`ws-sort-tab ${sortMode === 'status' ? 'active' : ''}`}
                         onClick={() => setSortMode('status')}
                     >작업현황</button>
+                    <button
+                        type="button"
+                        role="tab"
+                        aria-selected={sortMode === 'completed'}
+                        className={`ws-sort-tab ${sortMode === 'completed' ? 'active' : ''}`}
+                        onClick={() => setSortMode('completed')}
+                    >완료작업건</button>
                 </div>
             </header>
 
@@ -507,10 +643,6 @@ export default function WorksheetList() {
 
             {loading && <div className="ws-empty">불러오는 중…</div>}
             {!loading && error && <div className="ws-empty error">{error}</div>}
-            {!loading && !error && sortMode === 'due' && filtered.length === 0 && (
-                <div className="ws-empty">표시할 지시서가 없습니다.</div>
-            )}
-
             {!loading && !error && sortMode === 'status' && (
                 <MobileWorkStatus
                     items={filtered}
@@ -521,13 +653,27 @@ export default function WorksheetList() {
                 />
             )}
 
-            {sortMode === 'due' && groups.map(([key, list]) => {
+            {!loading && !error && sortMode !== 'status' && filtered.length === 0 && (
+                <div className="ws-empty">
+                    {sortMode === 'completed'
+                        ? '표시할 완료 작업건이 없습니다.'
+                        : '표시할 지시서가 없습니다.'}
+                </div>
+            )}
+
+            {sortMode !== 'status' && groups.map(([key, list]) => {
+                const isCompletedMode = sortMode === 'completed';
                 const isNoDate = key === 'none';
-                const groupBadge = !isNoDate ? getDueBadge(key) : null;
+                const groupBadge = !isCompletedMode && !isNoDate ? getDueBadge(key) : null;
                 return (
                     <section className="ws-group" key={key}>
                         <h2 className="ws-group-head">
-                            {isNoDate ? (
+                            {isCompletedMode ? (
+                                <>
+                                    <span className="ws-group-badge ws-group-badge--completed">완료</span>
+                                    <span className="ws-group-date">{formatCompletedDateLabel(key)}</span>
+                                </>
+                            ) : isNoDate ? (
                                 <span className="ws-group-date">납기 미정</span>
                             ) : (
                                 <>
@@ -557,13 +703,20 @@ export default function WorksheetList() {
                                         <WorksheetThumbnail
                                             pdfUrl={it.worksheetPdfUrl}
                                             thumbnailUrl={it.worksheetThumbnailUrl}
-                                            completed={completedByMe}
+                                            completed={isCompletedMode || completedByMe}
                                             evidenceCount={it.evidenceCount || 0}
                                         />
                                         <div className="ws-thumb-meta">
                                             <div className="ws-thumb-company">
                                                 {it.companyName || '거래처 미상'}
                                             </div>
+                                            {isCompletedMode && it.deletedAt && (
+                                                <div className="ws-thumb-sub">
+                                                    <span className="ws-thumb-completed-rel">
+                                                        {formatCompletedRelative(it.deletedAt)} 완료
+                                                    </span>
+                                                </div>
+                                            )}
                                         </div>
                                     </Link>
                                 );
@@ -572,6 +725,20 @@ export default function WorksheetList() {
                     </section>
                 );
             })}
+
+            {!loading && sortMode === 'completed' && (doneHasMore || doneLoadingMore) && (
+                <div className="ws-load-more" ref={doneSentinelRef}>
+                    <button
+                        type="button"
+                        className="ws-load-more-btn"
+                        onClick={loadMoreDone}
+                        disabled={doneLoadingMore}
+                    >
+                        {doneLoadingMore ? '불러오는 중…' : '이전 30일 더보기'}
+                    </button>
+                    <span className="ws-load-more-hint">최근 {donePages * 30}일치 표시 중</span>
+                </div>
+            )}
 
             {showWorkerModal && (
                 <div
