@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { stepsOf } from '../../data/workProgress.js';
 import { loadAllWatches, unwatchDept, watchDept, watchKey } from '../../utils/completionWatch.js';
 import CompletionConfirmModal from '../../components/common/CompletionConfirmModal.jsx';
@@ -87,7 +88,9 @@ export default function ViewerProgress({ order }) {
                 })}
             </ol>
             {toast && <div className={`wvp-toast${toast.error ? ' error' : ''}`} onClick={() => setToast(null)}>{toast.text}</div>}
-            <CompletionConfirmModal
+            {/* 하단 바(transform) 안에 두면 fixed 가 바 안에 갇혀 카드가 밑에 뜨고 바깥 터치로 안 닫힘 → body 로 */}
+            {typeof document !== 'undefined' && createPortal(
+                <CompletionConfirmModal
                 open={!!ask}
                 icon={ask?.kind === 'unwatch' ? '🔕' : '🔔'}
                 title={ask ? (ask.kind === 'watch' ? `'${ask.step.label}' 완료되면 알려드릴까요?` : `'${ask.step.label}' 알림을 취소할까요?`) : ''}
@@ -99,7 +102,9 @@ export default function ViewerProgress({ order }) {
                 onYes={confirm}
                 onNo={() => setAsk(null)}
                 onClose={() => setAsk(null)}
-            />
+                />,
+                document.body,
+            )}
         </div>
     );
 }
