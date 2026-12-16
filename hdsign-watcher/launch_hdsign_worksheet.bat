@@ -14,6 +14,21 @@ set "SRC=Z:\worksheet-program\hdsign_worksheet"
 set "DST=C:\HDSign\hdsign_worksheet"
 set "EXE=%DST%\hdsign_worksheet.exe"
 
+REM --- 2026-12-16: 현장 에이전트(파일 여는 부분만, 화면 없음)도 뒤에서 같이 켬 ---
+REM 홈페이지 발주관리 [FS에서 열기]·[폴더 열기]는 이 PC 의 현장 에이전트(127.0.0.1:17345)에
+REM 부탁하는 구조라, 사무실 PC 엔 에이전트가 없어 "Failed to fetch" 가 나던 것.
+REM 현장 실행기(launcher.vbs)와 똑같이 네트워크 마스터 -> 로컬 복사본(+config.json)으로 실행.
+REM 워처가 이미 떠 있어도 이 블록은 돈다(아래 이미-실행 검사보다 먼저).
+set "FA_NET=Z:\field-agent\dist"
+set "FA_BIN=%LOCALAPPDATA%\HDSignFieldViewer\bin"
+tasklist /FI "IMAGENAME eq hdsign_field_agent.exe" 2>nul | "%SystemRoot%\System32\find.exe" /I "hdsign_field_agent.exe" >nul
+if not %ERRORLEVEL%==0 (
+    if not exist "%FA_BIN%" mkdir "%FA_BIN%" 2>nul
+    if exist "%FA_NET%\hdsign_field_agent.exe" copy /Y "%FA_NET%\hdsign_field_agent.exe" "%FA_BIN%\" >nul 2>nul
+    if exist "%FA_NET%\config.json" copy /Y "%FA_NET%\config.json" "%FA_BIN%\" >nul 2>nul
+    if exist "%FA_BIN%\hdsign_field_agent.exe" start "" /belownormal /b "%FA_BIN%\hdsign_field_agent.exe"
+)
+
 REM If already running, do nothing (avoid double-launch + robocopy lock).
 tasklist /FI "IMAGENAME eq hdsign_worksheet.exe" 2>nul | find /I "hdsign_worksheet.exe" >nul
 if %ERRORLEVEL%==0 exit /b 0

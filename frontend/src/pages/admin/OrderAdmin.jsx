@@ -58,6 +58,11 @@ function getOrCreateDeviceId() {
 }
 // 현장 작업뷰어 에이전트(127.0.0.1) — 트레이에 떠 있을 때만 동작. 폴링 없이 클릭 시 한 번만 호출.
 const AGENT_URL = import.meta.env.VITE_HDSIGN_AGENT_URL || "http://127.0.0.1:17345";
+// fetch 자체가 실패(TypeError "Failed to fetch") = 이 PC 에 현장 에이전트가 안 떠 있음.
+const AGENT_DOWN_MSG =
+  "이 PC 에서 파일 여는 프로그램이 꺼져 있어요 — 사무실 바로가기(HD사인 지시서)로 워처를 다시 켜면 같이 켜져요.";
+const agentErrMsg = (err) =>
+  err instanceof TypeError ? AGENT_DOWN_MSG : err.message || AGENT_DOWN_MSG;
 
 const STATUS_META = {
   RECEIVED: { label: "접수", className: "status-received" },
@@ -1784,7 +1789,7 @@ export default function OrderAdmin({ requestType = "ORDER" }) {
     } catch (err) {
       setFeedback({
         type: "error",
-        msg: err.message || "에이전트 연결 실패 — 트레이의 HD사인 작업뷰어 프로그램이 켜져있는지 확인하세요.",
+        msg: agentErrMsg(err),
       });
     } finally {
       setOpeningFsId(null);
@@ -1819,7 +1824,7 @@ export default function OrderAdmin({ requestType = "ORDER" }) {
     } catch (err) {
       setFeedback({
         type: "error",
-        msg: err.message || "에이전트 연결 실패 — 트레이의 HD사인 작업뷰어 프로그램이 켜져있는지 확인하세요.",
+        msg: agentErrMsg(err),
       });
     } finally {
       setOpeningFolderId(null);
