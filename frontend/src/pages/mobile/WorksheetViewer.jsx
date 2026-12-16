@@ -11,6 +11,8 @@ import { ALL_WORKERS, completedViaQr } from '../../data/workers.js';
 import { getStoredWorker, setStoredWorker } from '../../data/workerStorage.js';
 import CompletionConfirmModal from '../../components/common/CompletionConfirmModal.jsx';
 import PrintCopiesPicker from '../../components/common/PrintCopiesPicker.jsx';
+import ViewerProgress from './ViewerProgress.jsx';
+import { stepsOf } from '../../data/workProgress.js';
 import { compressImage } from '../../utils/compressImage.js';
 import {
     sendPrintRequest,
@@ -1095,8 +1097,11 @@ export default function WorksheetViewer() {
     // worker-complete 흐름(자동/수동) 자체를 차단해 이미 끝난 작업을 다시 누르는 사고를 막는다.
     const isArchived = !!detail?.deletedAt || detail?.status === 'COMPLETED';
 
+    // 진행도 줄(부서 칩) 있으면 지시서 영역을 그만큼 위로 — 하단 바가 지시서를 가리지 않게
+    const hasProgress = !!detail && !isArchived && stepsOf(detail).length > 0;
+
     return (
-        <div className="wsv-page">
+        <div className={`wsv-page${hasProgress ? ' wsv-has-progress' : ''}`}>
             <header className={`wsv-topbar${chromeVisible ? '' : ' wsv-topbar-hidden'}`}>
                 {/* Link + onClick 조합:
                     - PWA standalone 에서 평범한 <a href> 는 외부 사파리로 빠져나가는 케이스가
@@ -1393,6 +1398,7 @@ export default function WorksheetViewer() {
             </div>
 
             <div className={`wsv-actionbar${chromeVisible ? '' : ' wsv-actionbar-hidden'}`}>
+                {hasProgress && <ViewerProgress order={detail} />}
                 <div className="wsv-photo-menu-wrap">
                     {photoMenuOpen && (
                         <>

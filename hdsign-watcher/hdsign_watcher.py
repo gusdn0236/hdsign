@@ -9824,6 +9824,8 @@ class App(tk.Tk):
                 "orderNumber": it.get("orderNumber"),
                 "at": it.get("completedAt") or time.strftime("%Y-%m-%dT%H:%M:%S"),
                 "seen": False,
+                # 홈페이지 작업현황에서 '완료되면 알려드릴까요?' 신청한 부서(2026-12-16) — 있으면 눈에 띄는 팝업
+                "watchedDepts": [str(x) for x in (it.get("watchedDepts") or []) if x],
             })
         if not fresh:
             return
@@ -9833,6 +9835,16 @@ class App(tk.Tk):
         if popup:
             for d in fresh[-4:]:  # 한꺼번에 많이 와도 팝업은 최근 4개까지(목록엔 다 쌓임)
                 undo = d["type"] == "UNDO"
+                if not undo and d.get("watchedDepts"):
+                    # 신청한 부서 완료 — 주황 🔔 카드, 닫거나 누를 때까지 안 사라짐
+                    depts = "·".join(d["watchedDepts"])
+                    self._toasts.show(
+                        d["worker"], d["company"], lambda d=d: self._open_done(d),
+                        f"'{depts}' 완료 — {d['company']}",
+                        kind="watch", sticky=True,
+                        on_preview=(lambda d=d: self._open_preview(d.get("orderNumber"), d.get("company") or ""))
+                        if d.get("orderNumber") else None)
+                    continue
                 self._toasts.show(
                     d["worker"], d["company"], lambda d=d: self._open_done(d),
                     f"'{d['company']}' 완료 취소했습니다" if undo else None,

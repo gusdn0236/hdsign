@@ -13,6 +13,7 @@ import { isDemoToken } from '../../utils/demoGuard';
 import ScrapDrawer from './scrap/ScrapDrawer.tsx';
 import EasyformAutoSync from './autoquote/EasyformAutoSync.tsx';
 import HdProgramDownload from './HdProgramDownload.jsx';
+import CompletionWatchToaster from './CompletionWatchToaster.jsx';
 import './AdminLayout.css';
 
 const AdminLayout = () => {
@@ -45,6 +46,8 @@ const AdminLayout = () => {
             {isDemo && <DemoButtonLock />}
             {/* 맨 오른쪽 위: 사무실용·현장용 프로그램 설치 파일 받기 */}
             {!isDemo && <HdProgramDownload />}
+            {/* 작업현황에서 '완료되면 알려드릴까요?' 신청한 부서가 끝나면 오른쪽 위 팝업(관리자 화면 어디서든) */}
+            {!isDemo && <CompletionWatchToaster token={token} />}
             <Banner
                 image={supportBannerImg}
                 title="관리자 포털"

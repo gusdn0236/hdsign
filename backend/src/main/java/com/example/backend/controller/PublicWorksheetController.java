@@ -462,10 +462,10 @@ public class PublicWorksheetController {
                     .worker(worker)
                     .build();
             workerCompletionRepository.save(wc);
-            recordEvent(order.getId(), worker, WorkerCompletionEvent.DONE);
+            Long eventId = recordEvent(order.getId(), worker, WorkerCompletionEvent.DONE);
             log.info("작업완료 신고 [{}] by {}", orderNumber, worker);
             // 모바일 작업현황 탭에서 "이 부서 완료되면 알려줘" 신청한 기기들에 푸시(1회성)
-            completionWatchNotifier.onCompleted(order, worker);
+            completionWatchNotifier.onCompleted(order, worker, eventId);
         }
         return ResponseEntity.ok(Map.of(
                 "orderNumber", orderNumber,
@@ -508,12 +508,14 @@ public class PublicWorksheetController {
     }
 
     // 워처 알림용 기록 — 실패해도 완료/취소 자체는 그대로 되게(알림만 빠짐).
-    private void recordEvent(Long orderId, String worker, String type) {
+    // 반환: 남긴 기록 id(부서 완료 알림이 이 번호로 '울렸음' 표시). 실패면 null.
+    private Long recordEvent(Long orderId, String worker, String type) {
         try {
-            workerCompletionEventRepository.save(WorkerCompletionEvent.builder()
-                    .orderId(orderId).worker(worker).type(type).build());
+            return workerCompletionEventRepository.save(WorkerCompletionEvent.builder()
+                    .orderId(orderId).worker(worker).type(type).build()).getId();
         } catch (Exception e) {
             log.warn("작업완료 기록 저장 실패 [{}] {} {}: {}", orderId, worker, type, e.getMessage());
+            return null;
         }
     }
 

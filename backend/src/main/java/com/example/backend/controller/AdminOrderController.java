@@ -62,6 +62,7 @@ public class AdminOrderController {
     private final OrderArchiveService orderArchiveService;
     private final StorageUsageService storageUsageService;
     private final JdbcTemplate jdbcTemplate;
+    private final com.example.backend.repository.CompletionWatchRepository completionWatchRepository;
     private final com.example.backend.service.PrintRequestQueries printRequestQueries;
     private final com.example.backend.service.WorksheetPushNotifier worksheetPushNotifier;
 
@@ -238,6 +239,23 @@ public class AdminOrderController {
                     return m;
                 },
                 afterId);
+        // 웹 작업현황에서 "완료되면 알려줘" 신청한 부서가 이 완료로 울렸으면 표시 → 워처가 눈에 띄는 팝업(2026-12-16)
+        if (!items.isEmpty()) {
+            try {
+                List<Long> ids = items.stream().map(m -> (Long) m.get("id")).toList();
+                Map<Long, List<String>> hits = new HashMap<>();
+                for (com.example.backend.entity.CompletionWatch w : completionWatchRepository.findByEndpointAndFiredEventIdIn(
+                        com.example.backend.entity.CompletionWatch.OFFICE, ids)) {
+                    hits.computeIfAbsent(w.getFiredEventId(), x -> new java.util.ArrayList<>()).add(w.getDeptLabel());
+                }
+                for (Map<String, Object> m : items) {
+                    List<String> depts = hits.get((Long) m.get("id"));
+                    if (depts != null) m.put("watchedDepts", depts);
+                }
+            } catch (Exception e) {
+                log.warn("완료 알림 신청 표시 실패: {}", e.getMessage());
+            }
+        }
         long last = afterId;
         for (Map<String, Object> m : items) last = Math.max(last, (Long) m.get("id"));
         body.put("lastId", last);

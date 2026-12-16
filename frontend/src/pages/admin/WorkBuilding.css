@@ -497,3 +497,23 @@
   margin-left: auto; border: 0; background: none; cursor: pointer;
   font-size: 16px; color: #a1a1aa;
 }
+
+/* 완료 알림 신청(2026-12-16) — 아직 안 된 부서 점을 눌러 신청 */
+.wt-step.is-askable { cursor: pointer; }
+.wt-step.is-askable:hover .wt-dot { border-color: #f59e0b; }
+.wt-step.is-askable:hover .wt-step-name { color: #b45309; }
+.wt-step.is-watched .wt-dot { border-color: #f59e0b; background: #fffbeb; }
+.wt-bell { font-size: 14px; line-height: 1; }
+.wt-step.is-watched .wt-step-name { color: #b45309; }
+.wt-ask { text-align: center; padding: 4px 0 2px; }
+.wt-ask-icon { font-size: 34px; }
+.wt-ask-q { margin: 8px 0 4px; font-size: 18px; font-weight: 800; color: var(--ink); }
+.wt-ask-sub { margin: 0 0 10px; font-size: 13.5px; color: var(--muted); }
+.wt-ask-note { margin: 0 auto 14px; max-width: 360px; font-size: 12.5px; line-height: 1.6; color: var(--faint); }
+.wt-ask-err { margin: 0 0 10px; font-size: 13px; color: #dc2626; font-weight: 700; }
+.wt-ask-btns { display: flex; gap: 8px; justify-content: center; }
+.wt-ask-btns button { min-width: 120px; height: 40px; border-radius: 10px; font-size: 14px; font-weight: 800; cursor: pointer; }
+.wt-ask-no { border: 1px solid #e2e8f0; background: #fff; color: var(--text); }
+.wt-ask-yes { border: none; background: #f59e0b; color: #fff; }
+.wt-ask-yes.is-undo { background: #64748b; }
+.wt-ask-btns button:disabled { opacity: 0.6; cursor: default; }

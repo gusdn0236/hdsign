@@ -32,7 +32,8 @@ public class CompletionWatchNotifier {
     private final WebPushService webPushService;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
-    public void onCompleted(Order order, String worker) {
+    /** eventId = 방금 남긴 완료 기록(worker_completion_events.id). 사무실 신청은 이 번호로 '울렸음' 표시. */
+    public void onCompleted(Order order, String worker, Long eventId) {
         try {
             List<CompletionWatch> watches = watchRepository.findByOrderId(order.getId());
             if (watches.isEmpty()) return;
@@ -41,6 +42,16 @@ public class CompletionWatchNotifier {
                         .map(String::trim)
                         .anyMatch(worker::equals);
                 if (!hit) continue;
+                if (w.isOffice()) {
+                    // 사무실(웹) 신청 — 지우지 않고 울렸음만. 워처·웹이 받아 가 팝업(60일 정리 배치가 나중에 지움)
+                    if (w.getFiredEventId() == null && eventId != null) {
+                        w.setFiredEventId(eventId);
+                        w.setFiredAt(LocalDateTime.now());
+                        w.setFiredBy(worker);
+                        watchRepository.save(w);
+                    }
+                    continue;
+                }
                 watchRepository.deleteById(w.getId());
                 if (!webPushService.isEnabled()) continue;
                 pushSubscriptionRepository.findByEndpoint(w.getEndpoint()).ifPresent(sub -> send(sub, w, order, worker));

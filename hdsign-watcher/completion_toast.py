@@ -81,7 +81,7 @@ class ToastManager:
     def show(self, worker: str, company: str, on_click=None, message: str | None = None, kind: str = "done",
              action_text: str | None = None, on_action=None, sticky: bool = False, on_preview=None,
              on_dismiss=None):
-        """kind: done(작업 완료)·undo(완료 취소)·print(인쇄 요청)·info(그냥 알림).
+        """kind: done(작업 완료)·undo(완료 취소)·print(인쇄 요청)·watch(웹에서 신청한 부서 완료)·info(그냥 알림).
         action_text/on_action: 오른쪽 아래 버튼(예: [인쇄하기]). sticky: 누가 닫을 때까지 안 사라짐.
         돌려주는 창은 close(win) 로 밖에서 닫을 수 있다(다른 PC 가 인쇄하면 닫기용)."""
         if len(self.active) >= MAX_VISIBLE:
@@ -147,6 +147,7 @@ class ToastManager:
         head, head_fg, head_bold = {
             "undo": (" HD사인 완료 취소", "#ea580c", True),
             "print": (" HD사인 인쇄 요청", "#2563eb", True),
+            "watch": (" 🔔 요청하신 완료 알림", "#b45309", True),
             "info": (" HD사인", "#8b8b93", False),
         }.get(kind, (" HD사인 작업 완료", "#8b8b93", False))
         tk.Label(top, text=head, bg=bg, fg=head_fg, font=(FONT, 8, "bold" if head_bold else "normal")).pack(side="left")
@@ -162,9 +163,12 @@ class ToastManager:
         av.place(x=14, y=33)
         if kind == "print":
             color = "#2563eb"
+        elif kind == "watch":
+            color = "#f59e0b"
+        icon = {"print": "🖨", "watch": "🔔"}.get(kind)
         av.create_oval(1, 1, 43, 43, fill=color, outline=color)
-        av.create_text(22, 22, text="🖨" if kind == "print" else name[0], fill="white",
-                       font=(FONT, 13 if kind == "print" else 14, "bold"))
+        av.create_text(22, 22, text=icon or name[0], fill="white",
+                       font=(FONT, 13 if icon else 14, "bold"))
 
         text_w = W - 90 - (86 if (action_text or on_preview) else 0)
         tk.Label(card, text=name, bg=bg, fg="#18181b", font=(FONT, 10, "bold"), anchor="w").place(
@@ -222,7 +226,7 @@ class ToastManager:
             win._preview_btn = pv
 
         def click(_e=None):
-            if not win._sticky:  # 인쇄 요청 팝업은 본문 눌러 미리보기 봐도 그대로(버튼 눌러야 닫힘)
+            if not win._sticky or kind == "watch":  # 인쇄 요청 팝업은 본문 눌러 미리보기 봐도 그대로(버튼 눌러야 닫힘)
                 self._close(win, fast=True)
             if on_click:
                 try:

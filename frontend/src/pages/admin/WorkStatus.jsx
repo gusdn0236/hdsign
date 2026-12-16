@@ -414,7 +414,7 @@ export default function WorkStatus() {
       ) : error && orders.length === 0 ? (
         <div className="ws-empty error">{error}</div>
       ) : (
-        <WorkBuilding orders={orders} onOpenOrder={openDetail} focusOrderId={focusOrderId} onFocusDone={clearFocus} />
+        <WorkBuilding orders={orders} onOpenOrder={openDetail} focusOrderId={focusOrderId} onFocusDone={clearFocus} token={token} />
       )}
 
       <button

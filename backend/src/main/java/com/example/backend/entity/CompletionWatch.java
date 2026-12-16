@@ -61,4 +61,23 @@ public class CompletionWatch {
 
     @Column(nullable = false)
     private LocalDateTime createdAt;
+
+    // ── 사무실(웹 작업현황) 신청만 — endpoint = OFFICE (2026-12-16 사용자) ──
+    // 푸시 대신 '울렸음'을 남겨 두면 워처(작업 완료 조회에 얹어)와 웹 화면이 받아 가서 팝업.
+    public static final String OFFICE = "OFFICE";
+
+    // 울린 완료 기록(worker_completion_events.id). null = 아직 안 울림.
+    @Column
+    private Long firedEventId;
+
+    @Column
+    private LocalDateTime firedAt;
+
+    // 완료한 이름(사람 또는 'QR 에폭시')
+    @Column(length = 64)
+    private String firedBy;
+
+    public boolean isOffice() {
+        return OFFICE.equals(endpoint);
+    }
 }

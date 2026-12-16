@@ -43,7 +43,7 @@ public class CompletionWatchController {
     // 이 기기가 걸어둔 알림 전부 → [{orderNumber, deptKey}] — 모바일 작업현황 탭을 열 때 한 번.
     @GetMapping("/completion-watches")
     public ResponseEntity<?> list(@RequestParam(required = false) String endpoint) {
-        if (endpoint == null || endpoint.isBlank()) return ResponseEntity.ok(List.of());
+        if (endpoint == null || endpoint.isBlank() || CompletionWatch.OFFICE.equals(endpoint.trim())) return ResponseEntity.ok(List.of());
         List<Map<String, String>> out = watchRepository.findByEndpoint(endpoint.trim()).stream()
                 .map(w -> Map.of("orderNumber", w.getOrderNumber(), "deptKey", w.getDeptKey()))
                 .toList();
@@ -104,7 +104,7 @@ public class CompletionWatchController {
     public ResponseEntity<?> unwatch(@PathVariable String orderNumber, @RequestBody Map<String, Object> body) {
         String endpoint = str(body.get("endpoint"));
         String deptKey = str(body.get("deptKey"));
-        if (endpoint == null || deptKey == null) {
+        if (endpoint == null || deptKey == null || CompletionWatch.OFFICE.equals(endpoint)) {
             return ResponseEntity.badRequest().body(Map.of("message", "endpoint·deptKey 가 필요합니다."));
         }
         orderRepository.findByOrderNumber(orderNumber)

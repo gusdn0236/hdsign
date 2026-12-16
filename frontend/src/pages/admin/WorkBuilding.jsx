@@ -2,7 +2,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import WorksheetThumbnail from "../../components/common/WorksheetThumbnail.jsx";
 import PhotoLightbox from "../../components/common/PhotoLightbox.jsx";
 import { SLOT_TO_WORKERS, OFFICE_WORKERS, QR_MACHINES } from "../../data/workers.js";
-import { DEPARTMENTS, stepsOf, deliveryOf, dueYmd } from "../../data/workProgress.js";
+import { DEPARTMENTS, stepsOf, deliveryOf, dueYmd, deptMatchNames } from "../../data/workProgress.js";
+
+const BASE_URL = import.meta.env.VITE_API_URL || "http://localhost:8080";
+const watchKey = (orderNumber, deptKey) => `${orderNumber}|${deptKey}`;
 
 // 작업현황 — 날짜별 한 화면. 그 날 나갈 지시서만.
 // 한 줄 = [발주관리 작업지시서 카드(FS·폴더·공유 버튼 뺀 것)] + [그 지시서에 배정된 부서들 점 한 줄].
@@ -115,7 +118,7 @@ function OrderCard({ order, onOpen }) {
 }
 
 // 부서 점 한 줄 — 점 사이를 선으로 잇고, 완료된 부서 앞 선은 초록.
-function DeptTrack({ steps, order }) {
+function DeptTrack({ steps, order, watched, onAsk }) {
   // 점 위 카메라 → 그 사람이 올린 사진을 바로 크게(지시서 상세 모달 안 거치고).
   const [viewer, setViewer] = useState(null); // { photos, index }
   if (steps.length === 0) {
@@ -139,8 +142,9 @@ function DeptTrack({ steps, order }) {
         {steps.map((st) => (
           <li
             key={st.key}
-            className={`wt-step${st.doneAt ? " is-done" : ""}${st.added ? " is-added" : ""}`}
-            title={`${st.label}${st.added ? " (예정에 없던 작업 — 중간에 추가됨)" : ""} · ${st.doneAt ? `${st.by} ${hhmm(st.doneAt)} 완료` : "아직"}`}
+            className={`wt-step${st.doneAt ? " is-done" : ""}${st.added ? " is-added" : ""}${!st.doneAt && !st.added && onAsk ? " is-askable" : ""}${!st.doneAt && watched?.has(watchKey(order.orderNumber, st.key)) ? " is-watched" : ""}`}
+            title={`${st.label}${st.added ? " (예정에 없던 작업 — 중간에 추가됨)" : ""} · ${st.doneAt ? `${st.by} ${hhmm(st.doneAt)} 완료` : watched?.has(watchKey(order.orderNumber, st.key)) ? "완료 알림 신청됨 — 누르면 취소" : "아직 — 누르면 완료 알림 신청"}`}
+            onClick={!st.doneAt && !st.added && onAsk ? () => onAsk(order, st) : undefined}
           >
             {st.doneAt && st.photos.length > 0 && (
               <button
@@ -158,6 +162,7 @@ function DeptTrack({ steps, order }) {
               </button>
             )}
             <span className="wt-dot" aria-hidden="true">
+              {!st.doneAt && watched?.has(watchKey(order.orderNumber, st.key)) && <span className="wt-bell">🔔</span>}
               {st.doneAt && (
                 <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
                   <path d="M3.5 8.5l3 3 6-7" />
@@ -337,7 +342,64 @@ function InfoMenu() {
   );
 }
 
-export default function WorkBuilding({ orders, onOpenOrder, focusOrderId, onFocusDone }) {
+export default function WorkBuilding({ orders, onOpenOrder, focusOrderId, onFocusDone, token }) {
+  // 웹 '완료되면 알려드릴까요?' (2026-12-16 사용자) — 사무실 공용 신청. 아직 안 울린 것 = 점에 🔔
+  const [watched, setWatched] = useState(() => new Set());
+  const [ask, setAsk] = useState(null); // { order, step, kind }
+  const [askBusy, setAskBusy] = useState(false);
+  const [askErr, setAskErr] = useState("");
+  const loadWatches = async () => {
+    if (!token) return;
+    try {
+      const res = await fetch(`${BASE_URL}/api/admin/completion-watches`, { headers: { Authorization: `Bearer ${token}` } });
+      if (!res.ok) return;
+      const list = await res.json();
+      setWatched(new Set((Array.isArray(list) ? list : []).map((w) => watchKey(w.orderNumber, w.deptKey))));
+    } catch { /* 표시만 못 함 */ }
+  };
+  // 지시서 목록 새로 받을 때마다(1분) + 알림이 울렸을 때 같이
+  useEffect(() => { loadWatches(); }, [orders, token]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const on = () => loadWatches();
+    window.addEventListener("hd-watch-fired", on);
+    return () => window.removeEventListener("hd-watch-fired", on);
+  });
+  const onAsk = (order, step) => {
+    setAskErr("");
+    setAsk({ order, step, kind: watched.has(watchKey(order.orderNumber, step.key)) ? "unwatch" : "watch" });
+  };
+  const confirmAsk = async () => {
+    if (!ask) return;
+    const { order, step, kind } = ask;
+    setAskBusy(true);
+    setAskErr("");
+    try {
+      const res = await fetch(`${BASE_URL}/api/admin/completion-watches`, {
+        method: kind === "watch" ? "POST" : "DELETE",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify(kind === "watch"
+          ? { orderNumber: order.orderNumber, deptKey: step.key, deptLabel: step.label, matchNames: deptMatchNames(step.key) }
+          : { orderNumber: order.orderNumber, deptKey: step.key }),
+      });
+      if (!res.ok) {
+        const b = await res.json().catch(() => ({}));
+        setAskErr(b.message || "처리하지 못했어요. 다시 시도해 주세요.");
+        return;
+      }
+      setWatched((prev) => {
+        const next = new Set(prev);
+        const k = watchKey(order.orderNumber, step.key);
+        if (kind === "watch") next.add(k); else next.delete(k);
+        return next;
+      });
+      setAsk(null);
+    } catch {
+      setAskErr("서버에 연결하지 못했어요. 다시 시도해 주세요.");
+    } finally {
+      setAskBusy(false);
+    }
+  };
+
   const [day, setDayRaw] = useState(() => {
     const t = new Date();
     t.setHours(0, 0, 0, 0);
@@ -531,10 +593,35 @@ export default function WorkBuilding({ orders, onOpenOrder, focusOrderId, onFocu
           {shownRows.map(({ order, steps, allDone }) => (
             <div className={`wt-row${allDone ? " is-all-done" : ""}${flashId === order.id ? " is-flash" : ""}`} key={order.id} data-order-id={order.id}>
               <OrderCard order={order} onOpen={onOpenOrder} />
-              <DeptTrack steps={steps} order={order} />
+              <DeptTrack steps={steps} order={order} watched={watched} onAsk={token ? onAsk : null} />
             </div>
           ))}
         </div>
+      )}
+      {ask && (
+        <InfoModal title={ask.kind === "watch" ? "완료 알림" : "완료 알림 취소"} onClose={() => !askBusy && setAsk(null)}>
+          <div className="wt-ask">
+            <div className="wt-ask-icon" aria-hidden="true">{ask.kind === "watch" ? "🔔" : "🔕"}</div>
+            <p className="wt-ask-q">
+              {ask.kind === "watch" ? `'${ask.step.label}' 완료되면 알려드릴까요?` : `'${ask.step.label}' 알림을 취소할까요?`}
+            </p>
+            <p className="wt-ask-sub">
+              {ask.order.clientCompanyName || ask.order.orderNumber}{ask.order.title ? ` · ${ask.order.title}` : ""}
+            </p>
+            <p className="wt-ask-note">
+              {ask.kind === "watch"
+                ? "그 부서 QR 기계로 찍거나 그 부서 사람이 휴대폰으로 완료하면, 홈페이지와 사무실 워처에 팝업이 떠요."
+                : "취소하면 완료돼도 팝업이 뜨지 않아요."}
+            </p>
+            {askErr && <p className="wt-ask-err">{askErr}</p>}
+            <div className="wt-ask-btns">
+              <button type="button" className="wt-ask-no" onClick={() => setAsk(null)} disabled={askBusy}>아니요</button>
+              <button type="button" className={`wt-ask-yes${ask.kind === "unwatch" ? " is-undo" : ""}`} onClick={confirmAsk} disabled={askBusy}>
+                {askBusy ? "처리 중…" : ask.kind === "watch" ? "네, 알려주세요" : "네, 취소할게요"}
+              </button>
+            </div>
+          </div>
+        </InfoModal>
       )}
     </section>
   );
