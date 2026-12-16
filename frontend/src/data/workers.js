@@ -84,3 +84,48 @@ export function getWorkerHue(worker) {
   }
   return h % 360;
 }
+
+// ── QR 기계 (2026-12-16 사용자) ───────────────────────────────────────────
+// 기계로 찍으면 사람 이름이 아니라 기계 이름("QR 시트커팅실")으로 완료가 하나 남는다.
+// 화면에는 그 기계 자리 이름이 뜨고, 부서 점은 예전처럼 그 자리 사람들이 속한 부서가 초록.
+// ⚠️ name 은 M5Stack 펌웨어(hdsign_qr_scanner.ino 의 SEATS)가 보내는 글자와 정확히 같아야 한다.
+//    테스트용 기계 'QR스캐너'는 여기 없음 → 사람 아닌 이름처럼 '추가' 점으로만 보임.
+export const QR_MACHINES = [
+  { name: 'QR 아크릴부(레이져)', floor: 5, label: '아크릴부(레이져)', slot: '아크릴부(레이져)' },
+  { name: 'QR 캡/일체형',       floor: 4, label: '캡/일체형',       slot: '캡/일체형작업실' },
+  { name: 'QR 시트커팅실',      floor: 4, label: '시트커팅실',      slot: '시트/도안실' },
+  { name: 'QR 에폭시',          floor: 4, label: '에폭시',          slot: '에폭시실' },
+  { name: 'QR LED조립',         floor: 4, label: 'LED조립',         slot: 'LED조립' },
+  { name: 'QR 김민우과장',      floor: 3, label: '김민우과장',      slot: '최창영부장' },
+  { name: 'QR 신문식과장',      floor: 3, label: '신문식과장',      slot: '아크릴/실리콘네온' },
+  { name: 'QR 도장실',          floor: 1, label: '도장실',          slot: '도장실' },
+  { name: 'QR 배송1팀',         floor: 1, label: '배송1팀',         slot: '배송1팀' },
+];
+
+export function qrMachineOf(name) {
+  return QR_MACHINES.find((m) => m.name === name) || null;
+}
+
+// 완료 기록 이름 → 그 완료로 '끝난 것으로 치는' 사람들. 사람이면 [본인], 기계면 그 자리 사람 모두.
+export function completionMembers(name) {
+  const m = qrMachineOf(name);
+  return m ? (SLOT_TO_WORKERS[m.slot] || []) : [name];
+}
+
+// 완료 기록 이름 → 화면 표시용. 기계면 자리 이름(시트커팅실), 사람이면 그대로.
+export function completionLabel(name) {
+  const m = qrMachineOf(name);
+  return m ? m.label : name;
+}
+
+// 이 직원 몫이 기계로 끝났는지(본인이 직접 누른 건 제외) — 휴대폰에선 완료로 보이되 취소는 못 함.
+export function completedViaQr(workerCompletions, worker) {
+  if (!worker || !Array.isArray(workerCompletions)) return false;
+  return workerCompletions.some((c) => qrMachineOf(c?.worker) && completionMembers(c.worker).includes(worker));
+}
+
+// 본인이 누른 것 또는 기계로 끝난 것.
+export function isDoneFor(workerCompletions, worker) {
+  if (!worker || !Array.isArray(workerCompletions)) return false;
+  return workerCompletions.some((c) => c?.worker === worker) || completedViaQr(workerCompletions, worker);
+}

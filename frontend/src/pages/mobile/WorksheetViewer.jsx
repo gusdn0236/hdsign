@@ -7,7 +7,7 @@ import { TransformWrapper, TransformComponent } from 'react-zoom-pan-pinch';
 import 'react-pdf/dist/Page/AnnotationLayer.css';
 import 'react-pdf/dist/Page/TextLayer.css';
 import './WorksheetViewer.css';
-import { ALL_WORKERS } from '../../data/workers.js';
+import { ALL_WORKERS, completedViaQr } from '../../data/workers.js';
 import { getStoredWorker, setStoredWorker } from '../../data/workerStorage.js';
 import CompletionConfirmModal from '../../components/common/CompletionConfirmModal.jsx';
 import PrintCopiesPicker from '../../components/common/PrintCopiesPicker.jsx';
@@ -952,7 +952,7 @@ export default function WorksheetViewer() {
         }
         // 업로드 직후 작업완료 흐름 — 따로 다시 [작업완료] 누르지 않아도 한 번에 끝나도록.
         // 본인이 이미 완료했거나 직원 미설정이거나 이미 마감된(완료작업건) 건이면 묻지 않는다.
-        if (!completedByMe && worker && !isArchived) {
+        if (!completedByMe && !completedByQr && worker && !isArchived) {
             setCompleteConfirmKind('upload');
         }
     };
@@ -1089,6 +1089,8 @@ export default function WorksheetViewer() {
     const completedByMe = !!worker
         && Array.isArray(detail?.workerCompletions)
         && detail.workerCompletions.some((c) => c.worker === worker);
+    // QR 기계로 끝난 건(본인이 누른 기록은 없음) — '완료됨'으로 보이되 취소 버튼은 없음.
+    const completedByQr = !completedByMe && completedViaQr(detail?.workerCompletions, worker);
     // 발주관리 [작업완료] 탭으로 이동된 건(=마감). 모바일 [완료작업건] 탭에서 진입한 경우 등.
     // worker-complete 흐름(자동/수동) 자체를 차단해 이미 끝난 작업을 다시 누르는 사고를 막는다.
     const isArchived = !!detail?.deletedAt || detail?.status === 'COMPLETED';
@@ -1476,6 +1478,15 @@ export default function WorksheetViewer() {
                             </svg>
                         </span>
                         <span className="wsv-action-text">마감됨</span>
+                    </div>
+                ) : completedByQr ? (
+                    <div className="wsv-action-btn wsv-action-completed" aria-disabled="true" title="QR 기계로 완료된 작업입니다.">
+                        <span className="wsv-action-icon" aria-hidden="true">
+                            <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                <path d="M3 9l4 4 8-9" />
+                            </svg>
+                        </span>
+                        <span className="wsv-action-text">QR 완료</span>
                     </div>
                 ) : completedByMe ? (
                     <button

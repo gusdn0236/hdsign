@@ -4,7 +4,7 @@ import { useAuth } from "../../context/AuthContext";
 import WorksheetThumbnail from "../../components/common/WorksheetThumbnail.jsx";
 import PdfViewer from "../../components/common/PdfViewer.jsx";
 import PhotoLightbox from "../../components/common/PhotoLightbox.jsx";
-import { getWorkersForSlots } from "../../data/workers.js";
+import { getWorkersForSlots, completionMembers, completionLabel, qrMachineOf } from "../../data/workers.js";
 import "./OrderAdmin.css";
 import "./WorkStatus.css";
 import WorkBuilding from "./WorkBuilding.jsx";
@@ -124,7 +124,13 @@ function WorkStatusDetailModal({ card, hasPrev, hasNext, onPrev, onNext, onClose
   if (!order) return null;
 
   const slide = carouselSlides[carouselIndex] || carouselSlides[0];
-  const completedMap = new Map((card.completed || []).map((wc) => [wc.worker, wc.completedAt]));
+  // 완료 기록 → 이름별 완료 시각. QR 기계 완료는 그 자리 사람들도 완료로 친다(사람이 직접 누른 게 우선).
+  const completedMap = new Map();
+  for (const wc of card.completed || []) {
+    for (const w of [wc.worker, ...(qrMachineOf(wc.worker) ? completionMembers(wc.worker) : [])]) {
+      if (!completedMap.has(w)) completedMap.set(w, wc.completedAt);
+    }
+  }
 
   return (
     <>
@@ -290,7 +296,7 @@ function WorkStatusDetailModal({ card, hasPrev, hasNext, onPrev, onNext, onClose
               <div className="modal-detail-grid">
                 <div className="detail-section full">
                   <span className="detail-label">
-                    배부 인원 · 완료 {card.completed.length}/{card.roster.length}
+                    배부 인원 · 완료 {card.roster.filter((n) => completedMap.has(n)).length}/{card.roster.length}
                   </span>
                   <div className="ws-roster-list" style={{ marginTop: 6 }}>
                     {card.roster.map((name) => {
@@ -300,7 +306,7 @@ function WorkStatusDetailModal({ card, hasPrev, hasNext, onPrev, onNext, onClose
                         <span
                           key={name}
                           className={`ws-roster-chip ws-roster-chip--${done ? "done" : "pending"}`}
-                          title={done ? `${name} · ${formatCompletedAt(at)}` : `${name} · 대기`}
+                          title={done ? `${completionLabel(name)} · ${formatCompletedAt(at)}` : `${completionLabel(name)} · 대기`}
                         >
                           {done ? (
                             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -309,7 +315,7 @@ function WorkStatusDetailModal({ card, hasPrev, hasNext, onPrev, onNext, onClose
                           ) : (
                             <span className="ws-roster-pin" aria-hidden="true" />
                           )}
-                          {name}
+                          {qrMachineOf(name) ? `QR ${completionLabel(name)}` : name}
                         </span>
                       );
                     })}
@@ -401,6 +407,7 @@ export default function WorkStatus() {
       .filter((c) => c?.worker && c?.completedAt)
       .sort((a, b) => new Date(a.completedAt).getTime() - new Date(b.completedAt).getTime());
     const slotWorkers = getWorkersForSlots(o.departmentSlots);
+    // 배부 인원에 없는 완료자 + QR 기계(기계는 기계 칩 하나로 따로 보임).
     const extras = completed.filter((c) => !slotWorkers.includes(c.worker)).map((c) => c.worker);
     setDetail({ order: o, completed, roster: [...slotWorkers, ...extras] });
   };

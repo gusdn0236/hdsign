@@ -4,7 +4,7 @@ import KakaoShareButton from '../../components/common/KakaoShareButton.jsx';
 import PrintCopiesPicker from '../../components/common/PrintCopiesPicker.jsx';
 import { safeFileName } from '../../utils/shareImage.js';
 import { fetchCompletedPages, fetchCompletedPage, appendUnique } from '../../utils/completedPages.js';
-import { ALL_WORKERS, matchesWorker } from '../../data/workers.js';
+import { ALL_WORKERS, matchesWorker, isDoneFor, completedViaQr } from '../../data/workers.js';
 import { getStoredWorker as readWorker, setStoredWorker as writeWorker } from '../../data/workerStorage.js';
 import {
     sendPrintRequest,
@@ -886,9 +886,10 @@ export default function FieldViewer() {
                         // originalFsPath(워처가 못 박은 .fs 전체 경로) 나 originalPdfFilename 이 있으면
                         // 자동매칭 가능 — 둘 다 없는 옛 건은 버튼은 살리되 안내만 다르게(거래처 폴더만 열림).
                         const fsAutoMatch = fsReady && !!(it.originalFsPath || it.originalPdfFilename);
-                        const isCompleted = !!worker
-                            && Array.isArray(it.workerCompletions)
-                            && it.workerCompletions.some((c) => c.worker === worker);
+                        const isCompleted = isDoneFor(it.workerCompletions, worker);   // 본인 완료 또는 QR 기계
+                        // QR 기계로만 끝난 건 — 본인 이름 기록이 없어 여기서 취소 못 함(취소는 사무실에서).
+                        const qrOnly = isCompleted && completedViaQr(it.workerCompletions, worker)
+                            && !it.workerCompletions.some((c) => c.worker === worker);
                         const opening = openingFs === it.orderNumber;
                         const openingDir = openingFolder === it.orderNumber;
                         const closing = completing === it.orderNumber;
@@ -1011,7 +1012,11 @@ export default function FieldViewer() {
                                         {/* '완료'/'완료취소' 는 '작업중' 탭의 '내 지시서만 보기' 모드에서만.
                                             완료 신고는 홈페이지 '작업현황' 탭만 갱신하고 탭 분기에는 영향 없음.
                                             완료 탭(=발주관리 작업완료) 카드는 이미 사무실에서 마감된 작업이라 노출 X. */}
-                                        {tab === 'active' && effectiveMyOnly && (isCompleted ? (
+                                        {tab === 'active' && effectiveMyOnly && (qrOnly ? (
+                                            <button type="button" className="fv-btn fv-btn-completed" disabled title="QR 기계로 완료된 작업입니다">
+                                                QR로 완료됨
+                                            </button>
+                                        ) : isCompleted ? (
                                             <button
                                                 type="button"
                                                 className="fv-btn fv-btn-completed"

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import WorksheetThumbnail from "../../components/common/WorksheetThumbnail.jsx";
 import PhotoLightbox from "../../components/common/PhotoLightbox.jsx";
-import { SLOT_TO_WORKERS, OFFICE_WORKERS } from "../../data/workers.js";
+import { SLOT_TO_WORKERS, OFFICE_WORKERS, QR_MACHINES, completionMembers, completionLabel } from "../../data/workers.js";
 
 // 작업현황 — 날짜별 한 화면. 그 날 나갈 지시서만.
 // 한 줄 = [발주관리 작업지시서 카드(FS·폴더·공유 버튼 뺀 것)] + [그 지시서에 배정된 부서들 점 한 줄].
@@ -95,17 +95,21 @@ function stepsOf(order) {
     .sort((a, b) => new Date(a.createdAt || 0).getTime() - new Date(b.createdAt || 0).getTime());
   const photosBy = (names) => evidence.filter((f) => names.includes((f.uploadedDepartment || "").trim()));
   const assigned = DEPARTMENTS.filter((d) => d.slots.some((s) => slots.includes(s)));
+  // QR 기계 완료("QR 시트커팅실")는 그 자리 사람들 모두가 끝낸 것으로 친다. 표시는 기계 자리 이름.
+  const covers = (d, c) => completionMembers(c.worker).some((w) => d.members.includes(w));
   const steps = assigned.map((d) => {
-    const hit = wcs.find((c) => d.members.includes(c.worker));
+    const hit = wcs.find((c) => covers(d, c));
     // 완료된 부서만 — 그 부서에서 완료한 사람들이 올린 사진.
-    const doneNames = wcs.filter((c) => d.members.includes(c.worker)).map((c) => c.worker);
-    return { key: d.key, label: d.label, floor: d.floor, isDelivery: d.key === "delivery", doneAt: hit?.completedAt || null, by: hit?.worker || "", added: false, photos: hit ? photosBy(doneNames) : [] };
+    // (기계로 끝났으면 그 자리 사람들 중 이 부서 사람이 올린 사진)
+    const doneNames = wcs.filter((c) => covers(d, c)).flatMap((c) => [c.worker, ...completionMembers(c.worker).filter((w) => d.members.includes(w))]);
+    return { key: d.key, label: d.label, floor: d.floor, isDelivery: d.key === "delivery", doneAt: hit?.completedAt || null, by: hit ? completionLabel(hit.worker) : "", added: false, photos: hit ? photosBy(doneNames) : [] };
   });
   const extras = [];
   for (const c of wcs) {
-    if (assigned.some((d) => d.members.includes(c.worker))) continue;
-    if (extras.some((e) => e.by === c.worker)) continue;
-    extras.push({ key: `p-${c.worker}`, label: c.worker, floor: null, isDelivery: false, doneAt: c.completedAt, by: c.worker, added: true, photos: photosBy([c.worker]) });
+    if (assigned.some((d) => covers(d, c))) continue;
+    if (extras.some((e) => e.key === `p-${c.worker}`)) continue;
+    const name = completionLabel(c.worker);
+    extras.push({ key: `p-${c.worker}`, label: name, floor: null, isDelivery: false, doneAt: c.completedAt, by: name, added: true, photos: photosBy([c.worker, ...completionMembers(c.worker)]) });
   }
   const di = steps.findIndex((st) => st.isDelivery);
   if (di < 0) return [...steps, ...extras];
@@ -252,19 +256,9 @@ function DeptTrack({ steps, order }) {
   );
 }
 
-// QR 기계 배치 — 자리마다 1대(2026-12-14 사용자). 기계는 그 자리 사람에 묶인다:
-// 찍으면 그 사람 이름으로 완료 → 그 사람이 속한 부서 점이 초록.
-const QR_SEATS = [
-  { floor: 5, label: "아크릴부(레이져)", slot: "아크릴부(레이져)" },
-  { floor: 4, label: "캡/일체형", slot: "캡/일체형작업실" },
-  { floor: 4, label: "시트커팅실", slot: "시트/도안실" },
-  { floor: 4, label: "에폭시", slot: "에폭시실" },
-  { floor: 4, label: "LED조립", slot: "LED조립" },
-  { floor: 3, label: "김민우과장", slot: "최창영부장" },
-  { floor: 3, label: "신문식과장", slot: "아크릴/실리콘네온" },
-  { floor: 1, label: "도장실", slot: "도장실" },
-  { floor: 1, label: "배송1팀", slot: "배송1팀" },
-];
+// QR 기계 배치 — 자리마다 1대(2026-12-14 사용자). 목록은 data/workers.js QR_MACHINES(펌웨어와 같은 이름).
+// 찍으면 기계 이름으로 완료 하나 → 그 자리 사람들이 속한 부서 점이 초록, 표시는 기계 자리 이름.
+const QR_SEATS = QR_MACHINES;
 
 const FLOOR_GROUPS = [5, 4, 3, 1];
 const floorName = (f) => (f == null ? "층 없음" : `${f}층`);
@@ -292,11 +286,11 @@ function QrPlacement() {
   return (
     <>
       <p className="wt-modal-note">
-        자리마다 1대씩 둡니다. 기계는 그 자리 사람에 연결돼서, 찍으면 그 사람이 속한 부서 점이 모두 초록이 됩니다.
+        자리마다 1대씩 둡니다. 찍으면 사람 이름이 아니라 기계 자리 이름(예: 시트커팅실)으로 완료가 남고, 그 자리 사람들이 속한 부서 점이 모두 초록이 됩니다.
       </p>
       <table className="wt-table">
         <thead>
-          <tr><th>층</th><th>자리</th><th>연결된 사람</th><th>그 사람이 속한 부서</th></tr>
+          <tr><th>층</th><th>자리</th><th>기계 이름</th><th>연결된 사람</th><th>그 사람이 속한 부서</th></tr>
         </thead>
         <tbody>
           {QR_SEATS.map((q) => {
@@ -305,6 +299,7 @@ function QrPlacement() {
               <tr key={q.slot}>
                 <td className="wt-td-floor">{floorName(q.floor)}</td>
                 <td className="wt-td-strong">{q.label}</td>
+                <td className="wt-td-muted">{q.name}</td>
                 <td>{people.length ? people.join(", ") : <span className="wt-td-none">없음</span>}</td>
                 <td className="wt-td-muted">
                   {Array.from(new Set(people.flatMap((w) => DEPARTMENTS.filter((d) => d.members.includes(w)).map((d) => d.label)))).join(", ")}
@@ -314,7 +309,7 @@ function QrPlacement() {
           })}
         </tbody>
       </table>
-      <p className="wt-modal-foot">총 {QR_SEATS.length}대 · 기계 도착 후 설치 예정</p>
+      <p className="wt-modal-foot">총 {QR_SEATS.length}대</p>
     </>
   );
 }

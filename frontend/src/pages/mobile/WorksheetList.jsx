@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import WorksheetThumbnail from '../../components/common/WorksheetThumbnail.jsx';
-import { ALL_WORKERS, matchesWorker } from '../../data/workers.js';
+import { ALL_WORKERS, matchesWorker, isDoneFor } from '../../data/workers.js';
 import { getStoredWorker, setStoredWorker } from '../../data/workerStorage.js';
 import { applyPushMode, getStoredPushMode, isPushSupported } from '../../utils/push.js';
 import { rememberAllListItems } from './pdfPrefetch.js';
@@ -427,8 +427,7 @@ export default function WorksheetList() {
     const myCount = useMemo(() => {
         if (!myWorker) return 0;
         return companyFilteredItems.filter((it) => {
-            const done = Array.isArray(it.workerCompletions)
-                && it.workerCompletions.some((c) => c.worker === myWorker);
+            const done = isDoneFor(it.workerCompletions, myWorker);   // 본인 완료 또는 QR 기계로 끝남
             return !done && matchesWorker(it.departmentSlots, myWorker);
         }).length;
     }, [companyFilteredItems, myWorker]);
@@ -661,9 +660,7 @@ export default function WorksheetList() {
                         </h2>
                         <div className="ws-grid">
                             {list.map((it) => {
-                                const completedByMe = !!myWorker
-                                    && Array.isArray(it.workerCompletions)
-                                    && it.workerCompletions.some((c) => c.worker === myWorker);
+                                const completedByMe = isDoneFor(it.workerCompletions, myWorker);
                                 return (
                                     <Link
                                         key={it.orderNumber}
