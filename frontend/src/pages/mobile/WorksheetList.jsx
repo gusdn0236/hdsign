@@ -6,7 +6,6 @@ import { getStoredWorker, setStoredWorker } from '../../data/workerStorage.js';
 import { applyPushMode, getStoredPushMode, isPushSupported } from '../../utils/push.js';
 import { rememberAllListItems } from './pdfPrefetch.js';
 import { fetchCompletedPages, fetchCompletedPage, appendUnique } from '../../utils/completedPages.js';
-import MobileWorkStatus from './MobileWorkStatus.jsx';
 import './WorksheetList.css';
 
 const BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8080';
@@ -22,7 +21,7 @@ let worksheetListSnapshot = {
     companyFilter: 'ALL',
     companySearch: '',
     // 'due' = 진행중 지시서를 납기 임박순 그룹.
-    // 'status' = 작업현황(2026-12-16 사용자) — 웹 작업현황과 같은 부서 진행도(MobileWorkStatus).
+    // (작업현황 탭은 2026-12-16 빼고 지시서 안 로드맵으로 옮김 — ViewerProgress)
     // 'completed' = 발주관리 [작업완료] 탭(=deletedAt != null) 의 마감 건들을 완료일자 그룹으로.
     sortMode: 'due',
 };
@@ -387,7 +386,6 @@ export default function WorksheetList() {
     }, [items, completedItems]);
 
     // 활성 source — 'due' 는 진행중, 'completed' 는 발주관리 [작업완료] 처리된 마감 건.
-    // 작업현황('status')도 진행중 지시서 — 자기 날짜 이동이 있어 '오늘/3일내' 필터는 안 씀.
     const activeSource = sortMode === 'completed' ? completedItems : items;
 
     // 날짜 필터까지만 적용한 중간 결과 — 거래처 옵션의 건수도 이걸 기준으로 매김.
@@ -588,13 +586,6 @@ export default function WorksheetList() {
                     <button
                         type="button"
                         role="tab"
-                        aria-selected={sortMode === 'status'}
-                        className={`ws-sort-tab ${sortMode === 'status' ? 'active' : ''}`}
-                        onClick={() => setSortMode('status')}
-                    >작업현황</button>
-                    <button
-                        type="button"
-                        role="tab"
                         aria-selected={sortMode === 'completed'}
                         className={`ws-sort-tab ${sortMode === 'completed' ? 'active' : ''}`}
                         onClick={() => setSortMode('completed')}
@@ -643,17 +634,7 @@ export default function WorksheetList() {
 
             {loading && <div className="ws-empty">불러오는 중…</div>}
             {!loading && error && <div className="ws-empty error">{error}</div>}
-            {!loading && !error && sortMode === 'status' && (
-                <MobileWorkStatus
-                    items={filtered}
-                    onOpenCard={(preload) => {
-                        rememberWorksheetListView();
-                        if (preload) preloadWorksheetViewerChunk(true);
-                    }}
-                />
-            )}
-
-            {!loading && !error && sortMode !== 'status' && filtered.length === 0 && (
+            {!loading && !error && filtered.length === 0 && (
                 <div className="ws-empty">
                     {sortMode === 'completed'
                         ? '표시할 완료 작업건이 없습니다.'
@@ -661,7 +642,7 @@ export default function WorksheetList() {
                 </div>
             )}
 
-            {sortMode !== 'status' && groups.map(([key, list]) => {
+            {groups.map(([key, list]) => {
                 const isCompletedMode = sortMode === 'completed';
                 const isNoDate = key === 'none';
                 const groupBadge = !isCompletedMode && !isNoDate ? getDueBadge(key) : null;

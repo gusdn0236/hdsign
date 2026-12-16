@@ -5,7 +5,8 @@ import CompletionConfirmModal from '../../components/common/CompletionConfirmMod
 
 /**
  * 지시서 화면 안 진행도(2026-12-16 사용자 — 터치해서 들어가도 진행도 확인).
- * 하단 버튼 위 한 줄: "진행 2/5" + 부서 칩(옆으로 밀어 보기). 흰 칩 누르면 작업현황 탭처럼 완료 알림 신청.
+ * 지시서와 하단 버튼(사진·작업완료) 사이 로드맵 — 웹 작업현황과 같은 점·선 모양, 손으로 가로 스크롤.
+ * 아직 안 된 부서 점을 누르면 완료 알림 신청(휴대폰 푸시 한 번).
  */
 export default function ViewerProgress({ order }) {
     const steps = useMemo(() => (order ? stepsOf(order) : []), [order]);
@@ -55,26 +56,36 @@ export default function ViewerProgress({ order }) {
         }
     };
 
+    const hhmm = (iso) => {
+        const d = new Date(iso);
+        if (Number.isNaN(d.getTime())) return '';
+        return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    };
+
+    // 웹 작업현황과 같은 로드맵 — 점·잇는 선·부서 이름·완료 시각. 손으로 가로 스크롤.
     return (
         <div className="wvp" onClick={(e) => e.stopPropagation()}>
-            <span className={`wvp-count${allDone ? ' ok' : ''}`}>{allDone ? '모두 완료' : `진행 ${done}/${steps.length}`}</span>
-            <div className="wvp-chips">
+            <span className={`wvp-count${allDone ? ' ok' : ''}`}>{allDone ? '모두\n완료' : `${done}/${steps.length}`}</span>
+            <ol className="wvp-track">
                 {steps.map((st) => {
                     const watched = !st.doneAt && watches.has(watchKey(order.orderNumber, st.key));
-                    const cls = st.doneAt ? 'is-done' : watched ? 'is-watched' : 'is-todo';
                     return (
-                        <button
+                        <li
                             key={st.key}
-                            type="button"
-                            className={`wvp-chip ${cls}${st.added ? ' is-added' : ''}`}
+                            className={`wvp-step${st.doneAt ? ' is-done' : ''}${watched ? ' is-watched' : ''}${st.added ? ' is-added' : ''}`}
                             onClick={() => onChip(st)}
-                            disabled={!!st.doneAt || st.added}
                         >
-                            {st.doneAt ? '✓ ' : watched ? '🔔 ' : ''}{st.added ? `+ ${st.label}` : st.label}
-                        </button>
+                            <span className="wvp-dot" aria-hidden="true">
+                                {st.doneAt ? (
+                                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><path d="M3.5 8.5l3 3 6-7" /></svg>
+                                ) : watched ? '🔔' : null}
+                            </span>
+                            <span className="wvp-name">{st.label}{st.added && <em>추가</em>}</span>
+                            <span className="wvp-time">{st.doneAt ? hhmm(st.doneAt) : ''}</span>
+                        </li>
                     );
                 })}
-            </div>
+            </ol>
             {toast && <div className={`wvp-toast${toast.error ? ' error' : ''}`} onClick={() => setToast(null)}>{toast.text}</div>}
             <CompletionConfirmModal
                 open={!!ask}

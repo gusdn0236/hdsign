@@ -114,8 +114,7 @@
 /* 상위 모드 스위치: 토글 한 번으로 그룹/평탄 전환. 다크 헤더 위에 segmented pill. */
 .ws-sort-toggle {
     display: grid;
-    /* 작업중 / 작업현황 / 완료작업건 (2026-12-16) */
-    grid-template-columns: 1fr 1fr 1fr;
+    grid-template-columns: 1fr 1fr;
     gap: 4px;
     background: rgba(0, 0, 0, 0.32);
     border: 1px solid rgba(255, 255, 255, 0.12);
