@@ -7,6 +7,7 @@ import com.example.backend.repository.OrderRepository;
 import com.example.backend.repository.WorkerCompletionRepository;
 import com.example.backend.repository.WorkerCompletionEventRepository;
 import com.example.backend.entity.WorkerCompletionEvent;
+import com.example.backend.service.CompletionWatchNotifier;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -58,6 +59,7 @@ public class PublicWorksheetController {
     private final OrderFileRepository orderFileRepository;
     private final WorkerCompletionRepository workerCompletionRepository;
     private final WorkerCompletionEventRepository workerCompletionEventRepository;
+    private final CompletionWatchNotifier completionWatchNotifier;
     private final S3Client s3Client;
 
     @Value("${r2.bucket}")
@@ -462,6 +464,8 @@ public class PublicWorksheetController {
             workerCompletionRepository.save(wc);
             recordEvent(order.getId(), worker, WorkerCompletionEvent.DONE);
             log.info("작업완료 신고 [{}] by {}", orderNumber, worker);
+            // 모바일 작업현황 탭에서 "이 부서 완료되면 알려줘" 신청한 기기들에 푸시(1회성)
+            completionWatchNotifier.onCompleted(order, worker);
         }
         return ResponseEntity.ok(Map.of(
                 "orderNumber", orderNumber,

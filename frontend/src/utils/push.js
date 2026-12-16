@@ -138,3 +138,15 @@ export async function ensurePrintPushEndpoint() {
         return null;
     }
 }
+
+// 이 기기의 푸시 주소 — 권한 창 없이 조용히(이미 구독돼 있을 때만). 없으면 null.
+export async function getPushEndpoint() {
+    try {
+        if (!isPushSupported() || Notification.permission !== 'granted') return null;
+        const reg = await navigator.serviceWorker.ready;
+        const sub = await reg.pushManager.getSubscription();
+        return sub?.endpoint || null;
+    } catch {
+        return null;
+    }
+}
