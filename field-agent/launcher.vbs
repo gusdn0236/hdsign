@@ -38,30 +38,44 @@ agentExe = binDir & "\hdsign_field_agent.exe"
 ' once, then re-point any desktop shortcut that launches this program at the
 ' local copy. Best-effort — never let this block startup.
 On Error Resume Next
-Dim icoSrc, icoLocal, wantIcon, deskDir, deskFolder, f, lnk, isOurs
+Dim icoSrc, icoLocal, wantIcon, deskDir, deskFolder, f, lnk, isOurs, icoFlag, firstFix, iconChanged, lnkDirs, ld
+' 2026-12-16: 바꿔도 Windows 아이콘 캐시가 빈 아이콘을 계속 보여줘서 -> 바꿨거나 이 PC 첫 실행이면
+' 캐시 새로고침(ie4uinit -show). 작업표시줄 고정 바로가기도 같이 고침.
 icoSrc = scriptDir & "\..\hdsign_field.ico"
+If Not fso.FileExists(icoSrc) Then icoSrc = scriptDir & "\hdsign_field.ico"
 icoLocal = profileDir & "\hdsign_field.ico"
-If fso.FileExists(icoSrc) Then
-    If Not fso.FolderExists(profileDir) Then fso.CreateFolder(profileDir)
-    fso.CopyFile icoSrc, icoLocal, True       ' overwrite so logo updates propagate
+icoFlag = profileDir & "\icon_fixed_v2.flag"
+If Not fso.FolderExists(profileDir) Then fso.CreateFolder(profileDir)
+If fso.FileExists(icoSrc) And Not fso.FileExists(icoLocal) Then
+    fso.CopyFile icoSrc, icoLocal, True
+ElseIf fso.FileExists(icoSrc) Then
+    If fso.GetFile(icoSrc).Size <> fso.GetFile(icoLocal).Size Then fso.CopyFile icoSrc, icoLocal, True  ' logo updates
 End If
 If fso.FileExists(icoLocal) Then
     wantIcon = icoLocal & ",0"
-    deskDir = shell.SpecialFolders("Desktop")
-    If fso.FolderExists(deskDir) Then
-        Set deskFolder = fso.GetFolder(deskDir)
-        For Each f In deskFolder.Files
-            If LCase(fso.GetExtensionName(f.Name)) = "lnk" Then
-                Set lnk = shell.CreateShortcut(f.Path)
-                isOurs = ((InStr(LCase(lnk.Arguments), "field-agent") > 0) And (InStr(LCase(lnk.Arguments), "launcher.vbs") > 0)) _
-                      Or (InStr(LCase(lnk.TargetPath), "hdsign_field_agent") > 0)
-                If isOurs And (lnk.IconLocation <> wantIcon) Then
-                    lnk.IconLocation = wantIcon
-                    lnk.Save
+    firstFix = Not fso.FileExists(icoFlag)
+    iconChanged = False
+    lnkDirs = Array(shell.SpecialFolders("Desktop"), _
+        shell.ExpandEnvironmentStrings("%APPDATA%") & "\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar")
+    For Each ld In lnkDirs
+        If fso.FolderExists(ld) Then
+            Set deskFolder = fso.GetFolder(ld)
+            For Each f In deskFolder.Files
+                If LCase(fso.GetExtensionName(f.Name)) = "lnk" Then
+                    Set lnk = shell.CreateShortcut(f.Path)
+                    isOurs = ((InStr(LCase(lnk.Arguments), "field-agent") > 0) And (InStr(LCase(lnk.Arguments), "launcher.vbs") > 0)) _
+                          Or (InStr(LCase(lnk.TargetPath), "hdsign_field_agent") > 0)
+                    If isOurs And ((lnk.IconLocation <> wantIcon) Or firstFix) Then
+                        lnk.IconLocation = wantIcon
+                        lnk.Save
+                        iconChanged = True
+                    End If
                 End If
-            End If
-        Next
-    End If
+            Next
+        End If
+    Next
+    If iconChanged Then shell.Run "ie4uinit.exe -show", 0, False
+    If firstFix Then fso.CreateTextFile(icoFlag, True).Close
 End If
 Err.Clear
 On Error Goto 0
