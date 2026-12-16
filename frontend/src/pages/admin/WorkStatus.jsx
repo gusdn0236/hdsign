@@ -4,7 +4,7 @@ import { useAuth } from "../../context/AuthContext";
 import WorksheetThumbnail from "../../components/common/WorksheetThumbnail.jsx";
 import PdfViewer from "../../components/common/PdfViewer.jsx";
 import PhotoLightbox from "../../components/common/PhotoLightbox.jsx";
-import { getWorkersForSlots, completionMembers, completionLabel, qrMachineOf } from "../../data/workers.js";
+import { getWorkersForSlots, completionLabel, qrMachineOf } from "../../data/workers.js";
 import "./OrderAdmin.css";
 import "./WorkStatus.css";
 import WorkBuilding from "./WorkBuilding.jsx";
@@ -124,13 +124,8 @@ function WorkStatusDetailModal({ card, hasPrev, hasNext, onPrev, onNext, onClose
   if (!order) return null;
 
   const slide = carouselSlides[carouselIndex] || carouselSlides[0];
-  // 완료 기록 → 이름별 완료 시각. QR 기계 완료는 그 자리 사람들도 완료로 친다(사람이 직접 누른 게 우선).
-  const completedMap = new Map();
-  for (const wc of card.completed || []) {
-    for (const w of [wc.worker, ...(qrMachineOf(wc.worker) ? completionMembers(wc.worker) : [])]) {
-      if (!completedMap.has(w)) completedMap.set(w, wc.completedAt);
-    }
-  }
+  // 완료 기록 → 이름별 완료 시각. QR 기계 완료는 기계 칩 하나로만 보인다(사람에게 번지지 않음).
+  const completedMap = new Map((card.completed || []).map((wc) => [wc.worker, wc.completedAt]));
 
   return (
     <>

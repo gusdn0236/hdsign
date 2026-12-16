@@ -87,7 +87,7 @@ export function getWorkerHue(worker) {
 
 // ── QR 기계 (2026-12-16 사용자) ───────────────────────────────────────────
 // 기계로 찍으면 사람 이름이 아니라 기계 이름("QR 시트커팅실")으로 완료가 하나 남는다.
-// 화면에는 그 기계 자리 이름이 뜨고, 부서 점은 예전처럼 그 자리 사람들이 속한 부서가 초록.
+// 작업현황 점: 그 기계 자리 부서(slot) 점 하나만 초록, 로드맵에 없으면 기계 자리 이름 점 추가(2026-12-16 사용자).
 // ⚠️ name 은 M5Stack 펌웨어(hdsign_qr_scanner.ino 의 SEATS)가 보내는 글자와 정확히 같아야 한다.
 //    테스트용 기계 'QR스캐너'는 여기 없음 → 사람 아닌 이름처럼 '추가' 점으로만 보임.
 export const QR_MACHINES = [
@@ -106,7 +106,7 @@ export function qrMachineOf(name) {
   return QR_MACHINES.find((m) => m.name === name) || null;
 }
 
-// 완료 기록 이름 → 그 완료로 '끝난 것으로 치는' 사람들. 사람이면 [본인], 기계면 그 자리 사람 모두.
+// 완료 기록 이름 → 휴대폰에서 '완료'로 보여줄 사람들. 사람이면 [본인], 기계면 그 자리 사람 모두.
 export function completionMembers(name) {
   const m = qrMachineOf(name);
   return m ? (SLOT_TO_WORKERS[m.slot] || []) : [name];
