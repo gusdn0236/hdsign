@@ -50,31 +50,31 @@ export default function PhotoLightbox({ photos, index, onClose, onIndexChange, c
             role="dialog"
             aria-modal="true"
         >
-            {context && (
-                <aside className="photo-lightbox-context" onClick={(e) => e.stopPropagation()}>
-                    <div className="plc-label">거래처</div>
-                    <div className="plc-company">{context.company || '거래처 미상'}</div>
-                    {context.title && <div className="plc-title">{context.title}</div>}
-                    {context.dueDate && (
-                        <>
-                            <div className="plc-label">납기</div>
-                            <div className="plc-date">
-                                {bigDate(context.dueDate)}
-                                {context.dueTime ? <span className="plc-time"> {context.dueTime}</span> : null}
-                            </div>
-                        </>
-                    )}
-                    {photo.time && (
-                        <>
-                            <div className="plc-label">사진 올린 때</div>
-                            <div className="plc-sub">{photo.time}{photo.dept ? ` · ${photo.dept}` : ''}</div>
-                        </>
-                    )}
-                </aside>
-            )}
-
             <figure className="photo-lightbox-fig" onClick={(e) => e.stopPropagation()}>
                 <img src={photo.src} alt={photo.alt || ''} className="photo-lightbox-img" />
+                {/* 거래처 정보 — 사진 바로 왼쪽 위(화면 끝은 스크랩 서랍에 가려서, 2026-12-16) */}
+                {context && (
+                    <aside className="photo-lightbox-context" onClick={(e) => e.stopPropagation()}>
+                        <div className="plc-label">거래처</div>
+                        <div className="plc-company">{context.company || '거래처 미상'}</div>
+                        {context.title && <div className="plc-title">{context.title}</div>}
+                        {context.dueDate && (
+                            <>
+                                <div className="plc-label">납기</div>
+                                <div className="plc-date">
+                                    {bigDate(context.dueDate)}
+                                    {context.dueTime ? <span className="plc-time"> {context.dueTime}</span> : null}
+                                </div>
+                            </>
+                        )}
+                        {photo.time && (
+                            <>
+                                <div className="plc-label">사진 올린 때</div>
+                                <div className="plc-sub">{photo.time}{photo.dept ? ` · ${photo.dept}` : ''}</div>
+                            </>
+                        )}
+                    </aside>
+                )}
                 {/* 닫기 — 사진 오른쪽 위 바로 옆 */}
                 <button
                     type="button"

@@ -144,15 +144,15 @@
     max-width: calc(100vw - 320px - 110px);
 }
 .photo-lightbox-context {
+    /* 사진 왼쪽 위에 붙임 — 화면 왼쪽 끝은 스크랩 서랍이 덮어서 가려짐 */
     position: absolute;
-    left: 28px;
-    top: 50%;
-    transform: translateY(-50%);
+    right: calc(100% + 24px);
+    top: 0;
     width: 270px;
     max-height: calc(100vh - 160px);
     overflow: auto;
     color: #fafafa;
-    text-align: left;
+    text-align: right; /* 사진 쪽으로 붙게 */
     word-break: keep-all;
     overflow-wrap: anywhere;
 }
@@ -199,7 +199,9 @@
         max-height: calc(100vh - 260px);
     }
     .photo-lightbox-context {
-        top: 18px; left: 20px; right: 20px; width: auto; transform: none;
+        position: fixed;
+        top: 18px; left: 20px; right: 20px; width: auto;
+        text-align: left;
     }
     .photo-lightbox-context .plc-company { font-size: 24px; }
     .photo-lightbox-context .plc-date { font-size: 20px; }
