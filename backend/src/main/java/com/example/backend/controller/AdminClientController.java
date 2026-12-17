@@ -152,6 +152,10 @@ public class AdminClientController {
 
         List<Map<String, Object>> missingClients = new ArrayList<>();
         for (ClientUser c : clients) {
+            // 이미 정리한 거래처('안 씀' = 삭제했지만 지시서가 있어 남긴 것, 또는 수정에서 끈 것)는
+            // 폴더가 없어도 다시 띄우지 않는다(2026-12-17 사용자: 아직 정리 안 된 것만 보이게).
+            if ("DISABLED".equals(c.getStatus())
+                    || ("ACTIVE".equals(c.getStatus()) && Boolean.FALSE.equals(c.getIsActive()))) continue;
             String nf = c.getNetworkFolderName();
             if (nf == null || nf.isBlank()) continue;
             if (folderKeys.contains(normalizeKey(nf))) continue;
