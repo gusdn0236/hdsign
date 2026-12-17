@@ -9,6 +9,8 @@ import com.example.backend.entity.Order.RequestType;
 import com.example.backend.repository.AdminRepository;
 import com.example.backend.repository.ClientUserRepository;
 import com.example.backend.repository.OrderRepository;
+import com.example.backend.repository.WorkerCompletionRepository;
+import com.example.backend.entity.WorkerCompletion;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -41,6 +43,10 @@ public class DemoDataSeeder implements CommandLineRunner {
     private final ClientUserRepository clientUserRepository;
     private final OrderRepository orderRepository;
     private final PasswordEncoder passwordEncoder;
+    private final WorkerCompletionRepository workerCompletionRepository;
+
+    // 예시 지시서 그림(홈페이지 public/demo/)이 올라가 있는 주소.
+    @Value("${demo.asset-base-url:https://hdsigncraft.com}") private String demoAssetBaseUrl;
 
     @Value("${demo.admin.username:demo}")  private String demoAdminUsername;
     @Value("${demo.admin.password:1234}")  private String demoAdminPassword;
@@ -50,8 +56,8 @@ public class DemoDataSeeder implements CommandLineRunner {
     public void run(String... args) {
         try {
             seedDemoAdmin();
-            ClientUser demoClient = seedDemoClient();
-            seedDemoOrders(demoClient);
+            java.util.List<ClientUser> demoClients = seedDemoClients();
+            seedDemoOrders(demoClients);
         } catch (Exception e) {
             // 시드 실패가 앱 기동을 막지 않도록 방어 — 데모만 못 쓰고 본 기능은 정상.
             log.warn("데모 계정 시드 실패 (앱 동작에는 영향 없음): {}", e.getMessage());
@@ -68,63 +74,91 @@ public class DemoDataSeeder implements CommandLineRunner {
         log.info("데모 관리자 계정 준비 완료 — username={}", demoAdminUsername);
     }
 
-    /** 데모 거래처 — 없으면 생성, 있으면 비밀번호 등 동기화. */
-    private ClientUser seedDemoClient() {
-        ClientUser client = clientUserRepository.findByUsername(demoClientUsername).orElseGet(ClientUser::new);
-        client.setUsername(demoClientUsername);
-        // 거래처 로그인 폐기 — 비번 없음(username 은 매 부팅 같은 행을 찾는 키로만 사용).
-        client.setPassword("");
-        client.setPasswordPlaintext(null);
-        client.setCompanyName("데모 거래처 (체험용)");
-        client.setContactName("데모 담당자");
-        client.setPhone("010-0000-0000");
-        if (client.getEmail() == null || client.getEmail().isBlank()) {
-            client.setEmail("demo@hdsigncraft.com");
+    // ── 예시 거래처·지시서(2026-12-17 사용자: 데모는 실제 데이터 말고 예시 데이터만) ──
+    // 거래처 표식 = username 'demo…'(DemoAccess.isDemoClient), 지시서 표식 = 주문번호 '데모-'.
+    // 실제 상호와 겹치지 않게 이름 끝에 '(예시)'. 로그인은 폐기돼 비번 없음.
+    private static final String[][] DEMO_CLIENTS = {
+            // username, 업체명, 폴더명, 담당자
+            {"demo",   "한빛애드 (예시)",     "한빛애드(예시)",   "김예시"},
+            {"demo-2", "서울사인몰 (예시)",   "서울사인몰(예시)", "이예시"},
+            {"demo-3", "카페 모먼트 (예시)",  "카페모먼트(예시)", "박예시"},
+            {"demo-4", "그린약국 (예시)",     "그린약국(예시)",   "최예시"},
+    };
+
+    private java.util.List<ClientUser> seedDemoClients() {
+        java.util.List<ClientUser> out = new java.util.ArrayList<>();
+        for (String[] d : DEMO_CLIENTS) {
+            ClientUser c = clientUserRepository.findByUsername(d[0]).orElseGet(ClientUser::new);
+            c.setUsername(d[0]);
+            c.setPassword("");
+            c.setPasswordPlaintext(null);
+            c.setCompanyName(d[1]);
+            c.setNetworkFolderName(d[2]);
+            c.setContactName(d[3]);
+            c.setPhone("010-0000-0000");
+            c.setEmail(null);
+            c.setStatus("ACTIVE");
+            c.setIsActive(true);
+            out.add(clientUserRepository.save(c));
         }
-        client.setStatus("ACTIVE");
-        client.setIsActive(true);
-        ClientUser saved = clientUserRepository.save(client);
-        log.info("데모 거래처 기록 준비 완료 — username={}", demoClientUsername);
-        return saved;
+        log.info("데모 예시 거래처 {}곳 준비 완료", out.size());
+        return out;
     }
 
-    /** 데모 거래처 [작업 현황] 페이지가 비어 보이지 않도록 예시 발주를 한 번만 채운다. */
-    private void seedDemoOrders(ClientUser demoClient) {
-        if (!orderRepository.findByOrderNumberStartingWith(DEMO_ORDER_PREFIX).isEmpty()) {
-            return; // 이미 시드됨
-        }
+    /** 예시 지시서 한 건 정의. dueInDays = 오늘 기준 납기(부팅마다 다시 맞춰 늘 '요즘' 날짜로 보이게). */
+    private record DemoOrder(String no, int client, String title, OrderStatus status, Integer dueInDays,
+                             String dueTime, DeliveryMethod delivery, String slots, String[] done, int image) {}
+
+    private static final DemoOrder[] DEMO_ORDERS = {
+            new DemoOrder("001", 0, "LED 채널간판 '한빛애드' 1식", OrderStatus.IN_PROGRESS, 0, "17:00",
+                    DeliveryMethod.QUICK, "시트/도안실,LED조립,조립부,배송1팀", new String[]{"QR 시트커팅실"}, 1),
+            new DemoOrder("002", 2, "카페 모먼트 돌출간판 + 아크릴 실내사인", OrderStatus.IN_PROGRESS, 1, null,
+                    DeliveryMethod.CARGO, "아크릴부(레이져),시트/도안실,도장실", new String[]{"QR 아크릴부(레이져)", "QR 시트커팅실"}, 2),
+            new DemoOrder("003", 3, "그린약국 후레임 간판 교체", OrderStatus.IN_PROGRESS, 2, "14:00",
+                    DeliveryMethod.DIRECT, "후레임실,시트/도안실,도장실,조립부", new String[]{}, 3),
+            new DemoOrder("004", 1, "스카시 문자 '서울사인몰' 30자", OrderStatus.IN_PROGRESS, 3, null,
+                    DeliveryMethod.CARGO, "고무스카시(CNC),도장실", new String[]{"QR 도장실"}, 4),
+            new DemoOrder("005", 0, "에폭시 채널 소형 3종", OrderStatus.IN_PROGRESS, 5, null,
+                    DeliveryMethod.PICKUP, "에폭시실,LED조립", new String[]{}, 5),
+            new DemoOrder("006", 2, "아크릴 네온 사인 'moment'", OrderStatus.RECEIVED, 7, null,
+                    DeliveryMethod.QUICK, "아크릴/실리콘네온", new String[]{}, 6),
+            new DemoOrder("007", 3, "약국 실내 안내판 5개", OrderStatus.COMPLETED, -2, null,
+                    DeliveryMethod.DIRECT, "시트/도안실,조립부", new String[]{"QR 시트커팅실", "QR 배송1팀"}, 7),
+            new DemoOrder("008", 1, "현수막 거치대 + 시트 출력", OrderStatus.COMPLETED, -4, null,
+                    DeliveryMethod.CARGO, "시트/도안실", new String[]{"QR 시트커팅실"}, 8),
+    };
+
+    /** 예시 지시서 upsert — 주문번호로 찾아 매 부팅 갱신(납기는 오늘 기준), 완료 점은 없을 때만 추가. */
+    private void seedDemoOrders(java.util.List<ClientUser> clients) {
         LocalDate today = LocalDate.now();
-
-        orderRepository.save(Order.builder()
-                .orderNumber(DEMO_ORDER_PREFIX + "001")
-                .requestType(RequestType.ORDER)
-                .client(demoClient)
-                .title("아크릴 입체 간판 제작 의뢰")
-                .status(OrderStatus.RECEIVED)
-                .note("데모용 예시 발주입니다. 실제 발주가 아닙니다.")
-                .build());
-
-        orderRepository.save(Order.builder()
-                .orderNumber(DEMO_ORDER_PREFIX + "002")
-                .requestType(RequestType.ORDER)
-                .client(demoClient)
-                .title("LED 채널 사인 5개 세트")
-                .status(OrderStatus.IN_PROGRESS)
-                .dueDate(today.plusDays(5))
-                .deliveryMethod(DeliveryMethod.CARGO)
-                .note("데모용 예시 발주입니다. 실제 발주가 아닙니다.")
-                .build());
-
-        orderRepository.save(Order.builder()
-                .orderNumber(DEMO_ORDER_PREFIX + "003")
-                .requestType(RequestType.ORDER)
-                .client(demoClient)
-                .title("스테인리스 도금 사인 시공")
-                .status(OrderStatus.COMPLETED)
-                .deliveryMethod(DeliveryMethod.PICKUP)
-                .note("데모용 예시 발주입니다. 실제 발주가 아닙니다.")
-                .build());
-
-        log.info("데모 거래처 예시 발주 3건 생성 완료");
+        String base = demoAssetBaseUrl.endsWith("/") ? demoAssetBaseUrl.substring(0, demoAssetBaseUrl.length() - 1) : demoAssetBaseUrl;
+        for (DemoOrder d : DEMO_ORDERS) {
+            String orderNumber = DEMO_ORDER_PREFIX + d.no();
+            Order o = orderRepository.findByOrderNumber(orderNumber).orElseGet(() -> Order.builder()
+                    .orderNumber(orderNumber).requestType(RequestType.ORDER).build());
+            String img = String.format("%s/demo/ws-%02d", base, d.image());
+            o.setRequestType(RequestType.ORDER);
+            o.setClient(clients.get(d.client()));
+            o.setTitle(d.title());
+            o.setStatus(d.status());
+            o.setDueDate(d.dueInDays() == null ? null : today.plusDays(d.dueInDays()));
+            o.setDueTime(d.dueTime());
+            o.setDeliveryMethod(d.delivery());
+            o.setNote("둘러보기용 예시 지시서입니다. 실제 주문이 아닙니다.");
+            o.setDepartmentSlots(d.slots());
+            o.setWorksheetThumbnailUrl(img + ".png");
+            o.setWorksheetPdfUrl(img + ".pdf");
+            o.setDeletedAt(null);
+            Order saved = orderRepository.save(o);
+            for (String w : d.done()) {
+                if (workerCompletionRepository.findByOrder_IdAndWorker(saved.getId(), w).isEmpty()) {
+                    WorkerCompletion wc = new WorkerCompletion();
+                    wc.setOrder(saved);
+                    wc.setWorker(w);
+                    workerCompletionRepository.save(wc);
+                }
+            }
+        }
+        log.info("데모 예시 지시서 {}건 준비 완료", DEMO_ORDERS.length);
     }
 }

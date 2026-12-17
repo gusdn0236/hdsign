@@ -59,6 +59,26 @@ public class JwtFilter extends OncePerRequestFilter {
                         "{\"demo\":true,\"message\":\"데모 계정에서는 저장·삭제 등 변경 기능을 사용할 수 없습니다.\"}");
                     return;
                 }
+
+                // 데모 조회도 실제 데이터는 못 보게(2026-12-17 사용자: 데모는 예시 데이터만).
+                // 예시 데이터를 돌려주게 만든 몇 곳만 통과, 백그라운드 조회는 빈 값, 나머지는 막는다.
+                if (demo && request.getRequestURI().startsWith("/api/admin/")) {
+                    String path = request.getRequestURI();
+                    String stub = DemoAccess.stubFor(path);
+                    if (stub != null) {
+                        response.setStatus(HttpServletResponse.SC_OK);
+                        response.setContentType("application/json;charset=UTF-8");
+                        response.getWriter().write(stub);
+                        return;
+                    }
+                    if (!DemoAccess.allowed(path)) {
+                        response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+                        response.setContentType("application/json;charset=UTF-8");
+                        response.getWriter().write(
+                            "{\"demo\":true,\"message\":\"데모 계정에서는 볼 수 없는 화면입니다(실제 데이터 보호).\"}");
+                        return;
+                    }
+                }
             }
         }
         chain.doFilter(request, response);

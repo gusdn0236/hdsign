@@ -120,8 +120,12 @@ public class AdminOrderController {
     // 전체 작업 목록 조회 (휴지통 제외, 최신순)
     @GetMapping
     public ResponseEntity<List<OrderDto.Response>> getAllOrders() {
-        return ResponseEntity.ok(toResponsesWithEstimates(
-                orderRepository.findByDeletedAtIsNullOrderByCreatedAtDesc()));
+        List<Order> all = orderRepository.findByDeletedAtIsNullOrderByCreatedAtDesc();
+        // 데모(둘러보기) = 예시 지시서('데모-')만. 실제 지시서는 절대 내보내지 않는다.
+        if (com.example.backend.security.DemoContext.isDemo()) {
+            all = all.stream().filter(com.example.backend.security.DemoAccess::isDemoOrder).toList();
+        }
+        return ResponseEntity.ok(toResponsesWithEstimates(all));
     }
 
     // 워처 '작업 완료 알림' — 직원이 휴대폰 [작업완료]·QR 로 완료하면 사무실 워처가 몇 초마다 이걸 물어
@@ -342,6 +346,10 @@ public class AdminOrderController {
     public ResponseEntity<OrderDto.Response> getOne(@PathVariable Long id) {
         Order order = orderRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("작업을 찾을 수 없습니다."));
+        if (com.example.backend.security.DemoContext.isDemo()
+                && !com.example.backend.security.DemoAccess.isDemoOrder(order)) {
+            return ResponseEntity.notFound().build();
+        }
         AutoQuoteEstimate est = estimateRepository.findByOrderId(id).orElse(null);
         return ResponseEntity.ok(OrderDto.toResponse(order, est));
     }

@@ -33,6 +33,8 @@ public class AdminClientController {
         return ResponseEntity.ok(
                 clientUserRepository.findAllByOrderByCreatedAtDesc()
                         .stream()
+                        // 데모(둘러보기) = 예시 거래처만.
+                        .filter(c -> !DemoContext.isDemo() || com.example.backend.security.DemoAccess.isDemoClient(c))
                         .map(this::toResponse)
                         .toList()
         );
