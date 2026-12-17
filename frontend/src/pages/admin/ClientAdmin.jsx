@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import { OPEN_EVENT as FOLDER_NOTICE_EVENT } from './AdminFolderChangeNotice.jsx';
 import './ClientAdmin.css';
 
 const BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8080';
@@ -455,6 +456,9 @@ export default function ClientAdmin() {
             <div className="ca-header">
                 <h2>거래처 관리</h2>
                 <div className="ca-header-actions">
+                    <button type="button" className="ca-bulk-btn" onClick={() => window.dispatchEvent(new Event(FOLDER_NOTICE_EVENT))}>
+                        삭제된 폴더 관리
+                    </button>
                     <button type="button" className="ca-bulk-btn" onClick={openBulk} disabled={bulkLoading}>
                         {bulkLoading ? '불러오는 중...' : '+ 미등록 폴더 일괄 등록'}
                     </button>
