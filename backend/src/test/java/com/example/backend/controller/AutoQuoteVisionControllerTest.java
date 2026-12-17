@@ -75,6 +75,9 @@ class AutoQuoteVisionControllerTest {
     @Autowired
     private JwtUtil jwtUtil;
 
+    @org.springframework.beans.factory.annotation.Value("${jwt.secret}")
+    private String jwtSecret;
+
     @MockBean
     private VisionClient visionClient;
 
@@ -175,11 +178,11 @@ class AutoQuoteVisionControllerTest {
     void vision_with_nonAdmin_jwt_returns403() {
         HttpHeaders h = new HttpHeaders();
         h.setContentType(MediaType.APPLICATION_JSON);
-        h.setBearerAuth(jwtUtil.generateClientToken("test-client"));
+        h.setBearerAuth(com.example.backend.security.LegacyTokens.client(jwtSecret));
         HttpEntity<String> entity = new HttpEntity<>(
                 "{\"imageBase64\":\"" + SMALL_IMAGE_B64 + "\"}", h);
         ResponseEntity<String> res = rest.exchange(VISION_URL, HttpMethod.POST, entity, String.class);
-        assertThat(res.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(res.getStatusCode()).isIn(HttpStatus.UNAUTHORIZED, HttpStatus.FORBIDDEN);
     }
 
     // ---- input validation (400) -----------------------------------------

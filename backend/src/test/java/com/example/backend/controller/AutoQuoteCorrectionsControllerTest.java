@@ -43,6 +43,9 @@ class AutoQuoteCorrectionsControllerTest {
     @Autowired
     private JwtUtil jwtUtil;
 
+    @org.springframework.beans.factory.annotation.Value("${jwt.secret}")
+    private String jwtSecret;
+
     private final ObjectMapper json = new ObjectMapper();
 
     // ---- helpers ---------------------------------------------------------
@@ -181,20 +184,20 @@ class AutoQuoteCorrectionsControllerTest {
     void post_with_nonAdmin_jwt_returns403() {
         HttpHeaders h = new HttpHeaders();
         h.setContentType(MediaType.APPLICATION_JSON);
-        h.setBearerAuth(jwtUtil.generateClientToken("test-client"));
+        h.setBearerAuth(com.example.backend.security.LegacyTokens.client(jwtSecret));
         HttpEntity<String> entity = new HttpEntity<>(
                 "{\"featureKey\":\"x\",\"correctedUnitPrice\":1,\"explanation\":\"y\"}", h);
         ResponseEntity<String> res = rest.exchange(URL, HttpMethod.POST, entity, String.class);
-        assertThat(res.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(res.getStatusCode()).isIn(HttpStatus.UNAUTHORIZED, HttpStatus.FORBIDDEN);
     }
 
     @Test
     void get_with_nonAdmin_jwt_returns403() {
         HttpHeaders h = new HttpHeaders();
-        h.setBearerAuth(jwtUtil.generateClientToken("test-client"));
+        h.setBearerAuth(com.example.backend.security.LegacyTokens.client(jwtSecret));
         ResponseEntity<String> res = rest.exchange(
                 URL, HttpMethod.GET, new HttpEntity<>(h), String.class);
-        assertThat(res.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(res.getStatusCode()).isIn(HttpStatus.UNAUTHORIZED, HttpStatus.FORBIDDEN);
     }
 
     // ---- validation (400) ------------------------------------------------

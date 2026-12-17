@@ -5,20 +5,16 @@ import { OPEN_EVENT as FOLDER_NOTICE_EVENT } from './AdminFolderChangeNotice.jsx
 import './ClientAdmin.css';
 
 const BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8080';
-const EMPTY_FORM = { username: '', password: '', companyName: '', networkFolderName: '', contactName: '', phone: '', email: '', aliases: '', isActive: true, pendingSignup: true };
+// 거래처 로그인 폐기(2026-12-17): 거래처는 폴더·지시서 관리용 기록만 — 아이디·비번 없음.
+const EMPTY_FORM = { companyName: '', networkFolderName: '', contactName: '', phone: '', email: '', aliases: '', isActive: true };
 
 function formatDate(val) {
     if (!val) return '-';
     return String(val).replace('T', ' ').slice(0, 16);
 }
 
-function statusLabel(status, isActive) {
-    if (status === 'PENDING_SIGNUP') return { label: '가입대기', cls: 'pending-signup' };
-    if (status === 'PENDING_APPROVAL') return { label: '승인대기', cls: 'pending-approval' };
-    if (status === 'ACTIVE') return { label: isActive ? '활성' : '비활성', cls: isActive ? 'active' : 'inactive' };
-    if (status === 'DISABLED') return { label: '비활성', cls: 'inactive' };
-    return { label: status || '-', cls: '' };
-}
+// '안 씀' = 삭제했지만 지시서가 있어 남겨 둔 거래처(DISABLED) 또는 수정에서 끈 거래처.
+const isDisabled = (c) => c.status === 'DISABLED' || (c.status === 'ACTIVE' && c.isActive === false);
 
 export default function ClientAdmin() {
     const { token } = useAuth();
@@ -32,7 +28,7 @@ export default function ClientAdmin() {
     const [folderOptions, setFolderOptions] = useState([]);
     const [folderSyncedAt, setFolderSyncedAt] = useState(null);
 
-    const [modalMode, setModalMode] = useState(null); // 'create' | 'edit' | 'reset' | 'bulk'
+    const [modalMode, setModalMode] = useState(null); // 'create' | 'edit' | 'bulk'
     const [editTarget, setEditTarget] = useState(null);
     const [form, setForm] = useState(EMPTY_FORM);
     const [saving, setSaving] = useState(false);
@@ -42,18 +38,13 @@ export default function ClientAdmin() {
     const overlayDownRef = useRef(false);
 
     // 일괄 등록 모달 상태
-    const [bulkRows, setBulkRows] = useState([]); // [{folder, checked, username, password, companyName, contactName, phone, email, error}]
+    const [bulkRows, setBulkRows] = useState([]); // [{folder, checked, companyName, aliases, contactName, phone, email, error}]
     const [bulkLoading, setBulkLoading] = useState(false);
     const [bulkHideTemp, setBulkHideTemp] = useState(true);
     const [bulkMeta, setBulkMeta] = useState({ totalFolders: 0, syncedAt: null });
-    // 일괄 등록을 가입대기 모드로 만들 것인지 — 켜면 행별 ID/비번 입력란 숨기고 거래처명/이메일만 받음.
-    const [bulkPendingMode, setBulkPendingMode] = useState(true);
-
-    // 평문 비번 표시 모달 — 승인/재발급/비번보기 결과를 한 번 노출 (복사 가능, 분실 안내 문구).
-    const [credentials, setCredentials] = useState(null); // {companyName, username, password, hint}
-    // status 필터: 'all' | 'PENDING_SIGNUP' | 'PENDING_APPROVAL' | 'ACTIVE'
+    // 상태 필터: 'all' | 'active'(사용중) | 'disabled'(안 씀)
     const [statusFilter, setStatusFilter] = useState('all');
-    // 검색어 — 업체명/아이디/담당자/연락처/이메일/별칭/폴더명 부분일치
+    // 검색어 — 업체명/담당자/연락처/이메일/별칭/폴더명 부분일치
     const [search, setSearch] = useState('');
 
     const field = (key) => ({
@@ -73,11 +64,10 @@ export default function ClientAdmin() {
             phone: client.phone || '',
             email: client.email || '',
             aliases: client.aliases || '',
-            isActive: client.isActive ?? true,
+            isActive: !isDisabled(client),
         });
         setModalMode('edit');
     };
-    const openReset = (client) => { setEditTarget(client); setForm({ password: '' }); setModalMode('reset'); };
 
     const loadClients = async () => {
         setLoading(true);
@@ -124,13 +114,6 @@ export default function ClientAdmin() {
     // 임시폴더 패턴 — '새 폴더', '새 폴더 (N)', '(N)' 등 의미 없는 작업용 폴더 자동 필터.
     const isTempFolder = (name) => /^\(\d+\)$|^새 폴더( \(\d+\))?$/.test(name);
 
-    const randomPassword = (len = 8) => {
-        const chars = 'abcdefghjkmnpqrstuvwxyz23456789';
-        let out = '';
-        for (let i = 0; i < len; i++) out += chars[Math.floor(Math.random() * chars.length)];
-        return out;
-    };
-
     const openBulk = async () => {
         setBulkLoading(true);
         setFeedback(null);
@@ -143,8 +126,6 @@ export default function ClientAdmin() {
             setBulkRows(folders.map((folder) => ({
                 folder,
                 checked: !isTempFolder(folder),
-                username: '',
-                password: '',
                 companyName: folder,
                 contactName: '',
                 phone: '',
@@ -162,10 +143,6 @@ export default function ClientAdmin() {
 
     const updateBulkRow = (idx, patch) => {
         setBulkRows((prev) => prev.map((r, i) => i === idx ? { ...r, ...patch } : r));
-    };
-
-    const bulkAutoFillPasswords = () => {
-        setBulkRows((prev) => prev.map((r) => r.checked && !r.password ? { ...r, password: randomPassword() } : r));
     };
 
     const bulkToggleAll = (checked) => {
@@ -189,14 +166,11 @@ export default function ClientAdmin() {
                 body: JSON.stringify({
                     rows: targets.map(({ r }) => ({
                         networkFolderName: r.folder,
-                        username: bulkPendingMode ? '' : r.username,
-                        password: bulkPendingMode ? '' : r.password,
                         companyName: r.companyName,
                         contactName: r.contactName,
                         phone: r.phone,
                         email: r.email,
                         aliases: r.aliases,
-                        pendingSignup: bulkPendingMode,
                     })),
                 }),
             });
@@ -214,14 +188,6 @@ export default function ClientAdmin() {
                 }
                 return { ...r, error: matched.error || '등록 실패' };
             }));
-            // 가입대기 모드면 아이디/비번이 없으니 CSV 미생성. 직접 발급 모드만 다운로드.
-            if (successFolders.size > 0 && !bulkPendingMode) {
-                const csvRows = [['폴더명', '업체명', '아이디', '비밀번호']];
-                for (const { r } of targets) {
-                    if (successFolders.has(r.folder)) csvRows.push([r.folder, r.companyName, r.username, r.password]);
-                }
-                downloadCsv(`hdsign_거래처계정_${new Date().toISOString().slice(0, 10)}.csv`, csvRows);
-            }
             if (successFolders.size > 0) {
                 // 성공 행은 표에서 제거.
                 setBulkRows((prev) => prev.filter((r) => !successFolders.has(r.folder)));
@@ -240,21 +206,6 @@ export default function ClientAdmin() {
         } finally {
             setSaving(false);
         }
-    };
-
-    const downloadCsv = (filename, rows) => {
-        // Excel 한글 호환을 위해 UTF-8 BOM 포함.
-        const csv = '﻿' + rows.map((r) =>
-            r.map((cell) => {
-                const s = String(cell ?? '');
-                return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-            }).join(',')
-        ).join('\n');
-        const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url; a.download = filename; a.click();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
     };
 
     const handleCreate = async (e) => {
@@ -322,109 +273,6 @@ export default function ClientAdmin() {
         }
     };
 
-    const handleResetPassword = async (e) => {
-        e.preventDefault();
-        setSaving(true);
-        setFeedback(null);
-        try {
-            const res = await fetch(`${BASE_URL}/api/admin/clients/${editTarget.id}/reset-password`, {
-                method: 'POST',
-                headers: { ...authHeader, 'Content-Type': 'application/json' },
-                body: JSON.stringify({ newPassword: form.password }),
-            });
-            const data = await res.json().catch(() => ({}));
-            if (!res.ok) throw new Error(data.message || '비밀번호 변경에 실패했습니다.');
-            setFeedback({ type: 'success', msg: `${editTarget.companyName} 비밀번호가 변경되었습니다.` });
-            closeModal();
-        } catch (err) {
-            setFeedback({ type: 'error', msg: err.message });
-        } finally {
-            setSaving(false);
-        }
-    };
-
-    const handleApprove = async (client) => {
-        try {
-            const res = await fetch(`${BASE_URL}/api/admin/clients/${client.id}/approve`, {
-                method: 'POST', headers: authHeader,
-            });
-            const data = await res.json().catch(() => ({}));
-            if (!res.ok) throw new Error(data.message || '승인 실패');
-            setCredentials({
-                companyName: data.companyName,
-                username: data.username,
-                password: data.password,
-                hint: '거래처에 카톡/전화로 아이디와 비번을 전달해주세요. 분실 시 [비번 보기]로 다시 확인 가능합니다.',
-            });
-            await loadClients();
-        } catch (err) {
-            setFeedback({ type: 'error', msg: err.message });
-        }
-    };
-
-    const handleReject = async (client) => {
-        if (!window.confirm(`${client.companyName}의 가입 신청을 거부하시겠습니까? 거래처는 다시 신청할 수 있습니다.`)) return;
-        try {
-            const res = await fetch(`${BASE_URL}/api/admin/clients/${client.id}/reject`, {
-                method: 'POST', headers: authHeader,
-            });
-            const data = await res.json().catch(() => ({}));
-            if (!res.ok) throw new Error(data.message || '거부 실패');
-            setFeedback({ type: 'success', msg: '가입 신청이 거부되었습니다.' });
-            await loadClients();
-        } catch (err) {
-            setFeedback({ type: 'error', msg: err.message });
-        }
-    };
-
-    const handleViewPassword = async (client) => {
-        try {
-            const res = await fetch(`${BASE_URL}/api/admin/clients/${client.id}/password`, { headers: authHeader });
-            const data = await res.json().catch(() => ({}));
-            if (!res.ok) throw new Error(data.message || '비번 조회 실패');
-            if (!data.hasPlaintext) {
-                if (window.confirm('이 거래처는 평문 비번이 보관돼있지 않습니다(이전 등록 또는 직접 변경된 계정). 새 비번을 재발급하시겠습니까?')) {
-                    handleRegeneratePassword(client);
-                }
-                return;
-            }
-            setCredentials({
-                companyName: client.companyName,
-                username: data.username,
-                password: data.password,
-                hint: '거래처에 전달할 정보입니다. 분실 시 다시 [비번 보기]로 확인 가능합니다.',
-            });
-        } catch (err) {
-            setFeedback({ type: 'error', msg: err.message });
-        }
-    };
-
-    const handleRegeneratePassword = async (client) => {
-        if (!window.confirm(`${client.companyName}의 비번을 재발급하시겠습니까? 기존 비번은 즉시 무효화됩니다.`)) return;
-        try {
-            const res = await fetch(`${BASE_URL}/api/admin/clients/${client.id}/regenerate-password`, {
-                method: 'POST', headers: authHeader,
-            });
-            const data = await res.json().catch(() => ({}));
-            if (!res.ok) throw new Error(data.message || '재발급 실패');
-            setCredentials({
-                companyName: client.companyName,
-                username: data.username,
-                password: data.password,
-                hint: '새 비번입니다. 거래처에 카톡/전화로 전달해주세요.',
-            });
-            await loadClients();
-        } catch (err) {
-            setFeedback({ type: 'error', msg: err.message });
-        }
-    };
-
-    const copyToClipboard = (text) => {
-        if (navigator.clipboard) {
-            navigator.clipboard.writeText(text).catch(() => {});
-        }
-    };
-
     const handleDelete = async () => {
         if (!deleteTarget) return;
         setSaving(true);
@@ -440,7 +288,7 @@ export default function ClientAdmin() {
             }
             setFeedback({
                 type: data.deactivated ? 'info' : 'success',
-                msg: data.message || '거래처 계정이 삭제되었습니다.',
+                msg: data.message || '거래처가 삭제되었습니다.',
             });
             setDeleteTarget(null);
             await loadClients();
@@ -469,14 +317,12 @@ export default function ClientAdmin() {
             {feedback && <div className={`ca-feedback ${feedback.type}`}>{feedback.msg}</div>}
 
             {(() => {
-                const counts = clients.reduce((acc, c) => {
-                    acc[c.status || 'ACTIVE'] = (acc[c.status || 'ACTIVE'] || 0) + 1;
-                    return acc;
-                }, {});
+                const disabledCount = clients.filter(isDisabled).length;
                 const q = search.trim().toLowerCase();
-                const byStatus = statusFilter === 'all' ? clients : clients.filter((c) => (c.status || 'ACTIVE') === statusFilter);
+                const byStatus = statusFilter === 'all' ? clients
+                    : clients.filter((c) => (statusFilter === 'disabled') === isDisabled(c));
                 const filtered = !q ? byStatus : byStatus.filter((c) => {
-                    const hay = [c.companyName, c.username, c.contactName, c.phone, c.email, c.aliases, c.networkFolderName]
+                    const hay = [c.companyName, c.contactName, c.phone, c.email, c.aliases, c.networkFolderName]
                         .filter(Boolean).join(' ').toLowerCase();
                     return hay.includes(q);
                 });
@@ -484,15 +330,14 @@ export default function ClientAdmin() {
                     <>
                         <div className="ca-status-tabs">
                             <button type="button" className={`ca-tab-btn ${statusFilter === 'all' ? 'active' : ''}`} onClick={() => setStatusFilter('all')}>전체 {clients.length}</button>
-                            <button type="button" className={`ca-tab-btn ${statusFilter === 'PENDING_APPROVAL' ? 'active' : ''}`} onClick={() => setStatusFilter('PENDING_APPROVAL')}>승인대기 {counts.PENDING_APPROVAL || 0}</button>
-                            <button type="button" className={`ca-tab-btn ${statusFilter === 'PENDING_SIGNUP' ? 'active' : ''}`} onClick={() => setStatusFilter('PENDING_SIGNUP')}>가입대기 {counts.PENDING_SIGNUP || 0}</button>
-                            <button type="button" className={`ca-tab-btn ${statusFilter === 'ACTIVE' ? 'active' : ''}`} onClick={() => setStatusFilter('ACTIVE')}>활성 {counts.ACTIVE || 0}</button>
+                            <button type="button" className={`ca-tab-btn ${statusFilter === 'active' ? 'active' : ''}`} onClick={() => setStatusFilter('active')}>사용중 {clients.length - disabledCount}</button>
+                            <button type="button" className={`ca-tab-btn ${statusFilter === 'disabled' ? 'active' : ''}`} onClick={() => setStatusFilter('disabled')}>안 씀 {disabledCount}</button>
                             <div className="ca-search">
                                 <input
                                     type="search"
                                     value={search}
                                     onChange={(e) => setSearch(e.target.value)}
-                                    placeholder="업체명·아이디·담당자·연락처·폴더명 검색"
+                                    placeholder="업체명·담당자·연락처·폴더명 검색"
                                 />
                                 {search && <button type="button" className="ca-search-clear" onClick={() => setSearch('')} aria-label="검색어 지우기">×</button>}
                             </div>
@@ -509,7 +354,7 @@ export default function ClientAdmin() {
                                         <tr>
                                             <th>상태</th>
                                             <th>업체명</th>
-                                            <th>아이디</th>
+                                            <th>폴더명</th>
                                             <th>담당자</th>
                                             <th>연락처</th>
                                             <th>이메일</th>
@@ -519,33 +364,19 @@ export default function ClientAdmin() {
                                     </thead>
                                     <tbody>
                                         {filtered.map((client) => {
-                                            const st = statusLabel(client.status, client.isActive);
+                                            const off = isDisabled(client);
+                                            const st = off ? { label: '안 씀', cls: 'inactive' } : { label: '사용중', cls: 'active' };
                                             return (
                                                 <tr key={client.id}>
                                                     <td><span className={`ca-status ${st.cls}`}>{st.label}</span></td>
                                                     <td className="ca-company">{client.companyName}</td>
-                                                    <td className="ca-muted">{client.username || '-'}</td>
+                                                    <td className="ca-muted">{client.networkFolderName || '-'}</td>
                                                     <td>{client.contactName || '-'}</td>
                                                     <td className="ca-muted">{client.phone || '-'}</td>
                                                     <td className="ca-email">{client.email || <span className="ca-no-email">미등록</span>}</td>
-                                                    <td className="ca-muted">{formatDate(client.signupRequestedAt || client.createdAt)}</td>
+                                                    <td className="ca-muted">{formatDate(client.createdAt)}</td>
                                                     <td className="ca-actions">
-                                                        {client.status === 'PENDING_APPROVAL' && (
-                                                            <>
-                                                                <button type="button" className="ca-approve-btn" onClick={() => handleApprove(client)}>승인</button>
-                                                                <button type="button" className="ca-reject-btn" onClick={() => handleReject(client)}>거부</button>
-                                                            </>
-                                                        )}
-                                                        {client.status === 'ACTIVE' && (
-                                                            <>
-                                                                <button type="button" className="ca-edit-btn" onClick={() => openEdit(client)}>수정</button>
-                                                                <button type="button" className="ca-pw-btn" onClick={() => handleViewPassword(client)}>비번 보기</button>
-                                                                <button type="button" className="ca-pw-btn" onClick={() => handleRegeneratePassword(client)}>재발급</button>
-                                                            </>
-                                                        )}
-                                                        {client.status === 'PENDING_SIGNUP' && (
-                                                            <button type="button" className="ca-edit-btn" onClick={() => openEdit(client)}>수정</button>
-                                                        )}
+                                                        <button type="button" className="ca-edit-btn" onClick={() => openEdit(client)}>수정</button>
                                                         <button type="button" className="ca-edit-btn" onClick={() => setMergeState({ source: client, targetId: '' })}>통합</button>
                                                         <button type="button" className="ca-del-btn" onClick={() => setDeleteTarget(client)}>삭제</button>
                                                     </td>
@@ -566,30 +397,6 @@ export default function ClientAdmin() {
                     <div className="ca-modal" onClick={(e) => e.stopPropagation()}>
                         <h3>거래처 추가</h3>
                         <form className="ca-form" onSubmit={handleCreate}>
-                            <div className="ca-field ca-field-toggle">
-                                <label>가입대기로 만들기</label>
-                                <label className="ca-toggle">
-                                    <input
-                                        type="checkbox"
-                                        checked={Boolean(form.pendingSignup)}
-                                        onChange={(e) => setForm((p) => ({ ...p, pendingSignup: e.target.checked }))}
-                                    />
-                                    <span className="ca-toggle-slider" />
-                                    <span className="ca-toggle-label">{form.pendingSignup ? '거래처가 가입신청 후 승인' : '관리자가 직접 발급'}</span>
-                                </label>
-                            </div>
-                            {!form.pendingSignup && (
-                                <>
-                                    <div className="ca-field">
-                                        <label>아이디 *</label>
-                                        <input {...field('username')} placeholder="로그인 아이디" required />
-                                    </div>
-                                    <div className="ca-field">
-                                        <label>비밀번호 *</label>
-                                        <input {...field('password')} placeholder="4자 이상" required />
-                                    </div>
-                                </>
-                            )}
                             <div className="ca-field">
                                 <label>업체명 *</label>
                                 <input {...field('companyName')} placeholder="예: HD Sign 협력사" required />
@@ -623,7 +430,7 @@ export default function ClientAdmin() {
                                 <label>별칭 (검색 보조)</label>
                                 <input {...field('aliases')} placeholder="콤마구분, 예: 디자인H, dH" />
                                 <small className="ca-hint">
-                                    거래처가 회원가입 시 이 별칭으로 검색해도 본 행이 후보로 뜹니다. 폴더명/업체명과 거래처가 부르는 상호가 다를 때 사용.
+                                    폴더명·업체명과 실제로 부르는 상호가 다를 때 검색용으로 적어 두세요.
                                 </small>
                             </div>
                             <div className="ca-modal-actions">
@@ -674,11 +481,11 @@ export default function ClientAdmin() {
                                 <label>별칭 (검색 보조)</label>
                                 <input {...field('aliases')} placeholder="콤마구분, 예: 디자인H, dH" />
                                 <small className="ca-hint">
-                                    거래처가 회원가입 시 이 별칭으로 검색해도 본 행이 후보로 뜹니다.
+                                    폴더명·업체명과 실제로 부르는 상호가 다를 때 검색용으로 적어 두세요.
                                 </small>
                             </div>
                             <div className="ca-field ca-field-toggle">
-                                <label>계정 상태</label>
+                                <label>사용 여부</label>
                                 <label className="ca-toggle">
                                     <input
                                         type="checkbox"
@@ -686,32 +493,12 @@ export default function ClientAdmin() {
                                         onChange={(e) => setForm((prev) => ({ ...prev, isActive: e.target.checked }))}
                                     />
                                     <span className="ca-toggle-slider" />
-                                    <span className="ca-toggle-label">{form.isActive ? '활성' : '비활성'}</span>
+                                    <span className="ca-toggle-label">{form.isActive ? '사용중' : '안 씀'}</span>
                                 </label>
                             </div>
                             <div className="ca-modal-actions">
                                 <button type="button" className="ca-cancel-btn" onMouseDown={(e) => { if (e.target === e.currentTarget) closeModal(); }}>취소</button>
                                 <button type="submit" className="ca-save-btn" disabled={saving}>{saving ? '저장 중...' : '저장'}</button>
-                            </div>
-                        </form>
-                    </div>
-                </div>
-            )}
-
-            {/* 비밀번호 초기화 모달 */}
-            {modalMode === 'reset' && (
-                <div className="ca-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) overlayDownRef.current = true; }} onMouseUp={(e) => { if (e.target === e.currentTarget && overlayDownRef.current) closeModal(); overlayDownRef.current = false; }}>
-                    <div className="ca-modal ca-modal-sm" onClick={(e) => e.stopPropagation()}>
-                        <h3>비밀번호 변경</h3>
-                        <p className="ca-confirm-text"><strong>{editTarget?.companyName}</strong> 계정의 비밀번호를 변경합니다.</p>
-                        <form className="ca-form" onSubmit={handleResetPassword}>
-                            <div className="ca-field">
-                                <label>새 비밀번호 *</label>
-                                <input {...field('password')} type="password" placeholder="4자 이상" required />
-                            </div>
-                            <div className="ca-modal-actions">
-                                <button type="button" className="ca-cancel-btn" onMouseDown={(e) => { if (e.target === e.currentTarget) closeModal(); }}>취소</button>
-                                <button type="submit" className="ca-save-btn" disabled={saving}>{saving ? '변경 중...' : '변경'}</button>
                             </div>
                         </form>
                     </div>
@@ -736,21 +523,11 @@ export default function ClientAdmin() {
 
                             <div className="ca-bulk-toolbar">
                                 <label className="ca-bulk-checkbox">
-                                    <input type="checkbox" checked={bulkPendingMode} onChange={(e) => setBulkPendingMode(e.target.checked)} />
-                                    가입대기로 만들기 (거래처가 직접 가입신청 → 관리자 승인)
-                                </label>
-                                <span className="ca-bulk-spacer" />
-                            </div>
-                            <div className="ca-bulk-toolbar">
-                                <label className="ca-bulk-checkbox">
                                     <input type="checkbox" checked={bulkHideTemp} onChange={(e) => setBulkHideTemp(e.target.checked)} />
                                     임시폴더 숨기기 (새 폴더, (N))
                                 </label>
                                 <button type="button" className="ca-mini-btn" onClick={() => bulkToggleAll(true)}>전체 선택</button>
                                 <button type="button" className="ca-mini-btn" onClick={() => bulkToggleAll(false)}>전체 해제</button>
-                                {!bulkPendingMode && (
-                                    <button type="button" className="ca-mini-btn" onClick={bulkAutoFillPasswords}>비번 자동생성</button>
-                                )}
                                 <span className="ca-bulk-spacer" />
                                 <span className="ca-bulk-count">{checkedCount}개 선택됨</span>
                             </div>
@@ -761,8 +538,6 @@ export default function ClientAdmin() {
                                         <tr>
                                             <th style={{ width: 32 }} />
                                             <th>폴더명 (고정)</th>
-                                            {!bulkPendingMode && <th>아이디 *</th>}
-                                            {!bulkPendingMode && <th>비번 *</th>}
                                             <th>업체명 *</th>
                                             <th>별칭</th>
                                             <th>담당자</th>
@@ -779,8 +554,6 @@ export default function ClientAdmin() {
                                                         onChange={(e) => updateBulkRow(idx, { checked: e.target.checked })} />
                                                 </td>
                                                 <td className="ca-bulk-folder">{r.folder}</td>
-                                                {!bulkPendingMode && <td><input value={r.username} placeholder="영문" onChange={(e) => updateBulkRow(idx, { username: e.target.value })} /></td>}
-                                                {!bulkPendingMode && <td><input value={r.password} placeholder="4자+" onChange={(e) => updateBulkRow(idx, { password: e.target.value })} /></td>}
                                                 <td><input value={r.companyName} onChange={(e) => updateBulkRow(idx, { companyName: e.target.value })} /></td>
                                                 <td><input value={r.aliases} placeholder="콤마구분" onChange={(e) => updateBulkRow(idx, { aliases: e.target.value })} /></td>
                                                 <td><input value={r.contactName} onChange={(e) => updateBulkRow(idx, { contactName: e.target.value })} /></td>
@@ -790,7 +563,7 @@ export default function ClientAdmin() {
                                             </tr>
                                         ))}
                                         {visibleRows.length === 0 && (
-                                            <tr><td colSpan={bulkPendingMode ? 8 : 10} className="ca-empty">표시할 폴더가 없습니다.</td></tr>
+                                            <tr><td colSpan={8} className="ca-empty">표시할 폴더가 없습니다.</td></tr>
                                         )}
                                     </tbody>
                                 </table>
@@ -807,35 +580,6 @@ export default function ClientAdmin() {
                 );
             })()}
 
-            {/* 평문 비번 노출 모달 — 승인/재발급/비번보기 결과를 한 번 표시. */}
-            {credentials && (
-                <div className="ca-overlay" onClick={(e) => { if (e.target === e.currentTarget) setCredentials(null); }}>
-                    <div className="ca-modal" onClick={(e) => e.stopPropagation()}>
-                        <h3>거래처 계정 정보</h3>
-                        <div className="ca-cred-card">
-                            <div className="ca-cred-row"><span className="ca-cred-label">업체명</span><span className="ca-cred-value">{credentials.companyName}</span></div>
-                            <div className="ca-cred-row">
-                                <span className="ca-cred-label">아이디</span>
-                                <span className="ca-cred-value">{credentials.username}</span>
-                                <button type="button" className="ca-mini-btn" onClick={() => copyToClipboard(credentials.username)}>복사</button>
-                            </div>
-                            <div className="ca-cred-row">
-                                <span className="ca-cred-label">비밀번호</span>
-                                <span className="ca-cred-value ca-cred-password">{credentials.password}</span>
-                                <button type="button" className="ca-mini-btn" onClick={() => copyToClipboard(credentials.password)}>복사</button>
-                            </div>
-                            <button type="button" className="ca-mini-btn ca-cred-copy-all" onClick={() => copyToClipboard(`${credentials.companyName}\n아이디: ${credentials.username}\n비밀번호: ${credentials.password}`)}>
-                                전체 복사 (메시지 형식)
-                            </button>
-                        </div>
-                        <p className="ca-cred-hint">{credentials.hint}</p>
-                        <div className="ca-modal-actions">
-                            <button type="button" className="ca-save-btn" onClick={() => setCredentials(null)}>확인</button>
-                        </div>
-                    </div>
-                </div>
-            )}
-
             {/* 거래처 폴더명 자동완성 — 추가/수정 모달 input list 가 참조 */}
             <datalist id="ca-folder-options">
                 {folderOptions.map((name) => (
@@ -849,10 +593,10 @@ export default function ClientAdmin() {
                     <div className="ca-modal ca-modal-sm" onClick={(e) => e.stopPropagation()}>
                         <h3>거래처 삭제</h3>
                         <p className="ca-confirm-text">
-                            <strong>{deleteTarget.companyName}</strong> 계정을 삭제하시겠습니까?
+                            <strong>{deleteTarget.companyName}</strong> 거래처를 삭제하시겠습니까?
                             <br />
                             <span style={{ fontSize: 12, color: '#6b7280', fontWeight: 400 }}>
-                                주문(작업지시서) 이력이 있으면 삭제 대신 비활성화 처리됩니다.
+                                작업지시서가 있으면 삭제 대신 '안 씀'으로 남겨 둡니다(지시서 기록 보존).
                             </span>
                         </p>
                         <div className="ca-modal-actions">
@@ -873,7 +617,7 @@ export default function ClientAdmin() {
                         <p className="ca-confirm-text">
                             <strong>{mergeState.source.companyName}</strong> 의 모든 지시서를 아래 거래처로 옮기고,
                             <br />
-                            <strong>{mergeState.source.companyName}</strong> 계정은 삭제합니다.
+                            <strong>{mergeState.source.companyName}</strong> 거래처는 삭제합니다.
                         </p>
                         <div className="ca-field">
                             <label>옮길 대상 거래처</label>

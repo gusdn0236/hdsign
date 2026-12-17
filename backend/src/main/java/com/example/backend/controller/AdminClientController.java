@@ -8,7 +8,6 @@ import com.example.backend.entity.Order;
 import com.example.backend.security.DemoContext;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
@@ -28,7 +27,6 @@ public class AdminClientController {
 
     private final ClientUserRepository clientUserRepository;
     private final OrderRepository orderRepository;
-    private final PasswordEncoder passwordEncoder;
 
     @GetMapping
     public ResponseEntity<List<ClientUserDto.Response>> listClients() {
@@ -45,8 +43,6 @@ public class AdminClientController {
         if (req.getCompanyName() == null || req.getCompanyName().isBlank())
             throw new IllegalArgumentException("업체명을 입력해주세요.");
 
-        boolean pending = Boolean.TRUE.equals(req.getPendingSignup());
-
         ClientUser.ClientUserBuilder builder = ClientUser.builder()
                 .companyName(req.getCompanyName().trim())
                 .networkFolderName(req.getNetworkFolderName() != null ? req.getNetworkFolderName().trim() : "")
@@ -55,124 +51,14 @@ public class AdminClientController {
                 .email(req.getEmail() != null && !req.getEmail().isBlank() ? req.getEmail().trim().toLowerCase() : null)
                 .aliases(normalizeAliases(req.getAliases()));
 
-        if (pending) {
-            // 가입대기 — username/password 비워둠. 거래처가 가입 신청 시 채워지고,
-            // 관리자가 [승인] 누를 때 비번이 자동생성된다.
-            builder.username(null)
-                   .password("")
-                   .isActive(false)
-                   .status("PENDING_SIGNUP");
-        } else {
-            if (req.getUsername() == null || req.getUsername().isBlank())
-                throw new IllegalArgumentException("아이디를 입력해주세요.");
-            if (req.getPassword() == null || req.getPassword().length() < 4)
-                throw new IllegalArgumentException("비밀번호는 4자 이상이어야 합니다.");
-            if (clientUserRepository.existsByUsername(req.getUsername().trim()))
-                throw new IllegalArgumentException("이미 사용 중인 아이디입니다.");
-            builder.username(req.getUsername().trim())
-                   .password(passwordEncoder.encode(req.getPassword()))
-                   .passwordPlaintext(req.getPassword())  // 분실 시 관리자 조회용
-                   .isActive(true)
-                   .status("ACTIVE");
-        }
+        // 거래처 로그인 폐기(2026-12-17): 거래처는 폴더·지시서 관리용 기록만. 아이디·비번 없음.
+        builder.username(null).password("").isActive(true).status("ACTIVE");
 
         ClientUser user = clientUserRepository.save(builder.build());
         return ResponseEntity.ok(toResponse(user));
     }
 
-    /** 비번 자동생성 — 헷갈리는 글자(0/o, 1/l/i) 제외, 8자. */
-    private static final char[] PW_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789".toCharArray();
-    private static final java.security.SecureRandom RNG = new java.security.SecureRandom();
-
-    private static String generatePassword() {
-        StringBuilder sb = new StringBuilder(8);
-        for (int i = 0; i < 8; i++) sb.append(PW_ALPHABET[RNG.nextInt(PW_ALPHABET.length)]);
-        return sb.toString();
-    }
-
-    /** 가입신청 승인 — username/phone/email 은 신청 시 이미 채워진 상태.
-     *  여기서 비번 자동생성 + BCrypt 해시 + 평문 보관 + ACTIVE 전환.
-     *  응답에 평문 비번 포함 — 관리자가 화면에서 한 번 보고 거래처에 전달. */
-    @PostMapping("/{id}/approve")
-    public ResponseEntity<Map<String, Object>> approveSignup(@PathVariable Long id) {
-        ClientUser user = clientUserRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("계정을 찾을 수 없습니다."));
-        if (!"PENDING_APPROVAL".equals(user.getStatus()))
-            throw new IllegalArgumentException("승인 대기 상태가 아닙니다.");
-        if (user.getUsername() == null || user.getUsername().isBlank())
-            throw new IllegalArgumentException("신청 정보가 비어있습니다.");
-
-        String plaintext = generatePassword();
-        user.setPassword(passwordEncoder.encode(plaintext));
-        user.setPasswordPlaintext(plaintext);
-        user.setStatus("ACTIVE");
-        user.setIsActive(true);
-        clientUserRepository.save(user);
-
-        Map<String, Object> body = new LinkedHashMap<>();
-        body.put("companyName", user.getCompanyName());
-        body.put("username", user.getUsername());
-        body.put("password", plaintext);
-        body.put("message", "가입 승인 — 거래처에 아이디/비번을 전달해주세요.");
-        return ResponseEntity.ok(body);
-    }
-
-    /** 가입신청 거부 — 신청 정보(username/phone/email) 비우고 PENDING_SIGNUP 으로 복귀.
-     *  거래처는 다시 신청할 수 있고, 관리자는 거래처 행을 삭제할 수도 있다. */
-    @PostMapping("/{id}/reject")
-    public ResponseEntity<Map<String, String>> rejectSignup(@PathVariable Long id) {
-        ClientUser user = clientUserRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("계정을 찾을 수 없습니다."));
-        if (!"PENDING_APPROVAL".equals(user.getStatus()))
-            throw new IllegalArgumentException("승인 대기 상태가 아닙니다.");
-        user.setUsername(null);
-        user.setPhone(null);
-        // 거래처가 가입 신청 시 입력한 이메일은 비움 — 관리자가 미리 박은 이메일이 아니라 신청자 입력.
-        user.setEmail(null);
-        user.setSignupRequestedAt(null);
-        user.setStatus("PENDING_SIGNUP");
-        clientUserRepository.save(user);
-        return ResponseEntity.ok(Map.of("message", "가입 신청이 거부되었습니다."));
-    }
-
-    /** 비번 재발급 — 자동생성 비번을 새로 발급해 평문/해시 모두 갱신. 응답에 평문 포함.
-     *  거래처가 비번 분실 문의 시 관리자가 사용. */
-    @PostMapping("/{id}/regenerate-password")
-    public ResponseEntity<Map<String, Object>> regeneratePassword(@PathVariable Long id) {
-        ClientUser user = clientUserRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("계정을 찾을 수 없습니다."));
-        if (!"ACTIVE".equals(user.getStatus()))
-            throw new IllegalArgumentException("활성 계정에서만 재발급 가능합니다.");
-        String plaintext = generatePassword();
-        user.setPassword(passwordEncoder.encode(plaintext));
-        user.setPasswordPlaintext(plaintext);
-        clientUserRepository.save(user);
-        return ResponseEntity.ok(Map.of(
-                "username", user.getUsername(),
-                "password", plaintext,
-                "message", "비번이 재발급되었습니다. 거래처에 전달해주세요."
-        ));
-    }
-
-    /** 평문 비번 조회 — 분실 문의 시 관리자가 다시 알려주기 위함.
-     *  평문이 NULL(이전 등록 거래처)이면 재발급 안내. */
-    @GetMapping("/{id}/password")
-    public ResponseEntity<Map<String, Object>> getPassword(@PathVariable Long id) {
-        ClientUser user = clientUserRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("계정을 찾을 수 없습니다."));
-        Map<String, Object> body = new LinkedHashMap<>();
-        // 데모(둘러보기) 계정에는 실제 아이디/비번을 절대 노출하지 않고 마스킹값만 돌려준다.
-        if (DemoContext.isDemo()) {
-            body.put("username", DemoContext.MASK);
-            body.put("password", DemoContext.MASK);
-            body.put("hasPlaintext", true);
-            return ResponseEntity.ok(body);
-        }
-        body.put("username", user.getUsername());
-        body.put("password", user.getPasswordPlaintext());
-        body.put("hasPlaintext", user.getPasswordPlaintext() != null && !user.getPasswordPlaintext().isBlank());
-        return ResponseEntity.ok(body);
-    }
+    // (2026-12-17) 거래처 로그인 폐기 — 가입 승인/거부·비번 재발급·평문 비번 조회 엔드포인트 제거.
 
     @PutMapping("/{id}")
     public ResponseEntity<ClientUserDto.Response> updateClient(
@@ -190,8 +76,13 @@ public class AdminClientController {
             user.setContactName(req.getContactName().trim());
         if (req.getPhone() != null)
             user.setPhone(req.getPhone().trim());
-        if (req.getIsActive() != null)
+        if (req.getIsActive() != null) {
+            // 사용 여부 = isActive, status 도 맞춰 둠(DISABLED ↔ ACTIVE). 로그인은 없어졌지만
+            // 대리발주 거래처 목록 등이 status 로 '안 쓰는 거래처'를 거른다.
             user.setIsActive(req.getIsActive());
+            if (!req.getIsActive()) user.setStatus("DISABLED");
+            else if ("DISABLED".equals(user.getStatus())) user.setStatus("ACTIVE");
+        }
         if (req.getEmail() != null && !req.getEmail().isBlank()) {
             String normalizedEmail = req.getEmail().trim().toLowerCase();
             clientUserRepository.findByEmail(normalizedEmail).ifPresent(existing -> {
@@ -205,22 +96,6 @@ public class AdminClientController {
         }
 
         return ResponseEntity.ok(toResponse(clientUserRepository.save(user)));
-    }
-
-    @PostMapping("/{id}/reset-password")
-    public ResponseEntity<Map<String, String>> resetPassword(
-            @PathVariable Long id,
-            @RequestBody ClientUserDto.ResetPasswordRequest req
-    ) {
-        if (req.getNewPassword() == null || req.getNewPassword().length() < 4)
-            throw new IllegalArgumentException("비밀번호는 4자 이상이어야 합니다.");
-
-        ClientUser user = clientUserRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("계정을 찾을 수 없습니다."));
-
-        user.setPassword(passwordEncoder.encode(req.getNewPassword()));
-        clientUserRepository.save(user);
-        return ResponseEntity.ok(Map.of("message", "비밀번호가 변경되었습니다."));
     }
 
     /** 워처 캐시 폴더 ∖ (이미 등록된 networkFolderName ∪ companyName).
@@ -334,8 +209,6 @@ public class AdminClientController {
                 try {
                     if (row.getCompanyName() == null || row.getCompanyName().isBlank())
                         throw new IllegalArgumentException("업체명을 입력해주세요.");
-                    boolean pending = Boolean.TRUE.equals(row.getPendingSignup());
-
                     ClientUser.ClientUserBuilder b = ClientUser.builder()
                             .companyName(row.getCompanyName().trim())
                             .networkFolderName(row.getNetworkFolderName() != null ? row.getNetworkFolderName().trim() : "")
@@ -344,21 +217,7 @@ public class AdminClientController {
                             .email(row.getEmail() != null && !row.getEmail().isBlank() ? row.getEmail().trim().toLowerCase() : null)
                             .aliases(normalizeAliases(row.getAliases()));
 
-                    if (pending) {
-                        b.username(null).password("").isActive(false).status("PENDING_SIGNUP");
-                    } else {
-                        if (row.getUsername() == null || row.getUsername().isBlank())
-                            throw new IllegalArgumentException("아이디를 입력해주세요.");
-                        if (row.getPassword() == null || row.getPassword().length() < 4)
-                            throw new IllegalArgumentException("비밀번호는 4자 이상이어야 합니다.");
-                        String username = row.getUsername().trim();
-                        if (clientUserRepository.existsByUsername(username))
-                            throw new IllegalArgumentException("이미 사용 중인 아이디");
-                        b.username(username)
-                         .password(passwordEncoder.encode(row.getPassword()))
-                         .passwordPlaintext(row.getPassword())
-                         .isActive(true).status("ACTIVE");
-                    }
+                    b.username(null).password("").isActive(true).status("ACTIVE");
 
                     clientUserRepository.save(b.build());
                     r.put("ok", true);
@@ -419,7 +278,7 @@ public class AdminClientController {
             return ResponseEntity.ok(Map.of(
                     "deactivated", true,
                     "orderCount", orderCount,
-                    "message", "주문 이력 " + orderCount + "건이 있어 삭제 대신 비활성화 처리했습니다."
+                    "message", "지시서 " + orderCount + "건이 있어 삭제 대신 '안 씀'으로 남겨 두었습니다."
             ));
         }
         clientUserRepository.delete(user);

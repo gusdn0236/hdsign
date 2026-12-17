@@ -13,6 +13,9 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
+import org.springframework.security.web.header.writers.StaticHeadersWriter;
+import org.springframework.security.web.util.matcher.AnyRequestMatcher;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
@@ -30,7 +33,18 @@ public class SecurityConfig {
     @Bean
     public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
         http
+            // CSRF: 인증은 Authorization 헤더의 JWT(쿠키 아님) → 브라우저가 자동으로 실어 보내지 않으므로 CSRF 대상 아님.
             .csrf(csrf -> csrf.disable())
+            // 보안 헤더(2026-12-17). nosniff·X-Frame-Options DENY·Cache-Control 은 Spring 기본값 유지.
+            // HSTS: Railway 프록시 뒤라 요청이 http 로 보여 기본 설정으론 안 붙음 → 모든 요청에 강제.
+            .headers(h -> h
+                .httpStrictTransportSecurity(hsts -> hsts
+                    .requestMatcher(AnyRequestMatcher.INSTANCE)
+                    .includeSubDomains(true)
+                    .maxAgeInSeconds(31536000))
+                .referrerPolicy(r -> r.policy(ReferrerPolicyHeaderWriter.ReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN))
+                .addHeaderWriter(new StaticHeadersWriter("Permissions-Policy",
+                    "camera=(), microphone=(), geolocation=(), payment=()")))
             .cors(cors -> cors.configurationSource(corsConfigurationSource()))
             // 자격(JWT) 없음 → 401(entry point). 권한 부족(잘못된 role) → 403(access denied handler).
             // 둘 다 응답 본문에 상태를 직접 써 내려준다. 기본 AccessDeniedHandlerImpl 은
@@ -50,8 +64,6 @@ public class SecurityConfig {
             .authorizeHttpRequests(auth -> auth
                 // 공개 엔드포인트 (구체적인 경로 먼저!)
                 .requestMatchers("/api/auth/login").permitAll()
-                .requestMatchers("/api/client/auth/login").permitAll()
-                .requestMatchers("/api/client/auth/signup", "/api/client/auth/signup/**").permitAll()
                 .requestMatchers("/api/public/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/gallery/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/notices/**").permitAll()
@@ -63,8 +75,8 @@ public class SecurityConfig {
                 .requestMatchers("/api/admin/**").hasRole("ADMIN")
 
                 // 거래처 전용 (로그인 제외한 나머지)
-                .requestMatchers("/api/client/orders/**").hasRole("CLIENT")
-                .requestMatchers("/api/client/**").hasRole("CLIENT")
+                // 거래처 로그인·발주·견적·가입 폐기(2026-12-17) — 남은 주소가 있어도 전부 차단.
+                .requestMatchers("/api/client/**").denyAll()
 
                 .anyRequest().authenticated()
             )

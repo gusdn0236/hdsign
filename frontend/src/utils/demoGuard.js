@@ -56,11 +56,10 @@ export function isDemoToken(token) {
     return decodeJwt(token)?.demo === true;
 }
 
-/** 현재 활성 세션(관리자 또는 거래처) 중 하나라도 데모면 true. */
+/** 현재 관리자 세션이 데모면 true. */
 export function isDemoSessionActive() {
     try {
         if (isDemoToken(sessionStorage.getItem('adminToken'))) return true;
-        if (isDemoToken(localStorage.getItem('clientToken'))) return true;
     } catch {
         /* storage 접근 불가 환경 — 무시 */
     }

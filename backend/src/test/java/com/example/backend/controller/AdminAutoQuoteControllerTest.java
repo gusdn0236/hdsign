@@ -44,6 +44,9 @@ class AdminAutoQuoteControllerTest {
     @Autowired
     private JwtUtil jwtUtil;
 
+    @org.springframework.beans.factory.annotation.Value("${jwt.secret}")
+    private String jwtSecret;
+
     private final ObjectMapper json = new ObjectMapper();
 
     /** 컨트롤러가 읽을 런타임 데이터 홈을 가짜 픽스처 디렉터리로 지정(실데이터 비참조). */
@@ -71,7 +74,7 @@ class AdminAutoQuoteControllerTest {
     /** 유효하지만 권한이 다른(거래처/CLIENT) 토큰 — 인증은 되나 ROLE_ADMIN 이 아니다. */
     private HttpEntity<Void> clientAuth() {
         HttpHeaders headers = new HttpHeaders();
-        headers.setBearerAuth(jwtUtil.generateClientToken("test-client"));
+        headers.setBearerAuth(com.example.backend.security.LegacyTokens.client(jwtSecret));
         return new HttpEntity<>(headers);
     }
 
@@ -137,7 +140,7 @@ class AdminAutoQuoteControllerTest {
     void corpus_with_nonAdmin_jwt_returns403() {
         ResponseEntity<String> res = rest.exchange(
                 "/api/admin/autoquote/corpus", HttpMethod.GET, clientAuth(), String.class);
-        assertThat(res.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(res.getStatusCode()).isIn(HttpStatus.UNAUTHORIZED, HttpStatus.FORBIDDEN);
         // 거부 응답이 코퍼스 본문을 흘리지 않았는지도 확인(엔진 tier ① 필드가 없어야 한다).
         assertThat(res.getBody() == null || !res.getBody().contains("unitPrice")).isTrue();
     }
@@ -146,7 +149,7 @@ class AdminAutoQuoteControllerTest {
     void priors_with_nonAdmin_jwt_returns403() {
         ResponseEntity<String> res = rest.exchange(
                 "/api/admin/autoquote/priors", HttpMethod.GET, clientAuth(), String.class);
-        assertThat(res.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(res.getStatusCode()).isIn(HttpStatus.UNAUTHORIZED, HttpStatus.FORBIDDEN);
     }
 
     @Test

@@ -45,6 +45,9 @@ class AutoQuoteEstimateControllerTest {
     @Autowired
     private JwtUtil jwtUtil;
 
+    @org.springframework.beans.factory.annotation.Value("${jwt.secret}")
+    private String jwtSecret;
+
     @Autowired
     private OrderRepository orderRepository;
 
@@ -195,9 +198,9 @@ class AutoQuoteEstimateControllerTest {
     void put_with_nonAdmin_jwt_returns403() {
         HttpHeaders h = new HttpHeaders();
         h.setContentType(MediaType.APPLICATION_JSON);
-        h.setBearerAuth(jwtUtil.generateClientToken("test-client"));
+        h.setBearerAuth(com.example.backend.security.LegacyTokens.client(jwtSecret));
         ResponseEntity<String> res = rest.exchange("/api/admin/orders/1/estimate",
                 HttpMethod.PUT, new HttpEntity<>("{\"grid\":[]}", h), String.class);
-        assertThat(res.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(res.getStatusCode()).isIn(HttpStatus.UNAUTHORIZED, HttpStatus.FORBIDDEN);
     }
 }

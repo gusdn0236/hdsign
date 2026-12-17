@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import './Header.css';
 import { Link, useLocation } from 'react-router-dom';
-import { useAuth } from '../../context/AuthContext';
 
 function Header() {
     const [hovered, setHovered]         = useState(false);
@@ -10,7 +9,6 @@ function Header() {
     const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
     const lastScrollY = useRef(0);
     const location = useLocation();
-    const { clientUser, clientLogout }  = useAuth();
 
     const scrollToTop = () => window.scrollTo({ top: 0, behavior: 'smooth' });
 
@@ -100,15 +98,6 @@ function Header() {
             { name: '공지사항',      path: '/Support/Notice'   },
             { name: '견적/제작문의', path: '/Support/Contact'  },
         ]},
-        { name: '거래처', path: clientUser ? '/client/request' : '/client/login',
-          subMenu: clientUser ? [
-            { name: '작업 요청', path: '/client/request' },
-            { name: '작업 현황', path: '/client/status'  },
-            { name: '로그아웃',  path: '/', onClick: clientLogout },
-          ] : [
-            { name: '거래처 로그인', path: '/client/login' },
-          ],
-        },
     ];
 
     return (
@@ -143,7 +132,6 @@ function Header() {
                         <Link to={item.path}
                             onClick={item.name === '홈' ? scrollToTop : () => setActiveSubMenu(null)}>
                             {item.name}
-                            {item.name === '거래처' && clientUser && <span className="client-dot" />}
                         </Link>
                         {item.subMenu && activeSubMenu === item.name && (
                             <div className="sub-menu">
@@ -188,7 +176,6 @@ function Header() {
                             onClick={() => handleMobileLinkClick(item.onClick)}
                         >
                             {item.name}
-                            {item.name === '거래처' && clientUser && <span className="client-dot" />}
                         </Link>
                         {item.subMenu && (
                             <div className="mobile-sub-menu">

@@ -306,9 +306,16 @@ public class PublicEvidenceController {
             if (originalName == null || originalName.isBlank()) {
                 originalName = "evidence.jpg";
             }
-            String extension = originalName.contains(".")
-                    ? originalName.substring(originalName.lastIndexOf("."))
-                    : ".jpg";
+            // 보안(2026-12-17): 로그인 없이 열린 업로드라 사진만 받는다(매직 바이트 확인).
+            // 확장자·Content-Type 은 서버가 정함 — .html/.svg 를 올려 공개 R2 주소에서 스크립트 실행 차단.
+            com.example.backend.security.ImageUploadValidator.Checked checked;
+            try {
+                checked = com.example.backend.security.ImageUploadValidator.check(file);
+            } catch (IllegalArgumentException e) {
+                log.warn("증거 사진 거부(사진 아님) [{}/{}]", order.getOrderNumber(), originalName);
+                continue;
+            }
+            String extension = checked.extension();
             String key = "orders/" + order.getOrderNumber() + "/evidence/" + UUID.randomUUID() + extension;
 
             // 바이트로 한 번 읽어 R2 + 드라이브 백업 양쪽에 재사용. 사진은 보통 수 MB 라 메모리 비용 미미.
@@ -325,7 +332,7 @@ public class PublicEvidenceController {
                         PutObjectRequest.builder()
                                 .bucket(bucket)
                                 .key(key)
-                                .contentType(file.getContentType() != null ? file.getContentType() : "image/jpeg")
+                                .contentType(checked.contentType())
                                 .build(),
                         RequestBody.fromBytes(bytes)
                 );
@@ -359,7 +366,7 @@ public class PublicEvidenceController {
 
             // R2 성공한 사진만 드라이브에도 백업. 비동기 — 응답 지연 0, 실패해도 흐름 영향 없음.
             driveBackupService.uploadEvidenceAsync(
-                    orderNumberForBackup, companyName, originalName, file.getContentType(), bytes);
+                    orderNumberForBackup, companyName, originalName, checked.contentType(), bytes);
 
             OrderFile saved = orderFileRepository.save(OrderFile.builder()
                     .order(order)
@@ -370,7 +377,7 @@ public class PublicEvidenceController {
                     // (기존 AI/PDF 변환 썸네일 용도와 충돌 없음 — isEvidence=true 행에서만 이 의미).
                     .previewUrl(thumbPublicUrl)
                     .fileSize(file.getSize())
-                    .contentType(file.getContentType())
+                    .contentType(checked.contentType())
                     .isEvidence(true)
                     .uploadedDepartment(dept)
                     .build());

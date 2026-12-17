@@ -8,11 +8,6 @@ export function AuthProvider({ children }) {
     const [token, setToken]     = useState(null);
     const [loading, setLoading] = useState(true);
 
-    // ── 거래처 ──
-    const [clientUser, setClientUser]     = useState(null);
-    const [clientToken, setClientToken]   = useState(null);
-    const [clientLoading, setClientLoading] = useState(true);
-
     // 관리자 로그인은 탭마다(sessionStorage) — 브라우저 다 닫으면 로그아웃되는 규칙은 그대로.
     // 다만 새 탭(워처 '작업 완료' 알림이 여는 작업현황 등)은 이미 로그인된 다른 탭에서 로그인을 빌려 온다.
     // BroadcastChannel = 같은 사이트(hdsigncraft.com) 탭끼리만 통함.
@@ -45,45 +40,17 @@ export function AuthProvider({ children }) {
             setLoading(false);
         }
 
-        const clientStored = localStorage.getItem("clientToken");
-        const clientUserStored = localStorage.getItem("clientUser");
-        if (clientStored) {
-            setClientToken(clientStored);
-            if (clientUserStored) {
-                try {
-                    setClientUser(JSON.parse(clientUserStored));
-                } catch {
-                    setClientUser({});
-                }
-            } else {
-                setClientUser({});
-            }
-        }
-        setClientLoading(false);
+        // 거래처 로그인 폐기(2026-12-17) — 예전에 남은 거래처 로그인 정보는 지운다.
+        try { localStorage.removeItem("clientToken"); localStorage.removeItem("clientUser"); } catch { /* ignore */ }
         return () => { clearTimeout(timer); if (ch) ch.close(); };
     }, []);
 
     const login  = (jwt) => { sessionStorage.setItem("adminToken", jwt);  setToken(jwt);        setIsAdmin(true); };
     const logout = ()    => { sessionStorage.removeItem("adminToken"); sessionStorage.removeItem("sa-unlocked"); setToken(null); setIsAdmin(false); };
 
-    const clientLogin  = (jwt, profile = {}) => {
-        const normalizedProfile = profile && typeof profile === "object" ? profile : {};
-        localStorage.setItem("clientToken", jwt);
-        localStorage.setItem("clientUser", JSON.stringify(normalizedProfile));
-        setClientToken(jwt);
-        setClientUser(normalizedProfile);
-    };
-    const clientLogout = () => {
-        localStorage.removeItem("clientToken");
-        localStorage.removeItem("clientUser");
-        setClientToken(null);
-        setClientUser(null);
-    };
-
     return (
         <AuthContext.Provider value={{
             isAdmin, token, login, logout, loading,
-            clientUser, clientToken, clientLogin, clientLogout, clientLoading,
         }}>
             {children}
         </AuthContext.Provider>

@@ -65,6 +65,7 @@ import {
   type EfListRow,
 } from './data/easyformClient';
 import { copyText, isExpectedMiss, prepareFailReport } from '../../../utils/failReport';
+import { sanitizeHtml } from '../../../utils/sanitizeHtml';
 import { FailCopyButton } from '../../../components/common/FailCopy';
 
 const FAIL_RE = /실패|못했어요|못 열었어요|오류|멈췄어요|안 됐어요/; // '못 찾았어요'=정상 결과(isExpectedMiss)
@@ -6146,7 +6147,7 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onRe
       {dialog && (
         <div className="aq-cdlg on" onClick={(e) => e.target === e.currentTarget && setDialog(null)}>
           <div className="aq-cdbox">
-            <div className="aq-cdmsg" dangerouslySetInnerHTML={{ __html: dialog.html }} />
+            <div className="aq-cdmsg" dangerouslySetInnerHTML={{ __html: sanitizeHtml(dialog.html) }} />
             <div className="aq-cdbtns">
               {/* 실패로 보이는 창이면 [실패 원인 복사하기]를 자동으로 붙인다(사용자 2026-11-25) */}
               {FAIL_RE.test(dialog.html) && !/복사했어요/.test(dialog.html) && !dialog.buttons.some((b) => b.label.includes('실패 원인')) && (

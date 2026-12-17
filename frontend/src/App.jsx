@@ -44,12 +44,6 @@ const RatesAdmin       = lazyWithRetry(() => import('./pages/admin/RatesAdmin.js
 const CasesAdmin       = lazyWithRetry(() => import('./pages/admin/CasesAdmin.jsx'))
 const CalcLayout       = lazyWithRetry(() => import('./pages/admin/calc/CalcLayout.jsx'))
 const SalesAnalytics   = lazyWithRetry(() => import('./pages/admin/analytics/SalesAnalytics.tsx'))
-const ClientLogin      = lazyWithRetry(() => import('./pages/client/ClientLogin.jsx'))
-const ClientSignup     = lazyWithRetry(() => import('./pages/client/ClientSignup.jsx'))
-const ClientLayout     = lazyWithRetry(() => import('./pages/client/ClientLayout.jsx'))
-const ClientRequest    = lazyWithRetry(() => import('./pages/client/ClientRequest.jsx'))
-const ClientQuoteRequest = lazyWithRetry(() => import('./pages/client/ClientQuoteRequest.jsx'))
-const ClientStatus     = lazyWithRetry(() => import('./pages/client/ClientStatus.jsx'))
 const EvidenceQuickCapture = lazyWithRetry(() => import('./pages/evidence/EvidenceQuickCapture.jsx'))
 const WorksheetList    = lazyWithRetry(() => import('./pages/mobile/WorksheetList.jsx'))
 const WorksheetViewer  = lazyWithRetry(() => import('./pages/mobile/WorksheetViewer.jsx'))
@@ -68,11 +62,10 @@ const RouteFallback = () => (
 function App() {
     const location = useLocation()
     const isAdmin  = location.pathname.startsWith('/admin')
-    const isClient = location.pathname.startsWith('/client')
     const isEvidence = location.pathname.startsWith('/p/')
     const isMobileApp = location.pathname.startsWith('/m/')
     const isField = location.pathname.startsWith('/field')
-    const hideHeaderFooter = isAdmin || isClient || isEvidence || isMobileApp || isField
+    const hideHeaderFooter = isAdmin || isEvidence || isMobileApp || isField
 
     return (
         <AuthProvider>
@@ -137,14 +130,8 @@ function App() {
                         <Route path="/field" element={<FieldViewer />} />
                         <Route path="/field/zoom" element={<FieldZoomViewer />} />
 
-                        <Route path="/client/login" element={<ClientLogin />} />
-                        <Route path="/client/signup" element={<ClientSignup />} />
-                        <Route path="/client" element={<ClientLayout />}>
-                            <Route index         element={<Navigate to="request" replace />} />
-                            <Route path="request" element={<ClientRequest />} />
-                            <Route path="quote" element={<ClientQuoteRequest />} />
-                            <Route path="status"  element={<ClientStatus />} />
-                        </Route>
+                        {/* 거래처 로그인·발주·견적·가입 폐기(2026-12-17) — 옛 주소는 홈으로 */}
+                        <Route path="/client/*" element={<Navigate to="/" replace />} />
 
                         <Route path="*" element={<Navigate to="/" replace />} />
                     </Routes>

@@ -40,6 +40,9 @@ class AdminAutoQuotePredictControllerTest {
     @Autowired
     private JwtUtil jwtUtil;
 
+    @org.springframework.beans.factory.annotation.Value("${jwt.secret}")
+    private String jwtSecret;
+
     private final ObjectMapper json = new ObjectMapper();
 
     @DynamicPropertySource
@@ -66,7 +69,7 @@ class AdminAutoQuotePredictControllerTest {
 
     private HttpHeaders clientHeaders() {
         HttpHeaders headers = new HttpHeaders();
-        headers.setBearerAuth(jwtUtil.generateClientToken("test-client"));
+        headers.setBearerAuth(com.example.backend.security.LegacyTokens.client(jwtSecret));
         headers.setContentType(MediaType.APPLICATION_JSON);
         return headers;
     }
@@ -93,7 +96,7 @@ class AdminAutoQuotePredictControllerTest {
     void predict_withNonAdminJwt_returns403() {
         ResponseEntity<String> res = postPredict(clientHeaders(),
                 "{\"client\":\"한국사인\",\"items\":[{\"text\":\"채널간판\",\"size\":\"h:300\"}]}");
-        assertThat(res.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(res.getStatusCode()).isIn(HttpStatus.UNAUTHORIZED, HttpStatus.FORBIDDEN);
         // 거부 응답이 기밀(거래처/가격/명세서 내용)을 전혀 흘리지 않았는지 확인.
         assertNoConfidentialLeak(res.getBody());
     }
@@ -227,7 +230,7 @@ class AdminAutoQuotePredictControllerTest {
         ResponseEntity<String> res = rest.exchange(
                 "/api/admin/autoquote/evidence/10?file=easyform_2099_test.json",
                 HttpMethod.GET, new HttpEntity<>(clientHeaders()), String.class);
-        assertThat(res.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(res.getStatusCode()).isIn(HttpStatus.UNAUTHORIZED, HttpStatus.FORBIDDEN);
     }
 
     @Test
@@ -308,7 +311,7 @@ class AdminAutoQuotePredictControllerTest {
         ResponseEntity<String> res = rest.exchange(
                 "/api/admin/autoquote/bundle/10?file=easyform_2099_test.json",
                 HttpMethod.GET, new HttpEntity<>(clientHeaders()), String.class);
-        assertThat(res.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(res.getStatusCode()).isIn(HttpStatus.UNAUTHORIZED, HttpStatus.FORBIDDEN);
     }
 
     @Test

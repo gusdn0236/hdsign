@@ -43,16 +43,18 @@ public class GalleryService {
             String category, String subCategory, List<MultipartFile> files
     ) throws IOException {
         List<GalleryImageDto> results = new ArrayList<>();
+        // 보안: 카테고리는 R2 키 앞부분이 되므로 경로 문자('/', '..') 차단.
+        category = com.example.backend.security.ImageUploadValidator.safeKeySegment(category, "카테고리");
         for (MultipartFile file : files) {
             if (file.isEmpty()) continue;
             String originalFilename = file.getOriginalFilename();
-            String ext = (originalFilename != null && originalFilename.contains("."))
-                    ? originalFilename.substring(originalFilename.lastIndexOf(".")) : "";
-            String savedFilename = category + "/" + UUID.randomUUID() + ext;
+            // 보안: 사진만(매직 바이트 확인), 확장자·Content-Type 은 서버가 정함.
+            var checked = com.example.backend.security.ImageUploadValidator.check(file);
+            String savedFilename = category + "/" + UUID.randomUUID() + checked.extension();
             try (java.io.InputStream in = file.getInputStream()) {
                 s3Client.putObject(
                         PutObjectRequest.builder().bucket(bucket).key(savedFilename)
-                                .contentType(file.getContentType()).build(),
+                                .contentType(checked.contentType()).build(),
                         RequestBody.fromInputStream(in, file.getSize()));
             }
             String imageUrl = publicUrl + "/" + savedFilename;

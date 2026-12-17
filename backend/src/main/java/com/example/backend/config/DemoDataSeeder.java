@@ -23,10 +23,10 @@ import java.time.LocalDate;
  *
  * 부팅 시 다음을 보장한다 — 모두 idempotent(이미 있으면 갱신만):
  *   - 데모 관리자 계정 (admins)        → /admin/login 에서 둘러보기용
- *   - 데모 거래처 계정 (client_users)  → /client/login 에서 둘러보기용
- *   - 데모 거래처용 예시 발주 3건       → 거래처 [작업 현황] 페이지가 비지 않도록
+ *   - 데모 거래처 기록 (client_users)  → 예시 발주가 연결될 거래처(로그인 없음 — 거래처 로그인 폐기 2026-12-17)
+ *   - 데모 거래처용 예시 발주 3건
  *
- * 두 계정 모두 로그인 시 demo=true 토큰을 받아, JwtFilter 가 GET 외 모든 요청을
+ * 데모 관리자는 로그인 시 demo=true 토큰을 받아, JwtFilter 가 GET 외 모든 요청을
  * 403 으로 막는다(둘러보기 전용). 비밀번호는 application.properties 의
  * demo.* 값(환경변수 DEMO_*_PASSWORD 로 교체 가능)을 매 부팅마다 다시 반영한다.
  */
@@ -45,7 +45,6 @@ public class DemoDataSeeder implements CommandLineRunner {
     @Value("${demo.admin.username:demo}")  private String demoAdminUsername;
     @Value("${demo.admin.password:1234}")  private String demoAdminPassword;
     @Value("${demo.client.username:demo}") private String demoClientUsername;
-    @Value("${demo.client.password:1234}") private String demoClientPassword;
 
     @Override
     public void run(String... args) {
@@ -73,8 +72,9 @@ public class DemoDataSeeder implements CommandLineRunner {
     private ClientUser seedDemoClient() {
         ClientUser client = clientUserRepository.findByUsername(demoClientUsername).orElseGet(ClientUser::new);
         client.setUsername(demoClientUsername);
-        client.setPassword(passwordEncoder.encode(demoClientPassword));
-        client.setPasswordPlaintext(demoClientPassword);
+        // 거래처 로그인 폐기 — 비번 없음(username 은 매 부팅 같은 행을 찾는 키로만 사용).
+        client.setPassword("");
+        client.setPasswordPlaintext(null);
         client.setCompanyName("데모 거래처 (체험용)");
         client.setContactName("데모 담당자");
         client.setPhone("010-0000-0000");
@@ -84,7 +84,7 @@ public class DemoDataSeeder implements CommandLineRunner {
         client.setStatus("ACTIVE");
         client.setIsActive(true);
         ClientUser saved = clientUserRepository.save(client);
-        log.info("데모 거래처 계정 준비 완료 — username={}", demoClientUsername);
+        log.info("데모 거래처 기록 준비 완료 — username={}", demoClientUsername);
         return saved;
     }
 

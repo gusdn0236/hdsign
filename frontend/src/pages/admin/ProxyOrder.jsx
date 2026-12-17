@@ -50,7 +50,8 @@ export default function ProxyOrder() {
                 if (!res.ok) throw new Error('거래처 목록을 불러오지 못했습니다.');
                 const data = await res.json();
                 if (!alive) return;
-                const selectable = (Array.isArray(data) ? data : []).filter((c) => c.status === 'ACTIVE');
+                // 거래처 로그인 폐기(2026-12-17): 가입 단계 구분 없음 — '안 씀'(DISABLED/끔) 거래처만 뺀다.
+                const selectable = (Array.isArray(data) ? data : []).filter((c) => !(c.status === 'DISABLED' || (c.status === 'ACTIVE' && c.isActive === false)));
                 setClients(selectable);
             } catch (err) {
                 if (alive) setFeedback({ type: 'error', msg: err.message });
@@ -352,9 +353,6 @@ export default function ProxyOrder() {
                             <div className="proxy-client-info">
                                 <span className="proxy-client-name">
                                     {selectedClient.companyName}
-                                    {selectedClient.status === 'PENDING_SIGNUP' && (
-                                        <span className="proxy-pending-badge">가입대기</span>
-                                    )}
                                 </span>
                                 <span className="proxy-client-meta">
                                     {selectedClient.contactName ? `${selectedClient.contactName} · ` : ''}
@@ -407,9 +405,6 @@ export default function ProxyOrder() {
                                             >
                                                 <span className="proxy-suggest-name">
                                                     {c.companyName}
-                                                    {c.status === 'PENDING_SIGNUP' && (
-                                                        <span className="proxy-pending-badge">가입대기</span>
-                                                    )}
                                                 </span>
                                                 <span className="proxy-suggest-meta">
                                                     {c.contactName ? `${c.contactName} · ` : ''}

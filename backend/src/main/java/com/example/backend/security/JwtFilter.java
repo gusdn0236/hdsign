@@ -30,13 +30,14 @@ public class JwtFilter extends OncePerRequestFilter {
         String header = request.getHeader("Authorization");
         if (header != null && header.startsWith("Bearer ")) {
             String token = header.substring(7);
-            if (jwtUtil.validateToken(token)) {
+            // 거래처 로그인 폐기(2026-12-17): 예전에 발급된 거래처(CLIENT) 토큰은 인증하지 않는다(익명 취급).
+            if (jwtUtil.validateToken(token) && !"CLIENT".equals(jwtUtil.extractRole(token))) {
                 String username = jwtUtil.extractUsername(token);
                 String role     = jwtUtil.extractRole(token);
                 boolean demo    = jwtUtil.extractDemo(token);
 
-                // role 없으면 기존 토큰 → ADMIN으로 처리 (하위 호환)
-                String grantedRole = "CLIENT".equals(role) ? "ROLE_CLIENT" : "ROLE_ADMIN";
+                // role 없으면 기존 토큰 → ADMIN으로 처리 (하위 호환). CLIENT 는 위에서 걸러짐.
+                String grantedRole = "ROLE_ADMIN";
 
                 // 데모 토큰이면 ROLE_DEMO 를 함께 부여한다. 컨트롤러가 DemoContext.isDemo()
                 // 로 거래처 아이디/비번 같은 민감 정보를 응답 단계에서 가릴 수 있게 하는 표식.
