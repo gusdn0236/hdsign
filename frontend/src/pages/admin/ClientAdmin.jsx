@@ -15,6 +15,10 @@ function formatDate(val) {
 
 // '안 씀' = 삭제했지만 지시서가 있어 남겨 둔 거래처(DISABLED) 또는 수정에서 끈 거래처.
 const isDisabled = (c) => c.status === 'DISABLED' || (c.status === 'ACTIVE' && c.isActive === false);
+// '폴더 불일치' = 안 씀이 아닌데 폴더명·업체명이 지금 네트워크 거래처 폴더에 없음(삭제·이름 바뀜) → 통합·정리 대상.
+// folderMatched 는 서버가 워처 폴더 목록과 비교해 줌(목록이 아직 없으면 null = 판단 안 함).
+const isMismatch = (c) => !isDisabled(c) && c.folderMatched === false;
+const statusOf = (c) => (isDisabled(c) ? 'disabled' : isMismatch(c) ? 'mismatch' : 'active');
 
 export default function ClientAdmin() {
     const { token } = useAuth();
@@ -42,7 +46,7 @@ export default function ClientAdmin() {
     const [bulkLoading, setBulkLoading] = useState(false);
     const [bulkHideTemp, setBulkHideTemp] = useState(true);
     const [bulkMeta, setBulkMeta] = useState({ totalFolders: 0, syncedAt: null });
-    // 상태 필터: 'all' | 'active'(사용중) | 'disabled'(안 씀)
+    // 상태 필터: 'all' | 'active'(사용중) | 'mismatch'(폴더 불일치) | 'disabled'(안 씀)
     const [statusFilter, setStatusFilter] = useState('all');
     // 검색어 — 업체명/담당자/연락처/이메일/별칭/폴더명 부분일치
     const [search, setSearch] = useState('');
@@ -318,9 +322,10 @@ export default function ClientAdmin() {
 
             {(() => {
                 const disabledCount = clients.filter(isDisabled).length;
+                const mismatchCount = clients.filter(isMismatch).length;
                 const q = search.trim().toLowerCase();
                 const byStatus = statusFilter === 'all' ? clients
-                    : clients.filter((c) => (statusFilter === 'disabled') === isDisabled(c));
+                    : clients.filter((c) => statusOf(c) === statusFilter);
                 const filtered = !q ? byStatus : byStatus.filter((c) => {
                     const hay = [c.companyName, c.contactName, c.phone, c.email, c.aliases, c.networkFolderName]
                         .filter(Boolean).join(' ').toLowerCase();
@@ -330,7 +335,8 @@ export default function ClientAdmin() {
                     <>
                         <div className="ca-status-tabs">
                             <button type="button" className={`ca-tab-btn ${statusFilter === 'all' ? 'active' : ''}`} onClick={() => setStatusFilter('all')}>전체 {clients.length}</button>
-                            <button type="button" className={`ca-tab-btn ${statusFilter === 'active' ? 'active' : ''}`} onClick={() => setStatusFilter('active')}>사용중 {clients.length - disabledCount}</button>
+                            <button type="button" className={`ca-tab-btn ${statusFilter === 'active' ? 'active' : ''}`} onClick={() => setStatusFilter('active')}>사용중 {clients.length - disabledCount - mismatchCount}</button>
+                            <button type="button" className={`ca-tab-btn ${statusFilter === 'mismatch' ? 'active' : ''}`} onClick={() => setStatusFilter('mismatch')} title="지금 네트워크 거래처 폴더에 없는 거래처 — 통합하거나 폴더명을 고쳐 주세요">폴더 불일치 {mismatchCount}</button>
                             <button type="button" className={`ca-tab-btn ${statusFilter === 'disabled' ? 'active' : ''}`} onClick={() => setStatusFilter('disabled')}>안 씀 {disabledCount}</button>
                             <div className="ca-search">
                                 <input
@@ -364,8 +370,10 @@ export default function ClientAdmin() {
                                     </thead>
                                     <tbody>
                                         {filtered.map((client) => {
-                                            const off = isDisabled(client);
-                                            const st = off ? { label: '안 씀', cls: 'inactive' } : { label: '사용중', cls: 'active' };
+                                            const kind = statusOf(client);
+                                            const st = kind === 'disabled' ? { label: '안 씀', cls: 'inactive' }
+                                                : kind === 'mismatch' ? { label: '폴더 불일치', cls: 'pending-signup' }
+                                                : { label: '사용중', cls: 'active' };
                                             return (
                                                 <tr key={client.id}>
                                                     <td><span className={`ca-status ${st.cls}`}>{st.label}</span></td>

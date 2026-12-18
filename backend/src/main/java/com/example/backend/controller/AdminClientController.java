@@ -30,12 +30,13 @@ public class AdminClientController {
 
     @GetMapping
     public ResponseEntity<List<ClientUserDto.Response>> listClients() {
+        Set<String> folderKeys = currentFolderKeys();
         return ResponseEntity.ok(
                 clientUserRepository.findAllByOrderByCreatedAtDesc()
                         .stream()
                         // 데모(둘러보기) = 예시 거래처만, 실제 관리자 = 예시 거래처 숨김(2026-12-18).
                         .filter(c -> DemoContext.isDemo() == com.example.backend.security.DemoAccess.isDemoClient(c))
-                        .map(this::toResponse)
+                        .map(c -> toResponse(c, folderKeys))
                         .toList()
         );
     }
@@ -323,6 +324,28 @@ public class AdminClientController {
     }
 
     private ClientUserDto.Response toResponse(ClientUser user) {
+        return toResponse(user, currentFolderKeys());
+    }
+
+    /** 워처가 올린 네트워크 거래처 폴더 키 집합. 아직 한 번도 안 올라왔으면 null(=일치 판단 안 함). */
+    private static Set<String> currentFolderKeys() {
+        List<String> folders = NetworkFolderController.currentFolders();
+        if (NetworkFolderController.currentSyncedAt() == null || folders == null || folders.isEmpty()) return null;
+        Set<String> keys = new HashSet<>();
+        for (String f : folders) keys.add(normalizeKey(f));
+        return keys;
+    }
+
+    /** 폴더명 또는 업체명이 지금 네트워크 폴더에 있으면 일치(2026-12-18: 삭제·이름 바뀐 폴더 거래처를 골라 통합하려고). */
+    private static Boolean folderMatched(ClientUser c, Set<String> folderKeys) {
+        if (folderKeys == null) return null;
+        String nf = c.getNetworkFolderName();
+        if (nf != null && !nf.isBlank() && folderKeys.contains(normalizeKey(nf))) return true;
+        String cn = c.getCompanyName();
+        return cn != null && !cn.isBlank() && folderKeys.contains(normalizeKey(cn));
+    }
+
+    private ClientUserDto.Response toResponse(ClientUser user, Set<String> folderKeys) {
         // 데모(둘러보기) 계정에는 거래처 로그인 아이디·전화번호·이메일을 그대로 보여주지 않는다.
         // 값이 없는 항목(가입대기 행의 username 등)은 가릴 게 없으므로 그대로 둔다.
         boolean demo = DemoContext.isDemo();
@@ -338,7 +361,8 @@ public class AdminClientController {
                 user.getIsActive(),
                 user.getStatus(),
                 user.getSignupRequestedAt() != null ? user.getSignupRequestedAt().toString() : null,
-                user.getCreatedAt() != null ? user.getCreatedAt().toString() : null
+                user.getCreatedAt() != null ? user.getCreatedAt().toString() : null,
+                folderMatched(user, folderKeys)
         );
     }
 

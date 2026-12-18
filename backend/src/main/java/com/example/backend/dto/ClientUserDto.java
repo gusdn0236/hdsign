@@ -75,5 +75,7 @@ public class ClientUserDto {
         private String status;
         private String signupRequestedAt;
         private String createdAt;
+        // 지금 네트워크 거래처 폴더와 일치하는지(폴더명 또는 업체명). 워처 폴더 목록이 아직 없으면 null.
+        private Boolean folderMatched;
     }
 }
