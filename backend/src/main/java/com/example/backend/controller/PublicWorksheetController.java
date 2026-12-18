@@ -76,6 +76,7 @@ public class PublicWorksheetController {
 
         List<Order> all = orderRepository.findByDeletedAtIsNullOrderByCreatedAtDesc();
         all.stream()
+                .filter(o -> !com.example.backend.security.DemoAccess.isDemoOrder(o)) // 예시(데모) 지시서는 현장·모바일에 안 띄움
                 .filter(o -> o.getStatus() == Order.OrderStatus.IN_PROGRESS)
                 .filter(o -> o.getWorksheetPdfUrl() != null && !o.getWorksheetPdfUrl().isBlank())
                 .sorted(Comparator

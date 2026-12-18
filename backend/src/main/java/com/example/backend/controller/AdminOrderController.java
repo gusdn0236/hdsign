@@ -122,9 +122,9 @@ public class AdminOrderController {
     public ResponseEntity<List<OrderDto.Response>> getAllOrders() {
         List<Order> all = orderRepository.findByDeletedAtIsNullOrderByCreatedAtDesc();
         // 데모(둘러보기) = 예시 지시서('데모-')만. 실제 지시서는 절대 내보내지 않는다.
-        if (com.example.backend.security.DemoContext.isDemo()) {
-            all = all.stream().filter(com.example.backend.security.DemoAccess::isDemoOrder).toList();
-        }
+        // 실제 관리자 = 예시 지시서 숨김(2026-12-18 사용자: 발주 관리에 예시 카드 안 보이게).
+        boolean demo = com.example.backend.security.DemoContext.isDemo();
+        all = all.stream().filter(o -> demo == com.example.backend.security.DemoAccess.isDemoOrder(o)).toList();
         return ResponseEntity.ok(toResponsesWithEstimates(all));
     }
 

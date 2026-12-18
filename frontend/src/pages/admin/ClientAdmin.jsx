@@ -377,7 +377,7 @@ export default function ClientAdmin() {
                                                     <td className="ca-muted">{formatDate(client.createdAt)}</td>
                                                     <td className="ca-actions">
                                                         <button type="button" className="ca-edit-btn" onClick={() => openEdit(client)}>수정</button>
-                                                        <button type="button" className="ca-edit-btn" onClick={() => setMergeState({ source: client, targetId: '' })}>통합</button>
+                                                        <button type="button" className="ca-edit-btn" onClick={() => setMergeState({ source: client, targetId: '', query: '' })}>통합</button>
                                                         <button type="button" className="ca-del-btn" onClick={() => setDeleteTarget(client)}>삭제</button>
                                                     </td>
                                                 </tr>
@@ -621,19 +621,58 @@ export default function ClientAdmin() {
                         </p>
                         <div className="ca-field">
                             <label>옮길 대상 거래처</label>
-                            <select
-                                value={mergeState.targetId}
-                                onChange={(e) => setMergeState((p) => ({ ...p, targetId: e.target.value }))}
-                            >
-                                <option value="">— 선택하세요 —</option>
-                                {clients
-                                    .filter((c) => c.id !== mergeState.source.id)
-                                    .map((c) => (
-                                        <option key={c.id} value={c.id}>
-                                            {c.companyName}{c.networkFolderName ? ` (폴더: ${c.networkFolderName})` : ''}
-                                        </option>
-                                    ))}
-                            </select>
+                            {(() => {
+                                // 검색해서 고르기(2026-12-18) — 거래처가 많아 드롭다운으로는 찾기 힘듦.
+                                const norm = (v) => String(v || '').replace(/\s+/g, '').toLowerCase();
+                                const q = norm(mergeState.query);
+                                const candidates = clients.filter((c) => c.id !== mergeState.source.id);
+                                const matched = q
+                                    ? candidates.filter((c) => norm(c.companyName).includes(q) || norm(c.networkFolderName).includes(q))
+                                    : candidates;
+                                const picked = candidates.find((c) => String(c.id) === String(mergeState.targetId));
+                                return (
+                                    <>
+                                        <input
+                                            type="text"
+                                            autoFocus
+                                            placeholder="거래처 이름·폴더명 검색"
+                                            value={mergeState.query || ''}
+                                            onChange={(e) => setMergeState((p) => ({ ...p, query: e.target.value }))}
+                                        />
+                                        <div style={{ maxHeight: 240, overflowY: 'auto', border: '1px solid #e5e7eb', borderRadius: 8, marginTop: 6 }}>
+                                            {matched.length === 0 && (
+                                                <div style={{ padding: '10px 12px', fontSize: 13, color: '#9ca3af' }}>맞는 거래처가 없습니다.</div>
+                                            )}
+                                            {matched.map((c) => {
+                                                const on = String(c.id) === String(mergeState.targetId);
+                                                return (
+                                                    <button
+                                                        type="button"
+                                                        key={c.id}
+                                                        onClick={() => setMergeState((p) => ({ ...p, targetId: String(c.id) }))}
+                                                        style={{
+                                                            display: 'block', width: '100%', textAlign: 'left', padding: '8px 12px',
+                                                            border: 'none', borderBottom: '1px solid #f3f4f6', cursor: 'pointer',
+                                                            background: on ? '#e0ecff' : 'transparent', fontWeight: on ? 700 : 400,
+                                                            fontSize: 14, color: '#111827',
+                                                        }}
+                                                    >
+                                                        {c.companyName}
+                                                        {c.networkFolderName && c.networkFolderName !== c.companyName && (
+                                                            <span style={{ color: '#6b7280', fontSize: 12 }}> (폴더: {c.networkFolderName})</span>
+                                                        )}
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
+                                        {picked && (
+                                            <div style={{ marginTop: 6, fontSize: 13, color: '#1d4ed8' }}>
+                                                선택됨: <strong>{picked.companyName}</strong>
+                                            </div>
+                                        )}
+                                    </>
+                                );
+                            })()}
                         </div>
                         <p style={{ fontSize: 12, color: '#6b7280' }}>
                             옮긴 지시서의 거래처명은 자동으로 대상 거래처명으로 표시됩니다. 되돌릴 수 없습니다.

@@ -33,8 +33,8 @@ public class AdminClientController {
         return ResponseEntity.ok(
                 clientUserRepository.findAllByOrderByCreatedAtDesc()
                         .stream()
-                        // 데모(둘러보기) = 예시 거래처만.
-                        .filter(c -> !DemoContext.isDemo() || com.example.backend.security.DemoAccess.isDemoClient(c))
+                        // 데모(둘러보기) = 예시 거래처만, 실제 관리자 = 예시 거래처 숨김(2026-12-18).
+                        .filter(c -> DemoContext.isDemo() == com.example.backend.security.DemoAccess.isDemoClient(c))
                         .map(this::toResponse)
                         .toList()
         );
@@ -134,7 +134,10 @@ public class AdminClientController {
     public ResponseEntity<Map<String, Object>> folderDiff() {
         List<String> folders = NetworkFolderController.currentFolders();
         Instant syncedAt = NetworkFolderController.currentSyncedAt();
-        List<ClientUser> clients = clientUserRepository.findAll();
+        // 예시(데모) 거래처는 폴더가 없으니 비교에서 뺀다 — '폴더가 사라진 거래처'로 뜨지 않게.
+        List<ClientUser> clients = clientUserRepository.findAll().stream()
+                .filter(c -> !com.example.backend.security.DemoAccess.isDemoClient(c))
+                .toList();
 
         Set<String> folderKeys = new HashSet<>();
         for (String f : folders) folderKeys.add(normalizeKey(f));
