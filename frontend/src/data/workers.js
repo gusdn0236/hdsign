@@ -67,6 +67,9 @@ export function getWorkersForSlots(slots) {
 // 모바일 "내 지시서만 보기" 매칭 — 본인 슬롯과 worksheet 슬롯이 한 개라도 겹치면 true.
 export function matchesWorker(worksheetSlots, worker) {
   if (!worker) return false;
+  // 책상 태블릿(부서로 설정) — 그 부서 슬롯이 꽂힌 지시서
+  const seat = qrMachineOf(worker);
+  if (seat) return Array.isArray(worksheetSlots) && worksheetSlots.includes(seat.slot);
   if (isOfficeWorker(worker)) return true;   // 사무실 직원은 전 부서 지시서를 다 본다
   const mySlots = WORKER_TO_SLOTS[worker] || [];
   if (mySlots.length === 0) return false;
@@ -102,8 +105,25 @@ export const QR_MACHINES = [
   { name: 'QR 배송1팀',         floor: 1, label: '배송1팀',         slot: '배송1팀' },
 ];
 
+// ── 책상 태블릿 = 부서 자리 (2026-12-18 사용자) ─────────────────────────────
+// 휴대폰은 개인 이름, 책상 태블릿은 부서로 설정. 태블릿에서 [작업완료] 누르면 QR 기계와 같은 규칙으로
+// '태블릿 시트커팅실' 이름 하나가 남고 그 부서 사람 전원에게 완료로 보인다.
+// 이름은 서버 완료 기록에 그대로 남으니 한번 정하면 바꾸지 말 것.
+export const DEPT_TABLETS = Object.entries(SLOT_TO_WORKERS)
+  .filter(([, ws]) => ws.length > 0)
+  .map(([slot]) => {
+    const qr = QR_MACHINES.find((m) => m.slot === slot);
+    const label = qr ? qr.label : slot;
+    return { name: `태블릿 ${label}`, floor: qr?.floor ?? null, label, slot, tablet: true };
+  });
+
+// QR 기계 또는 책상 태블릿(부서 자리) — 둘 다 '그 부서 하나'로 완료 처리.
 export function qrMachineOf(name) {
-  return QR_MACHINES.find((m) => m.name === name) || null;
+  return QR_MACHINES.find((m) => m.name === name) || DEPT_TABLETS.find((m) => m.name === name) || null;
+}
+
+export function isDeptTablet(name) {
+  return !!DEPT_TABLETS.find((m) => m.name === name);
 }
 
 // 완료 기록 이름 → 휴대폰에서 '완료'로 보여줄 사람들. 사람이면 [본인], 기계면 그 자리 사람 모두.
@@ -121,6 +141,13 @@ export function completionLabel(name) {
 // 이 직원 몫이 기계로 끝났는지(본인이 직접 누른 건 제외) — 휴대폰에선 완료로 보이되 취소는 못 함.
 export function completedViaQr(workerCompletions, worker) {
   if (!worker || !Array.isArray(workerCompletions)) return false;
+  // 내가 부서 태블릿이면 — 그 부서 사람(휴대폰)·같은 부서 QR 기계/태블릿이 끝낸 것
+  const me = qrMachineOf(worker);
+  if (me) {
+    const members = SLOT_TO_WORKERS[me.slot] || [];
+    return workerCompletions.some((c) => c?.worker && c.worker !== worker
+      && (qrMachineOf(c.worker)?.slot === me.slot || members.includes(c.worker)));
+  }
   return workerCompletions.some((c) => qrMachineOf(c?.worker) && completionMembers(c.worker).includes(worker));
 }
 

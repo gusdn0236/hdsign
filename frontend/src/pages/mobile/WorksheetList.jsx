@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import WorksheetThumbnail from '../../components/common/WorksheetThumbnail.jsx';
-import { ALL_WORKERS, matchesWorker, isDoneFor } from '../../data/workers.js';
+import { ALL_WORKERS, DEPT_TABLETS, matchesWorker, isDoneFor } from '../../data/workers.js';
 import { getStoredWorker, setStoredWorker } from '../../data/workerStorage.js';
 import { applyPushMode, getStoredPushMode, isPushSupported } from '../../utils/push.js';
 import { rememberAllListItems } from './pdfPrefetch.js';
@@ -765,7 +765,9 @@ export default function WorksheetList() {
                         <p className="ws-dept-modal-desc">
                             이 휴대폰을 쓰는 본인 이름을 선택하세요. 워처 분배함에서 본인 슬롯에 꽂힌 지시서만 보이고,
                             [작업완료] 를 누르면 같은 슬롯 동료에게서도 사라집니다.
+                            책상에 둔 태블릿은 아래에서 부서를 고르세요.
                         </p>
+                        <div className="ws-dept-quick-chips-label">휴대폰 (본인 이름)</div>
                         <div className="ws-dept-quick-chips">
                             {ALL_WORKERS.map((name) => (
                                 <button
@@ -774,6 +776,17 @@ export default function WorksheetList() {
                                     className={`ws-dept-quick-chip ${workerDraft === name ? 'active' : ''}`}
                                     onClick={() => setWorkerDraft(name)}
                                 >{name}</button>
+                            ))}
+                        </div>
+                        <div className="ws-dept-quick-chips-label">책상 태블릿 (부서로 설정)</div>
+                        <div className="ws-dept-quick-chips">
+                            {DEPT_TABLETS.map((t) => (
+                                <button
+                                    key={t.name}
+                                    type="button"
+                                    className={`ws-dept-quick-chip ${workerDraft === t.name ? 'active' : ''}`}
+                                    onClick={() => setWorkerDraft(t.name)}
+                                >{t.label}</button>
                             ))}
                         </div>
                         <div className="ws-dept-modal-actions">

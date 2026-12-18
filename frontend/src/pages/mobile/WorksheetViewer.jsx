@@ -7,7 +7,7 @@ import { TransformWrapper, TransformComponent } from 'react-zoom-pan-pinch';
 import 'react-pdf/dist/Page/AnnotationLayer.css';
 import 'react-pdf/dist/Page/TextLayer.css';
 import './WorksheetViewer.css';
-import { ALL_WORKERS, completedViaQr } from '../../data/workers.js';
+import { ALL_WORKERS, DEPT_TABLETS, completedViaQr, isDeptTablet } from '../../data/workers.js';
 import { getStoredWorker, setStoredWorker } from '../../data/workerStorage.js';
 import CompletionConfirmModal from '../../components/common/CompletionConfirmModal.jsx';
 import PrintCopiesPicker from '../../components/common/PrintCopiesPicker.jsx';
@@ -1498,13 +1498,13 @@ export default function WorksheetViewer() {
                         <span className="wsv-action-text">마감됨</span>
                     </div>
                 ) : completedByQr ? (
-                    <div className="wsv-action-btn wsv-action-completed" aria-disabled="true" title="QR 기계로 완료된 작업입니다.">
+                    <div className="wsv-action-btn wsv-action-completed" aria-disabled="true" title={isDeptTablet(worker) ? '부서에서 이미 완료한 작업입니다.' : 'QR 기계·부서 태블릿으로 완료된 작업입니다.'}>
                         <span className="wsv-action-icon" aria-hidden="true">
                             <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                                 <path d="M3 9l4 4 8-9" />
                             </svg>
                         </span>
-                        <span className="wsv-action-text">QR 완료</span>
+                        <span className="wsv-action-text">{isDeptTablet(worker) ? '부서 완료' : 'QR 완료'}</span>
                     </div>
                 ) : completedByMe ? (
                     <button
@@ -1888,7 +1888,9 @@ export default function WorksheetViewer() {
                         <p className="wsv-modal-desc">
                             이 휴대폰을 쓰는 본인 이름을 선택하세요. 워처 분배함의 본인 슬롯에 꽂힌
                             지시서만 보입니다. [작업완료] 누른 지시서도 목록에 남고 완료 표시가 붙습니다.
+                            책상에 둔 태블릿은 아래에서 부서를 고르세요.
                         </p>
+                        <div className="wsv-quick-chips-label">휴대폰 (본인 이름)</div>
                         <div className="wsv-quick-chips">
                             {ALL_WORKERS.map((name) => (
                                 <button
@@ -1897,6 +1899,17 @@ export default function WorksheetViewer() {
                                     className={`wsv-chip ${workerDraft === name ? 'active' : ''}`}
                                     onClick={() => setWorkerDraft(name)}
                                 >{name}</button>
+                            ))}
+                        </div>
+                        <div className="wsv-quick-chips-label">책상 태블릿 (부서로 설정)</div>
+                        <div className="wsv-quick-chips">
+                            {DEPT_TABLETS.map((t) => (
+                                <button
+                                    key={t.name}
+                                    type="button"
+                                    className={`wsv-chip ${workerDraft === t.name ? 'active' : ''}`}
+                                    onClick={() => setWorkerDraft(t.name)}
+                                >{t.label}</button>
                             ))}
                         </div>
                         <div className="wsv-modal-actions">

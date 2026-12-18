@@ -582,6 +582,12 @@
     margin: 0 0 16px;
     line-height: 1.55;
 }
+.ws-dept-quick-chips-label {
+    font-size: 12px;
+    font-weight: 700;
+    color: #a1a1aa;
+    margin: 10px 0 6px;
+}
 .ws-dept-quick-chips {
     display: flex;
     flex-wrap: wrap;

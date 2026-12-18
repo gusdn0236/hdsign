@@ -310,7 +310,7 @@ function WorkStatusDetailModal({ card, hasPrev, hasNext, onPrev, onNext, onClose
                           ) : (
                             <span className="ws-roster-pin" aria-hidden="true" />
                           )}
-                          {qrMachineOf(name) ? `QR ${completionLabel(name)}` : name}
+                          {qrMachineOf(name) ? (qrMachineOf(name).tablet ? name : `QR ${completionLabel(name)}`) : name}
                         </span>
                       );
                     })}
