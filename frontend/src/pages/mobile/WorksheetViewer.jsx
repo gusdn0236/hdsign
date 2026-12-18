@@ -127,7 +127,7 @@ export default function WorksheetViewer() {
     const [extraRotation, setExtraRotation] = useState(0);
     // 가로 지시서 90° 자동 회전 — 기본 꺼짐(사용자 2026-12-18: 세로 거치대 태블릿·세로로 든 폰에서
     // 돌리지 않고 바로 읽게). 상단 [회전] 버튼으로 켜면 이 기기에 기억(localStorage).
-    // 책상 태블릿(전체화면 켠 기기) — [← 목록으로]를 왼쪽 아래에 항상 떠 있게(거치형은 아래가 손에 가깝고 안정적)
+    // 책상 태블릿(전체화면 켠 기기)
     const [kioskMode] = useState(() => isKioskFullscreen());
     // 태블릿(화면 짧은 변 600px+ 또는 책상 태블릿 담당) — 기기 자동회전으로 화면 전체가 돌아가니
     // [회전] 버튼 없음(2026-12-18 사용자). 휴대폰만 가로 지시서 [회전](지시서만 돌리기) 유지.
@@ -1109,7 +1109,7 @@ export default function WorksheetViewer() {
     const hasProgress = !!detail && !isArchived && stepsOf(detail).length > 0;
 
     return (
-        <div className={`wsv-page${hasProgress ? ' wsv-has-progress' : ''}${kioskMode ? ' wsv-kiosk' : ''}${landLayout ? ' wsv-land' : ''}`}>
+        <div className={`wsv-page${hasProgress ? ' wsv-has-progress' : ''}${kioskMode ? ' wsv-kiosk' : ''}${tabletOrient ? ' wsv-tablet' : ''}${landLayout ? ' wsv-land' : ''}`}>
             <header className={`wsv-topbar${chromeVisible ? '' : ' wsv-topbar-hidden'}`}>
                 {/* Link + onClick 조합:
                     - PWA standalone 에서 평범한 <a href> 는 외부 사파리로 빠져나가는 케이스가
@@ -1281,7 +1281,7 @@ export default function WorksheetViewer() {
                             step: 0.18,
                             excluded: ['wsv-back', 'wsv-action-btn', 'wsv-action-photo', 'wsv-photo-menu-item', 'wsv-action-photos',
                                        'wsv-action-camera', 'wsv-action-gallery',
-                                       'wsv-action-complete', 'wsv-action-completed'],
+                                       'wsv-action-complete', 'wsv-action-completed', 'wsv-action-back'],
                         }}
                         pinch={{ step: 5 }}
                         panning={{
@@ -1291,7 +1291,7 @@ export default function WorksheetViewer() {
                             // 명시적으로 제외해 라이브러리가 절대 가로채지 못하게.
                             excluded: ['wsv-back', 'wsv-action-btn', 'wsv-action-photo', 'wsv-photo-menu-item', 'wsv-action-photos',
                                        'wsv-action-camera', 'wsv-action-gallery',
-                                       'wsv-action-complete', 'wsv-action-completed',
+                                       'wsv-action-complete', 'wsv-action-completed', 'wsv-action-back',
                                        'wsv-action-icon', 'wsv-action-text',
                                        'wsv-action-badge', 'wsv-pager-btn', 'wsv-rotate-fab', 'wsv-rotate-fab-text', 'wsv-rotate-fab-sub',
                                        'wsv-back-fab', 'wsv-back-fab-text'],
@@ -1386,21 +1386,6 @@ export default function WorksheetViewer() {
                     </button>
                 )}
 
-                {/* 책상 태블릿(전체화면 켠 기기)만 — 상단바가 숨어도 항상 보이는 왼쪽 아래 큰 [← 목록으로] (사용자 2026-12-18) */}
-                {kioskMode && (
-                    <button
-                        type="button"
-                        className="wsv-back-fab"
-                        onClick={(e) => { e.stopPropagation(); navigate('/m/worksheets'); }}
-                        onTouchEnd={(e) => { e.preventDefault(); e.stopPropagation(); navigate('/m/worksheets'); }}
-                        aria-label="목록으로"
-                    >
-                        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                            <path d="M16.5 10H3.5M8.5 4.5L3 10l5.5 5.5" />
-                        </svg>
-                        <span className="wsv-back-fab-text">목록으로</span>
-                    </button>
-                )}
 
                 {numPages > 1 && (
                     <div
@@ -1442,6 +1427,23 @@ export default function WorksheetViewer() {
 
             <div className={`wsv-actionbar${chromeVisible ? '' : ' wsv-actionbar-hidden'}`}>
                 {hasProgress && <ViewerProgress order={detail} />}
+                {/* 태블릿만 — 키오스크처럼 버튼을 한 줄에: [← 목록으로] [사진] [작업완료] (사용자 2026-12-18) */}
+                {tabletOrient && (
+                    <button
+                        type="button"
+                        className="wsv-action-btn wsv-action-back"
+                        onClick={(e) => { e.stopPropagation(); navigate('/m/worksheets'); }}
+                        onTouchEnd={tapHandler(() => navigate('/m/worksheets'))}
+                        aria-label="목록으로"
+                    >
+                        <span className="wsv-action-row">
+                            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                <path d="M16.5 10H3.5M8.5 4.5L3 10l5.5 5.5" />
+                            </svg>
+                            <span className="wsv-action-text">목록으로</span>
+                        </span>
+                    </button>
+                )}
                 <div className="wsv-photo-menu-wrap">
                     {photoMenuOpen && (
                         <>

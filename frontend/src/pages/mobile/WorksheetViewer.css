@@ -215,7 +215,18 @@ body:has(.wsv-page) {
 .wsv-back-fab:active { background: rgba(63, 63, 70, 0.95); }
 .wsv-back-fab-text { line-height: 1; letter-spacing: -0.01em; }
 /* 전체화면 기기에선 아래 버튼이 대신하므로 상단바 [← 목록으로]는 숨김 */
-.wsv-kiosk .wsv-back { display: none; }
+/* 태블릿 — [← 목록으로]가 아래 버튼 줄로 들어가서 상단바 버튼은 숨김 */
+.wsv-kiosk .wsv-back,
+.wsv-tablet .wsv-back { display: none; }
+/* 아래 버튼 줄 세 칸: [← 목록으로](회색·보조) [사진] [작업완료](주인공, 가장 넓게) */
+.wsv-tablet .wsv-actionbar { grid-template-columns: minmax(0, 0.85fr) minmax(0, 1fr) minmax(0, 1.3fr); }
+.wsv-action-back {
+    background: #3f3f46;
+    color: #f4f4f5;
+    border: 1px solid #52525b;
+}
+.wsv-action-back:active { background: #52525b; }
+.wsv-action-back .wsv-action-row > svg { width: 22px; height: 22px; }
 .wsv-topbar-print-dot {
     position: absolute;
     top: 6px;
@@ -1661,7 +1672,14 @@ body:has(.wsv-page) {
 .wsv-land .wsv-action-row > svg,
 .wsv-land .wsv-action-icon svg { width: 24px; height: 24px; }
 .wsv-land .wsv-toast { right: calc(var(--wsv-panel-w) + 12px); bottom: calc(20px + env(safe-area-inset-bottom)); }
-/* 전체화면 [← 목록으로]는 지시서 칸 왼쪽 아래 그대로 */
+/* 가로 태블릿: 로드맵 / [사진] / [← 목록으로][작업완료] 나란히 */
+.wsv-land.wsv-tablet .wsv-actionbar { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); }
+.wsv-land.wsv-tablet .wvp,
+.wsv-land.wsv-tablet .wsv-photo-menu-wrap { grid-column: 1 / -1; }
+.wsv-land.wsv-tablet .wsv-photo-menu-wrap { order: 1; }
+.wsv-land.wsv-tablet .wsv-action-back { order: 2; }
+.wsv-land.wsv-tablet .wsv-actionbar > .wsv-action-btn:not(.wsv-action-back) { order: 3; }
+.wsv-land.wsv-tablet .wsv-actionbar .wsv-action-btn { font-size: 16px; }
 
 /* 로드맵 — 가로 스크롤 줄 → 세로 단계 목록(점·선이 위에서 아래로) */
 .wsv-land .wvp {
