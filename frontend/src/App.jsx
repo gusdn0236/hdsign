@@ -1,4 +1,6 @@
 import { FailCopyChip } from './components/common/FailCopy';
+import DeptCallInbox from './components/deptCall/DeptCallInbox.jsx';
+import DeptCallReplies from './components/deptCall/DeptCallReplies.jsx';
 import './App.css'
 import React, { Suspense } from 'react'
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom'
@@ -73,6 +75,9 @@ function App() {
                 {!hideHeaderFooter && <Header />}
                 {/* 관리자·현장 — 뭔가 실패하면 왼쪽 아래 [실패 원인 복사하기] (사용자 2026-11-25) */}
                 {(isAdmin || isField) && <FailCopyChip />}
+                {/* 부서 호출(2026-12-18) — 책상 태블릿은 받기, 물어본 화면은 답 카드 */}
+                {isMobileApp && <DeptCallInbox />}
+                {(isAdmin || isMobileApp) && <DeptCallReplies mobile={isMobileApp} />}
                 <main className="content">
                     <ScrollToTop />
                     <Suspense fallback={<RouteFallback />}>

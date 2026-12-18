@@ -3,6 +3,8 @@ import WorksheetThumbnail from "../../components/common/WorksheetThumbnail.jsx";
 import PhotoLightbox from "../../components/common/PhotoLightbox.jsx";
 import { SLOT_TO_WORKERS, OFFICE_WORKERS, QR_MACHINES } from "../../data/workers.js";
 import { DEPARTMENTS, stepsOf, deliveryOf, dueYmd, deptMatchNames } from "../../data/workProgress.js";
+import DeptActionSheet from "../../components/deptCall/DeptActionSheet.jsx";
+import { sendDeptCall, subscribeDeptCalls } from "../../utils/deptCall.js";
 
 const BASE_URL = import.meta.env.VITE_API_URL || "http://localhost:8080";
 const watchKey = (orderNumber, deptKey) => `${orderNumber}|${deptKey}`;
@@ -143,7 +145,7 @@ function DeptTrack({ steps, order, watched, onAsk }) {
           <li
             key={st.key}
             className={`wt-step${st.doneAt ? " is-done" : ""}${st.added ? " is-added" : ""}${!st.doneAt && !st.added && onAsk ? " is-askable" : ""}${!st.doneAt && watched?.has(watchKey(order.orderNumber, st.key)) ? " is-watched" : ""}`}
-            title={`${st.label}${st.added ? " (예정에 없던 작업 — 중간에 추가됨)" : ""} · ${st.doneAt ? `${st.by} ${hhmm(st.doneAt)} 완료` : watched?.has(watchKey(order.orderNumber, st.key)) ? "완료 알림 신청됨 — 누르면 취소" : "아직 — 누르면 완료 알림 신청"}`}
+            title={`${st.label}${st.added ? " (예정에 없던 작업 — 중간에 추가됨)" : ""} · ${st.doneAt ? `${st.by} ${hhmm(st.doneAt)} 완료` : watched?.has(watchKey(order.orderNumber, st.key)) ? "완료 알림 신청됨 — 누르면 취소·호출" : "아직 — 누르면 완료 알림·호출"}`}
             onClick={!st.doneAt && !st.added && onAsk ? () => onAsk(order, st) : undefined}
           >
             {st.doneAt && st.photos.length > 0 && (
@@ -345,9 +347,7 @@ function InfoMenu() {
 export default function WorkBuilding({ orders, onOpenOrder, focusOrderId, onFocusDone, token }) {
   // 웹 '완료되면 알려드릴까요?' (2026-12-16 사용자) — 사무실 공용 신청. 아직 안 울린 것 = 점에 🔔
   const [watched, setWatched] = useState(() => new Set());
-  const [ask, setAsk] = useState(null); // { order, step, kind }
-  const [askBusy, setAskBusy] = useState(false);
-  const [askErr, setAskErr] = useState("");
+  const [ask, setAsk] = useState(null); // { order, step } — 점 누르면 [완료 알림]/[호출] 고르기
   const loadWatches = async () => {
     if (!token) return;
     try {
@@ -364,15 +364,11 @@ export default function WorkBuilding({ orders, onOpenOrder, focusOrderId, onFocu
     window.addEventListener("hd-watch-fired", on);
     return () => window.removeEventListener("hd-watch-fired", on);
   });
-  const onAsk = (order, step) => {
-    setAskErr("");
-    setAsk({ order, step, kind: watched.has(watchKey(order.orderNumber, step.key)) ? "unwatch" : "watch" });
-  };
-  const confirmAsk = async () => {
-    if (!ask) return;
-    const { order, step, kind } = ask;
-    setAskBusy(true);
-    setAskErr("");
+  const onAsk = (order, step) => setAsk({ order, step });
+  // 반환 {ok, message} — DeptActionSheet 가 오류를 보여 줌
+  const toggleWatch = async () => {
+    const { order, step } = ask;
+    const kind = watched.has(watchKey(order.orderNumber, step.key)) ? "unwatch" : "watch";
     try {
       const res = await fetch(`${BASE_URL}/api/admin/completion-watches`, {
         method: kind === "watch" ? "POST" : "DELETE",
@@ -383,8 +379,7 @@ export default function WorkBuilding({ orders, onOpenOrder, focusOrderId, onFocu
       });
       if (!res.ok) {
         const b = await res.json().catch(() => ({}));
-        setAskErr(b.message || "처리하지 못했어요. 다시 시도해 주세요.");
-        return;
+        return { ok: false, message: b.message || "처리하지 못했어요. 다시 시도해 주세요." };
       }
       setWatched((prev) => {
         const next = new Set(prev);
@@ -392,13 +387,18 @@ export default function WorkBuilding({ orders, onOpenOrder, focusOrderId, onFocu
         if (kind === "watch") next.add(k); else next.delete(k);
         return next;
       });
-      setAsk(null);
+      return { ok: true };
     } catch {
-      setAskErr("서버에 연결하지 못했어요. 다시 시도해 주세요.");
-    } finally {
-      setAskBusy(false);
+      return { ok: false, message: "서버에 연결하지 못했어요. 다시 시도해 주세요." };
     }
   };
+  // 📢 호출 — 그 부서 책상 태블릿 띵동(2026-12-18). 답은 DeptCallReplies 카드로, '5분 뒤' 등은 서버가 사무실 완료 알림을 자동으로 걸어 줌.
+  const callDept = () => sendDeptCall(ask.order.orderNumber, ask.step, {
+    office: true,
+    orderText: `${ask.order.clientCompanyName || ask.order.orderNumber}${ask.order.title ? ` · ${ask.order.title}` : ""}`,
+  });
+  useEffect(() => subscribeDeptCalls(({ type }) => { if (type === "answered") loadWatches(); }));
+
 
   const [day, setDayRaw] = useState(() => {
     const t = new Date();
@@ -599,29 +599,15 @@ export default function WorkBuilding({ orders, onOpenOrder, focusOrderId, onFocu
         </div>
       )}
       {ask && (
-        <InfoModal title={ask.kind === "watch" ? "완료 알림" : "완료 알림 취소"} onClose={() => !askBusy && setAsk(null)}>
-          <div className="wt-ask">
-            <div className="wt-ask-icon" aria-hidden="true">{ask.kind === "watch" ? "🔔" : "🔕"}</div>
-            <p className="wt-ask-q">
-              {ask.kind === "watch" ? `'${ask.step.label}' 완료되면 알려드릴까요?` : `'${ask.step.label}' 알림을 취소할까요?`}
-            </p>
-            <p className="wt-ask-sub">
-              {ask.order.clientCompanyName || ask.order.orderNumber}{ask.order.title ? ` · ${ask.order.title}` : ""}
-            </p>
-            <p className="wt-ask-note">
-              {ask.kind === "watch"
-                ? "그 부서 QR 기계로 찍거나 그 부서 사람이 휴대폰으로 완료하면, 홈페이지와 사무실 워처에 팝업이 떠요."
-                : "취소하면 완료돼도 팝업이 뜨지 않아요."}
-            </p>
-            {askErr && <p className="wt-ask-err">{askErr}</p>}
-            <div className="wt-ask-btns">
-              <button type="button" className="wt-ask-no" onClick={() => setAsk(null)} disabled={askBusy}>아니요</button>
-              <button type="button" className={`wt-ask-yes${ask.kind === "unwatch" ? " is-undo" : ""}`} onClick={confirmAsk} disabled={askBusy}>
-                {askBusy ? "처리 중…" : ask.kind === "watch" ? "네, 알려주세요" : "네, 취소할게요"}
-              </button>
-            </div>
-          </div>
-        </InfoModal>
+        <DeptActionSheet
+          center
+          step={ask.step}
+          orderText={`${ask.order.clientCompanyName || ask.order.orderNumber}${ask.order.title ? ` · ${ask.order.title}` : ""}`}
+          watched={watched.has(watchKey(ask.order.orderNumber, ask.step.key))}
+          onWatch={toggleWatch}
+          onCall={callDept}
+          onClose={() => setAsk(null)}
+        />
       )}
     </section>
   );

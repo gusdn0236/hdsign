@@ -1,19 +1,20 @@
 import { useEffect, useMemo, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { stepsOf } from '../../data/workProgress.js';
 import { loadAllWatches, unwatchDept, watchDept, watchKey } from '../../utils/completionWatch.js';
-import CompletionConfirmModal from '../../components/common/CompletionConfirmModal.jsx';
+import { sendDeptCall } from '../../utils/deptCall.js';
+import { getStoredWorker } from '../../data/workerStorage.js';
+import { completionLabel } from '../../data/workers.js';
+import DeptActionSheet from '../../components/deptCall/DeptActionSheet.jsx';
 
 /**
  * 지시서 화면 안 진행도(2026-12-16 사용자 — 터치해서 들어가도 진행도 확인).
  * 지시서와 하단 버튼(사진·작업완료) 사이 로드맵 — 웹 작업현황과 같은 점·선 모양, 손으로 가로 스크롤.
- * 아직 안 된 부서 점을 누르면 완료 알림 신청(휴대폰 푸시 한 번).
+ * 아직 안 된 부서 점을 누르면 [🔔 완료 알림](휴대폰 푸시 한 번) / [📢 호출](그 부서 책상 태블릿 띵동) 고르기.
  */
 export default function ViewerProgress({ order }) {
     const steps = useMemo(() => (order ? stepsOf(order) : []), [order]);
     const [watches, setWatches] = useState(() => new Set());
-    const [ask, setAsk] = useState(null);
-    const [busy, setBusy] = useState(false);
+    const [ask, setAsk] = useState(null); // 누른 점(step)
     const [toast, setToast] = useState(null);
 
     useEffect(() => {
@@ -31,30 +32,30 @@ export default function ViewerProgress({ order }) {
     const done = steps.filter((s) => s.doneAt).length;
     const allDone = done === steps.length;
 
+    const orderText = `${order.companyName || order.clientCompanyName || order.orderNumber}${order.title ? ` · ${order.title}` : ''}`;
     const onChip = (st) => {
         if (st.doneAt || st.added) return;
-        setAsk({ step: st, kind: watches.has(watchKey(order.orderNumber, st.key)) ? 'unwatch' : 'watch' });
+        setAsk(st);
     };
-    const confirm = async () => {
-        if (!ask) return;
-        const { step, kind } = ask;
-        setBusy(true);
-        try {
-            const r = kind === 'watch'
-                ? await watchDept(order.orderNumber, step)
-                : await unwatchDept(order.orderNumber, step.key);
-            if (!r.ok) { setToast({ text: r.message, error: true }); return; }
-            setWatches((prev) => {
-                const next = new Set(prev);
-                const k = watchKey(order.orderNumber, step.key);
-                if (kind === 'watch') next.add(k); else next.delete(k);
-                return next;
-            });
-            setToast({ text: kind === 'watch' ? `'${step.label}' 완료되면 알려드릴게요` : `'${step.label}' 알림을 취소했어요` });
-        } finally {
-            setBusy(false);
-            setAsk(null);
-        }
+    const toggleWatch = async () => {
+        const step = ask;
+        const kind = watches.has(watchKey(order.orderNumber, step.key)) ? 'unwatch' : 'watch';
+        const r = kind === 'watch'
+            ? await watchDept(order.orderNumber, step)
+            : await unwatchDept(order.orderNumber, step.key);
+        if (!r.ok) return r;
+        setWatches((prev) => {
+            const next = new Set(prev);
+            const k = watchKey(order.orderNumber, step.key);
+            if (kind === 'watch') next.add(k); else next.delete(k);
+            return next;
+        });
+        setToast({ text: kind === 'watch' ? `'${step.label}' 완료되면 알려드릴게요` : `'${step.label}' 알림을 취소했어요` });
+        return r;
+    };
+    const callDept = async () => {
+        const me = getStoredWorker();
+        return sendDeptCall(order.orderNumber, ask, { requester: me ? completionLabel(me) : '', orderText });
     };
 
     const hhmm = (iso) => {
@@ -88,22 +89,16 @@ export default function ViewerProgress({ order }) {
                 })}
             </ol>
             {toast && <div className={`wvp-toast${toast.error ? ' error' : ''}`} onClick={() => setToast(null)}>{toast.text}</div>}
-            {/* 하단 바(transform) 안에 두면 fixed 가 바 안에 갇혀 카드가 밑에 뜨고 바깥 터치로 안 닫힘 → body 로 */}
-            {typeof document !== 'undefined' && createPortal(
-                <CompletionConfirmModal
-                open={!!ask}
-                icon={ask?.kind === 'unwatch' ? '🔕' : '🔔'}
-                title={ask ? (ask.kind === 'watch' ? `'${ask.step.label}' 완료되면 알려드릴까요?` : `'${ask.step.label}' 알림을 취소할까요?`) : ''}
-                description={ask ? (ask.kind === 'watch' ? '그 부서가 완료하면 휴대폰 알림이 한 번 와요.' : '이 부서가 완료돼도 알림이 오지 않아요.') : ''}
-                yesLabel={ask?.kind === 'watch' ? '네, 알려주세요' : '네, 취소할게요'}
-                noLabel="아니요"
-                tone={ask?.kind === 'unwatch' ? 'undo' : ''}
-                busy={busy}
-                onYes={confirm}
-                onNo={() => setAsk(null)}
-                onClose={() => setAsk(null)}
-                />,
-                document.body,
+            {/* 하단 바(transform) 안에 두면 fixed 가 바 안에 갇혀서 — 시트는 body 로 portal */}
+            {ask && (
+                <DeptActionSheet
+                    step={ask}
+                    orderText={orderText}
+                    watched={watches.has(watchKey(order.orderNumber, ask.key))}
+                    onWatch={toggleWatch}
+                    onCall={callDept}
+                    onClose={() => setAsk(null)}
+                />
             )}
         </div>
     );

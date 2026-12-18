@@ -1,0 +1,354 @@
+package com.example.backend.controller;
+
+import com.example.backend.entity.CompletionWatch;
+import com.example.backend.entity.DeptCall;
+import com.example.backend.entity.Order;
+import com.example.backend.repository.CompletionWatchRepository;
+import com.example.backend.repository.DeptCallRepository;
+import com.example.backend.repository.OrderRepository;
+import com.example.backend.repository.PushSubscriptionRepository;
+import com.example.backend.service.WebPushService;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.time.Duration;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * 부서 호출(2026-12-18 사용자) — [📢 호출] → 그 부서 책상 태블릿 띵동 → 태블릿이 답 → 물어본 사람에게.
+ *
+ * <p>태블릿은 화면이 켜져 있는 동안 몇 초마다 inbox 를 묻는다(전체화면 키오스크라 늘 켜져 있음).
+ * 화면이 꺼졌을 때를 위해 푸시도 같이 보낸다 — 태블릿 푸시 주소는 inbox 조회 때 같이 받아 메모리에만 둔다
+ * (서버가 재시작돼도 태블릿이 몇 초 안에 다시 알려 줌). 같은 기록으로 '태블릿 켜져 있음'도 알려 준다.
+ *
+ * <p>인증 없음(다른 /api/public/worksheets 와 같은 수준). 사무실 웹도 이 주소를 그대로 쓴다.
+ */
+@Slf4j
+@RestController
+@RequiredArgsConstructor
+public class DeptCallController {
+
+    private static final Duration CALL_TTL = Duration.ofHours(2);
+    private static final Duration ONLINE_WINDOW = Duration.ofSeconds(60);
+    private static final Set<String> ANSWERS = Set.of("DONE", "MIN5", "MIN15", "MIN30", "NOT_YET");
+
+    private final DeptCallRepository callRepository;
+    private final OrderRepository orderRepository;
+    private final CompletionWatchRepository watchRepository;
+    private final PushSubscriptionRepository pushSubscriptionRepository;
+    private final WebPushService webPushService;
+    private final ObjectMapper objectMapper = new ObjectMapper();
+
+    private record Device(String endpoint, LocalDateTime lastSeen) {
+    }
+
+    // 태블릿 이름 → 마지막 조회(켜져 있음 표시 + 푸시 주소)
+    private final Map<String, Device> devices = new ConcurrentHashMap<>();
+
+    // body: { deptKey, deptLabel, tablets:[...], matchNames:[...], requester, pushEndpoint }
+    @PostMapping("/api/public/worksheets/{orderNumber}/dept-calls")
+    public ResponseEntity<?> call(@PathVariable String orderNumber, @RequestBody Map<String, Object> body) {
+        String deptKey = str(body.get("deptKey"), 32);
+        String deptLabel = str(body.get("deptLabel"), 64);
+        String requester = str(body.get("requester"), 64);
+        String pushEndpoint = str(body.get("pushEndpoint"), 500);
+        Set<String> tablets = names(body.get("tablets"), 10);
+        Set<String> matchNames = names(body.get("matchNames"), 30);
+        if (deptKey == null || deptLabel == null || tablets.isEmpty()) {
+            return ResponseEntity.badRequest().body(Map.of("message", "부서·태블릿 정보가 필요합니다."));
+        }
+        if (requester == null) requester = "사무실";
+        Order order = orderRepository.findByOrderNumber(orderNumber).orElse(null);
+        if (order == null || order.getDeletedAt() != null) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("message", "해당 작업지시서를 찾을 수 없습니다."));
+        }
+        if (pushEndpoint != null && !CompletionWatch.OFFICE.equals(pushEndpoint)
+                && pushSubscriptionRepository.findByEndpoint(pushEndpoint).isEmpty()) {
+            pushEndpoint = null; // 등록 안 된 주소는 버림(답은 화면 조회로만)
+        }
+        LocalDateTime now = LocalDateTime.now();
+        // 같은 지시서·부서로 아직 답 안 온 호출이 있으면 새로 안 만들고 다시 울림
+        DeptCall c = callRepository.findFirstByOrderIdAndDeptKeyAndStatusOrderByIdDesc(order.getId(), deptKey, DeptCall.PENDING)
+                .filter(x -> x.getCreatedAt().isAfter(now.minus(CALL_TTL)))
+                .orElse(null);
+        boolean again = c != null;
+        if (c == null) {
+            c = DeptCall.builder()
+                    .orderId(order.getId())
+                    .orderNumber(orderNumber)
+                    .deptKey(deptKey)
+                    .deptLabel(deptLabel)
+                    .tablets(String.join(",", tablets))
+                    .matchNames(String.join(",", matchNames))
+                    .requester(requester)
+                    .requesterEndpoint(pushEndpoint)
+                    .status(DeptCall.PENDING)
+                    .createdAt(now)
+                    .ringAt(now)
+                    .build();
+        } else {
+            c.setRingAt(now);
+            c.setRequester(requester);
+            if (pushEndpoint != null) c.setRequesterEndpoint(pushEndpoint);
+        }
+        c = callRepository.save(c);
+        pushToTablets(c, order);
+        log.info("부서 호출 [{}] {} ← {}{}", orderNumber, deptLabel, requester, again ? " (다시)" : "");
+        Map<String, Object> out = view(c, order);
+        out.put("again", again);
+        out.put("online", isOnline(c));
+        return ResponseEntity.ok(out);
+    }
+
+    // 물어본 쪽이 답을 기다리며 조회
+    @GetMapping("/api/public/dept-calls/{id}")
+    public ResponseEntity<?> get(@PathVariable Long id) {
+        DeptCall c = callRepository.findById(id).orElse(null);
+        if (c == null) return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("message", "호출을 찾을 수 없습니다."));
+        expireIfOld(c);
+        return ResponseEntity.ok(view(c, null));
+    }
+
+    // [다시 울리기]
+    @PostMapping("/api/public/dept-calls/{id}/ring")
+    public ResponseEntity<?> ring(@PathVariable Long id) {
+        DeptCall c = callRepository.findById(id).orElse(null);
+        if (c == null) return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("message", "호출을 찾을 수 없습니다."));
+        expireIfOld(c);
+        if (DeptCall.PENDING.equals(c.getStatus())) {
+            c.setRingAt(LocalDateTime.now());
+            c = callRepository.save(c);
+            pushToTablets(c, orderRepository.findById(c.getOrderId()).orElse(null));
+        }
+        Map<String, Object> out = view(c, null);
+        out.put("online", isOnline(c));
+        return ResponseEntity.ok(out);
+    }
+
+    @PostMapping("/api/public/dept-calls/{id}/cancel")
+    public ResponseEntity<?> cancel(@PathVariable Long id) {
+        DeptCall c = callRepository.findById(id).orElse(null);
+        if (c == null) return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("message", "호출을 찾을 수 없습니다."));
+        if (DeptCall.PENDING.equals(c.getStatus())) {
+            c.setStatus(DeptCall.CANCELED);
+            c = callRepository.save(c);
+        }
+        return ResponseEntity.ok(view(c, null));
+    }
+
+    /**
+     * 태블릿이 몇 초마다 — 나한테 온 답 안 한 호출들. endpoint = 이 태블릿 푸시 주소(있으면, 화면 꺼졌을 때용).
+     */
+    @GetMapping("/api/public/dept-calls/inbox")
+    public ResponseEntity<?> inbox(@RequestParam String tablet, @RequestParam(required = false) String endpoint) {
+        String name = tablet == null ? "" : tablet.trim();
+        if (name.isEmpty() || name.length() > 64) return ResponseEntity.badRequest().body(Map.of("message", "tablet 이 필요합니다."));
+        String ep = endpoint != null && !endpoint.isBlank() && endpoint.length() <= 500 ? endpoint.trim() : null;
+        devices.put(name, new Device(ep, LocalDateTime.now()));
+        LocalDateTime after = LocalDateTime.now().minus(CALL_TTL);
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (DeptCall c : callRepository.findByStatusAndCreatedAtAfterOrderByCreatedAtAsc(DeptCall.PENDING, after)) {
+            if (!tabletsOf(c).contains(name)) continue;
+            out.add(view(c, orderRepository.findById(c.getOrderId()).orElse(null)));
+        }
+        return ResponseEntity.ok(out);
+    }
+
+    // 지금 켜져 있는(최근 60초 안에 조회한) 태블릿 이름들 — 호출 창에 '태블릿 켜져 있음/꺼져 있음'
+    @GetMapping("/api/public/dept-calls/online")
+    public ResponseEntity<?> online() {
+        LocalDateTime cut = LocalDateTime.now().minus(ONLINE_WINDOW);
+        return ResponseEntity.ok(devices.entrySet().stream()
+                .filter(e -> e.getValue().lastSeen().isAfter(cut))
+                .map(Map.Entry::getKey)
+                .sorted()
+                .toList());
+    }
+
+    // body: { answer: DONE|MIN5|MIN15|MIN30|NOT_YET, by: "태블릿 도장실" }
+    @PostMapping("/api/public/dept-calls/{id}/answer")
+    public ResponseEntity<?> answer(@PathVariable Long id, @RequestBody Map<String, Object> body) {
+        String answer = str(body.get("answer"), 16);
+        String by = str(body.get("by"), 64);
+        if (answer == null || !ANSWERS.contains(answer)) {
+            return ResponseEntity.badRequest().body(Map.of("message", "답이 올바르지 않습니다."));
+        }
+        DeptCall c = callRepository.findById(id).orElse(null);
+        if (c == null) return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("message", "호출을 찾을 수 없습니다."));
+        if (!DeptCall.PENDING.equals(c.getStatus())) {
+            // 다른 태블릿이 먼저 답했거나 취소됨 — 화면만 닫으면 되게 그대로 돌려줌
+            return ResponseEntity.ok(view(c, null));
+        }
+        c.setStatus(DeptCall.ANSWERED);
+        c.setAnswer(answer);
+        c.setAnsweredBy(by);
+        c.setAnsweredAt(LocalDateTime.now());
+        c = callRepository.save(c);
+        Order order = orderRepository.findById(c.getOrderId()).orElse(null);
+        log.info("부서 호출 답 [{}] {} → {} ({})", c.getOrderNumber(), c.getDeptLabel(), answer, by);
+        // 아직이면(5·15·30분 뒤·아직) 물어본 사람 앞으로 '완료 알림' 자동 신청 — 끝나면 또 알려 줌
+        if (!"DONE".equals(answer)) autoWatch(c);
+        pushToRequester(c, order);
+        return ResponseEntity.ok(view(c, null));
+    }
+
+    // ── 내부 ─────────────────────────────────────────────────────────
+
+    private void autoWatch(DeptCall c) {
+        try {
+            String ep = c.getRequesterEndpoint();
+            if (ep == null || c.getMatchNames() == null || c.getMatchNames().isBlank()) return;
+            if (watchRepository.findFirstByOrderIdAndDeptKeyAndEndpoint(c.getOrderId(), c.getDeptKey(), ep).isPresent()) return;
+            watchRepository.save(CompletionWatch.builder()
+                    .orderId(c.getOrderId())
+                    .orderNumber(c.getOrderNumber())
+                    .deptKey(c.getDeptKey())
+                    .deptLabel(c.getDeptLabel())
+                    .matchNames(c.getMatchNames())
+                    .endpoint(ep)
+                    .createdAt(LocalDateTime.now())
+                    .build());
+        } catch (Exception e) {
+            log.warn("호출 → 완료 알림 자동 신청 실패 [{}]: {}", c.getOrderNumber(), e.getMessage());
+        }
+    }
+
+    private void pushToTablets(DeptCall c, Order order) {
+        if (!webPushService.isEnabled()) return;
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("title", "📢 " + c.getRequester() + " 호출 — " + c.getDeptLabel());
+        data.put("body", orderText(c, order) + " 다 됐나요?");
+        data.put("url", "/m/worksheets");
+        data.put("tag", "call-" + c.getId());
+        String payload = json(data);
+        for (String t : tabletsOf(c)) {
+            Device d = devices.get(t);
+            if (d == null || d.endpoint() == null) continue;
+            pushSubscriptionRepository.findByEndpoint(d.endpoint())
+                    .ifPresent(sub -> webPushService.sendAsync(sub, payload));
+        }
+    }
+
+    private void pushToRequester(DeptCall c, Order order) {
+        String ep = c.getRequesterEndpoint();
+        if (ep == null || CompletionWatch.OFFICE.equals(ep) || !webPushService.isEnabled()) return;
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("title", "📢 " + c.getDeptLabel() + ": " + answerText(c.getAnswer()));
+        data.put("body", orderText(c, order) + ("DONE".equals(c.getAnswer()) ? "" : " · 끝나면 또 알려드릴게요"));
+        data.put("url", "/m/worksheets/" + c.getOrderNumber());
+        data.put("orderNumber", c.getOrderNumber());
+        data.put("tag", "call-answer-" + c.getId());
+        String payload = json(data);
+        pushSubscriptionRepository.findByEndpoint(ep).ifPresent(sub -> webPushService.sendAsync(sub, payload));
+    }
+
+    public static String answerText(String a) {
+        if (a == null) return "";
+        return switch (a) {
+            case "DONE" -> "다 됐어요";
+            case "MIN5" -> "5분 뒤 완료";
+            case "MIN15" -> "15분 뒤 완료";
+            case "MIN30" -> "30분 뒤 완료";
+            case "NOT_YET" -> "아직 안 됐어요";
+            default -> a;
+        };
+    }
+
+    private boolean isOnline(DeptCall c) {
+        LocalDateTime cut = LocalDateTime.now().minus(ONLINE_WINDOW);
+        return tabletsOf(c).stream().map(devices::get).anyMatch(d -> d != null && d.lastSeen().isAfter(cut));
+    }
+
+    private void expireIfOld(DeptCall c) {
+        if (DeptCall.PENDING.equals(c.getStatus()) && c.getCreatedAt().isBefore(LocalDateTime.now().minus(CALL_TTL))) {
+            c.setStatus(DeptCall.EXPIRED);
+            callRepository.save(c);
+        }
+    }
+
+    private static List<String> tabletsOf(DeptCall c) {
+        return Arrays.stream(c.getTablets().split(",")).map(String::trim).filter(s -> !s.isEmpty()).toList();
+    }
+
+    private static String orderText(DeptCall c, Order order) {
+        if (order == null) return c.getOrderNumber();
+        String company = order.getClient() != null ? order.getClient().getCompanyName() : null;
+        String what = company == null || company.isBlank() ? order.getOrderNumber() : company;
+        if (order.getTitle() != null && !order.getTitle().isBlank()) what += " · " + order.getTitle();
+        return what;
+    }
+
+    private Map<String, Object> view(DeptCall c, Order order) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", c.getId());
+        m.put("orderNumber", c.getOrderNumber());
+        m.put("deptKey", c.getDeptKey());
+        m.put("deptLabel", c.getDeptLabel());
+        m.put("requester", c.getRequester());
+        m.put("status", c.getStatus());
+        m.put("answer", c.getAnswer());
+        m.put("answeredBy", c.getAnsweredBy());
+        m.put("createdAt", c.getCreatedAt().toString());
+        m.put("ringAt", c.getRingAt().toString());
+        m.put("answeredAt", c.getAnsweredAt() == null ? null : c.getAnsweredAt().toString());
+        if (order != null) {
+            m.put("orderText", orderText(c, order));
+            m.put("thumbnailUrl", order.getWorksheetThumbnailUrl());
+        }
+        return m;
+    }
+
+    private String json(Map<String, Object> data) {
+        try {
+            return objectMapper.writeValueAsString(data);
+        } catch (Exception e) {
+            return "{\"title\":\"부서 호출\",\"body\":\"\"}";
+        }
+    }
+
+    private static String str(Object o, int max) {
+        if (!(o instanceof String s) || s.isBlank()) return null;
+        String t = s.trim();
+        return t.length() > max ? null : t;
+    }
+
+    private static Set<String> names(Object o, int max) {
+        Set<String> out = new LinkedHashSet<>();
+        if (o instanceof List<?> list) {
+            for (Object x : list) {
+                String n = str(x, 64);
+                if (n != null && !n.contains(",")) out.add(n);
+                if (out.size() >= max) break;
+            }
+        }
+        return out;
+    }
+
+    // 30일 지난 호출 기록 정리
+    @Scheduled(cron = "0 40 4 * * SUN", zone = "Asia/Seoul")
+    public void cleanupOld() {
+        try {
+            callRepository.deleteByCreatedAtBefore(LocalDateTime.now().minusDays(30));
+        } catch (Exception e) {
+            log.warn("부서 호출 정리 실패: {}", e.getMessage());
+        }
+    }
+}
