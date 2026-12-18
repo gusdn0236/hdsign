@@ -129,6 +129,21 @@ const HdProgramDownload = () => {
                             </span>
                         </a>
                     ))}
+                    {/* 휴대폰 앱 설치(2026-12-18) — 새 탭에 QR·링크. 휴대폰으로 찍거나 카톡으로 보내면 설치 도우미가 열림 */}
+                    <a
+                        role="menuitem"
+                        className="hd-dl-item"
+                        href="/m/install"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={() => setOpen(false)}
+                    >
+                        <span className="hd-dl-logo hd-dl-logo-emoji" aria-hidden="true">📱</span>
+                        <span className="hd-dl-text">
+                            <strong>휴대폰 앱 설치 (QR·링크)</strong>
+                            <small>작업자 폰에 지시서 앱 깔기 — QR 찍거나 링크를 카톡으로</small>
+                        </span>
+                    </a>
                     <p className="hd-dl-note">
                         사무실용·현장용: 받은 파일을 실행하면 바탕화면에 바로가기가 생기고 바로 켜집니다.
                         회사 공유폴더(Z:)에 연결된 PC에서만 됩니다.

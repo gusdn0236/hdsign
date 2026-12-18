@@ -48,6 +48,7 @@ const CalcLayout       = lazyWithRetry(() => import('./pages/admin/calc/CalcLayo
 const SalesAnalytics   = lazyWithRetry(() => import('./pages/admin/analytics/SalesAnalytics.tsx'))
 const EvidenceQuickCapture = lazyWithRetry(() => import('./pages/evidence/EvidenceQuickCapture.jsx'))
 const WorksheetList    = lazyWithRetry(() => import('./pages/mobile/WorksheetList.jsx'))
+const AppInstall       = lazyWithRetry(() => import('./pages/mobile/AppInstall.jsx'))
 const WorksheetViewer  = lazyWithRetry(() => import('./pages/mobile/WorksheetViewer.jsx'))
 const FieldViewer      = lazyWithRetry(() => import('./pages/field/FieldViewer.jsx'))
 const FieldZoomViewer  = lazyWithRetry(() => import('./pages/field/FieldZoomViewer.jsx'))
@@ -130,6 +131,8 @@ function App() {
                         <Route path="/p/:orderNumber" element={<EvidenceQuickCapture />} />
 
                         <Route path="/m/worksheets" element={<WorksheetList />} />
+                        {/* 휴대폰·태블릿 앱 설치 도우미(2026-12-18) — 카톡 링크/QR 로 */}
+                        <Route path="/m/install" element={<AppInstall />} />
                         <Route path="/m/worksheets/:orderNumber" element={<WorksheetViewer />} />
 
                         <Route path="/field" element={<FieldViewer />} />

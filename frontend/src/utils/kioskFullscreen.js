@@ -9,6 +9,7 @@
 import { useEffect, useState } from 'react';
 import { getStoredWorker } from '../data/workerStorage.js';
 import { isDeptTablet } from '../data/workers.js';
+import { installApp } from './appInstall.js';
 
 const KEY = 'hd_kiosk_fullscreen';
 const ORIENT_KEY = 'hd_kiosk_orient'; // 'landscape' | 'portrait' | '' (기기 자동회전)
@@ -26,36 +27,16 @@ export function canKioskFullscreen() {
 }
 
 // 태블릿 앱 설치(2026-12-18 사용자 — 브라우저 전체화면은 카메라·앨범 열 때마다 풀리고 크롬 안내가 계속 뜸).
-// 태블릿이면 설치용 manifest 를 태블릿 앱(전체화면)으로 바꿔 끼우고, 크롬의 설치 신호를 잡아 둔다.
-let installEvt = null;
-const installListeners = new Set();
-export function canInstallTabletApp() { return !!installEvt && !isAppFullscreen(); }
-export function onInstallAvailable(fn) { installListeners.add(fn); return () => installListeners.delete(fn); }
+// 설치 신호 잡기는 utils/appInstall.js(휴대폰과 공용). 태블릿이면 manifest 만 태블릿 앱(전체화면)으로 바꿔 끼운다.
+export { canInstallApp as canInstallTabletApp, onInstallAvailable } from './appInstall.js';
 export async function installTabletApp() {
-    if (!installEvt) return false;
-    const e = installEvt;
-    installEvt = null;
-    installListeners.forEach((fn) => fn());
-    try {
-        await e.prompt();
-        const r = await e.userChoice;
-        return r?.outcome === 'accepted';
-    } catch { return false; }
+    return (await installApp()) === 'accepted';
 }
 function setupTabletManifest() {
     if (typeof window === 'undefined') return;
     if (!(isTabletScreen() || isDeptTablet(getStoredWorker()))) return;
     const link = document.querySelector('link[rel="manifest"]');
     if (link) link.setAttribute('href', '/manifest-tablet.webmanifest');
-    window.addEventListener('beforeinstallprompt', (e) => {
-        e.preventDefault();
-        installEvt = e;
-        installListeners.forEach((fn) => fn());
-    });
-    window.addEventListener('appinstalled', () => {
-        installEvt = null;
-        installListeners.forEach((fn) => fn());
-    });
 }
 
 export function isKioskFullscreen() {

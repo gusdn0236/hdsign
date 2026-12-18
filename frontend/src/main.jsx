@@ -7,12 +7,15 @@ import {installDemoGuard} from './utils/demoGuard';
 import {installFailCapture} from './utils/failReport';
 import {installWatcherUpdateGuard} from './utils/watcherUpdateGuard';
 import {installKioskFullscreen} from './utils/kioskFullscreen';
+import {installAppInstallCapture} from './utils/appInstall';
 
 // 데모(둘러보기) 계정 가드 — window.fetch 를 감싸 데모 세션의 쓰기 요청을
 // 가로채 안내 토스트를 띄운다. 어떤 컴포넌트보다 먼저 설치되도록 최상단에서 호출.
 installDemoGuard();
 // 책상 태블릿 전체화면(켠 기기만) — 풀리면 /m/ 화면 첫 터치 때 다시 켠다.
 installKioskFullscreen();
+// 홈 화면 앱 설치 신호(안드로이드 크롬) — 페이지 뜨자마자 오므로 맨 처음에 잡아 둠(/m/install, 태블릿 목록)
+installAppInstallCapture();
 // 실패 원인 복사하기용 — 이 페이지의 최근 오류를 모아 둔다(utils/failReport)
 installFailCapture();
 // 사무실 워처가 새 버전으로 바뀌는 몇 초 — 워처 요청은 '업데이트 중' 알림 띄우고 기다렸다 다시 보냄
