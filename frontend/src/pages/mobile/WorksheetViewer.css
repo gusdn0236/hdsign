@@ -150,8 +150,33 @@ body:has(.wsv-page) {
 .wsv-topbar-print:disabled { opacity: 0.4; cursor: not-allowed; }
 .wsv-topbar-print.is-pending { background: rgba(59, 130, 246, 0.25); color: #bfdbfe; }
 .wsv-topbar-print svg { width: 20px; height: 20px; display: block; }
-/* 가로 지시서 돌려 보기 버튼 — 켜짐이면 파란 톤 */
-.wsv-topbar-rotate.is-on { background: rgba(59, 130, 246, 0.25); color: #bfdbfe; }
+/* 가로 지시서 돌려 보기 — 지시서 칸 오른쪽 위, 크게(상단바 버튼과 떨어뜨려 잘못 눌림 방지) */
+.wsv-rotate-fab {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    z-index: 210;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 52px;
+    padding: 0 18px 0 14px;
+    border-radius: 14px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(24, 24, 27, 0.9);
+    color: #f4f4f5;
+    font-size: 15px;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.4);
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+    user-select: none;
+    -webkit-user-select: none;
+}
+.wsv-rotate-fab svg { width: 24px; height: 24px; display: block; }
+.wsv-rotate-fab:active { background: rgba(63, 63, 70, 0.95); }
+.wsv-rotate-fab.is-on { background: rgba(37, 99, 235, 0.92); border-color: rgba(191, 219, 254, 0.4); color: #fff; }
 .wsv-topbar-print-dot {
     position: absolute;
     top: 6px;

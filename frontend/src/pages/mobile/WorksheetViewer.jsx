@@ -1109,23 +1109,6 @@ export default function WorksheetViewer() {
                         {detail.dueTime ? ` ${detail.dueTime}` : ''}
                     </div>
                 )}
-                {pageIsLandscape && (
-                    <button
-                        type="button"
-                        className={`wsv-topbar-print wsv-topbar-rotate${autoRotate ? ' is-on' : ''}`}
-                        onClick={toggleAutoRotate}
-                        onTouchEnd={tapHandler(toggleAutoRotate)}
-                        aria-label={autoRotate ? '가로 지시서 돌려 보기 끄기' : '가로 지시서 돌려 보기 켜기'}
-                        title={autoRotate
-                            ? '돌려 보기 켜짐 — 폰을 옆으로 돌려 크게 봐요 (누르면 끔)'
-                            : '돌려 보기 — 가로 지시서를 90° 돌려 화면 가득 (폰을 옆으로 돌려서 봄)'}
-                    >
-                        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                            <path d="M15.5 8.5A6 6 0 1 0 16 12" />
-                            <path d="M16 4.5v4h-4" />
-                        </svg>
-                    </button>
-                )}
                 <button
                     type="button"
                     className={`wsv-topbar-print${printPending ? ' is-pending' : ''}`}
@@ -1274,7 +1257,7 @@ export default function WorksheetViewer() {
                                        'wsv-action-camera', 'wsv-action-gallery',
                                        'wsv-action-complete', 'wsv-action-completed',
                                        'wsv-action-icon', 'wsv-action-text',
-                                       'wsv-action-badge', 'wsv-pager-btn'],
+                                       'wsv-action-badge', 'wsv-pager-btn', 'wsv-rotate-fab', 'wsv-rotate-fab-text'],
                         }}
                     >
                         <TransformComponent
@@ -1347,6 +1330,24 @@ export default function WorksheetViewer() {
                   </>
                 )}
                 {pdfError && <div className="wsv-msg error">{pdfError}</div>}
+
+                {/* 가로 지시서 돌려 보기 — 상단바 버튼들과 떨어진 지시서 칸 오른쪽 위에 크게(잘못 눌림 방지, 사용자 2026-12-18). */}
+                {pageIsLandscape && (
+                    <button
+                        type="button"
+                        className={`wsv-rotate-fab${autoRotate ? ' is-on' : ''}`}
+                        onClick={(e) => { e.stopPropagation(); toggleAutoRotate(); }}
+                        onTouchEnd={(e) => { e.preventDefault(); e.stopPropagation(); toggleAutoRotate(); }}
+                        aria-pressed={autoRotate}
+                        aria-label={autoRotate ? '가로 지시서 돌려 보기 끄기' : '가로 지시서 돌려 보기 켜기'}
+                    >
+                        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <path d="M15.5 8.5A6 6 0 1 0 16 12" />
+                            <path d="M16 4.5v4h-4" />
+                        </svg>
+                        <span className="wsv-rotate-fab-text">{autoRotate ? '원래대로' : '돌려 보기'}</span>
+                    </button>
+                )}
 
                 {numPages > 1 && (
                     <div
