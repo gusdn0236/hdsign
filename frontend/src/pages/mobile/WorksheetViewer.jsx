@@ -77,6 +77,8 @@ const PDF_RENDER_FALLBACK_FACTORS = [1, 0.7, 0.5, 0.35];
 // 안 띄워 기존 베이스 렌더가 유지되므로 절대 깨지지 않는다(점진적 향상).
 const OVERLAY_DPR_CAP = 3; // 화면 크기 캔버스라 3이면 충분(메모리 안전)
 const OVERLAY_MIN_SCALE = 1.05; // 이 배율 초과부터 오버레이 표시(1x 부근은 베이스로 충분)
+// 제스처 멈춘 뒤 오버레이 그리기까지 대기 — 연속 터치 중엔 안 그려 터치가 안 끊기게.
+const OVERLAY_SETTLE_MS = LOW_END_DEVICE ? 450 : 150;
 
 const AUTO_ROTATE_KEY = 'hd_ws_auto_rotate';
 
@@ -168,6 +170,7 @@ export default function WorksheetViewer() {
     const finalRotationRef = useRef(0); // 베이스와 동일한 최종 회전값
     const overlayTaskRef = useRef(null); // 진행 중 render task(새 요청 시 취소)
     const overlayRafRef = useRef(0);
+    const overlayDelayRef = useRef(0);
     const [overlayOn, setOverlayOn] = useState(false);
 
     // 업로드된 증거사진 목록 — [사진보기] 시트 + 라이트박스 + 카톡 공유에 사용.
@@ -755,11 +758,17 @@ export default function WorksheetViewer() {
             try { overlayTaskRef.current.cancel(); } catch { /* noop */ }
             overlayTaskRef.current = null;
         }
+        // pdf.js 는 그리기 전에 캔버스 '전체'를 흰색으로 칠한다(beginDrawing) — 오버레이는 화면 크기라
+        // 확대 후 손을 떼면 페이지 밖까지 하얗게 덮였다(사용자 2026-12-18). 종이 자리만 직접 흰색으로
+        // 칠하고 pdf.js 배경은 투명으로 → 페이지 밖은 그대로 검정 배경.
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(tx, ty, viewport.width, viewport.height);
         try {
             const task = page.render({
                 canvasContext: ctx,
                 viewport,
                 transform: [1, 0, 0, 1, tx, ty],
+                background: 'rgba(0, 0, 0, 0)',
             });
             overlayTaskRef.current = task;
             task.promise.then(
@@ -771,16 +780,32 @@ export default function WorksheetViewer() {
         }
     }, []);
 
-    // 제스처가 멈춘 뒤 레이아웃이 확정되도록 rAF 후 렌더.
+    // 제스처가 멈춘 뒤 잠깐 기다렸다가(연속 터치면 안 그림) 레이아웃이 확정되도록 rAF 후 렌더.
+    // 저사양 기기는 더 오래 기다림 — 연달아 끌 때마다 그리기가 시작돼 터치와 겹치며 버벅이던 것(사용자 2026-12-18).
+    const cancelOverlay = useCallback(() => {
+        if (overlayDelayRef.current) { clearTimeout(overlayDelayRef.current); overlayDelayRef.current = 0; }
+        if (overlayRafRef.current) { cancelAnimationFrame(overlayRafRef.current); overlayRafRef.current = 0; }
+        if (overlayTaskRef.current) {
+            try { overlayTaskRef.current.cancel(); } catch { /* noop */ }
+            overlayTaskRef.current = null;
+        }
+        setOverlayOn(false);
+    }, []);
+
     const scheduleOverlay = useCallback(() => {
+        if (overlayDelayRef.current) clearTimeout(overlayDelayRef.current);
         if (overlayRafRef.current) cancelAnimationFrame(overlayRafRef.current);
-        overlayRafRef.current = requestAnimationFrame(() => {
-            overlayRafRef.current = 0;
-            renderDetailOverlay();
-        });
+        overlayDelayRef.current = setTimeout(() => {
+            overlayDelayRef.current = 0;
+            overlayRafRef.current = requestAnimationFrame(() => {
+                overlayRafRef.current = 0;
+                renderDetailOverlay();
+            });
+        }, OVERLAY_SETTLE_MS);
     }, [renderDetailOverlay]);
 
     useEffect(() => () => {
+        if (overlayDelayRef.current) clearTimeout(overlayDelayRef.current);
         if (overlayRafRef.current) cancelAnimationFrame(overlayRafRef.current);
         if (overlayTaskRef.current) {
             try { overlayTaskRef.current.cancel(); } catch { /* noop */ }
@@ -1210,7 +1235,7 @@ export default function WorksheetViewer() {
                         }}
                         onPinchStart={(ref) => {
                             currentScaleRef.current = ref?.state?.scale ?? currentScaleRef.current;
-                            setOverlayOn(false); // 제스처 중엔 베이스(부드러운 CSS 확대)만 보여줌
+                            cancelOverlay(); // 제스처 중엔 베이스(부드러운 CSS 확대)만 + 그리던 오버레이 즉시 중단
                         }}
                         onPinchStop={(ref) => {
                             // 핀치(두 손가락) 줌은 onZoomStop 이 아니라 여기서 끝난다 — 손 떼면 오버레이 재렌더.
@@ -1219,8 +1244,8 @@ export default function WorksheetViewer() {
                             if (nextScale > OVERLAY_MIN_SCALE) scheduleOverlay();
                             else setOverlayOn(false);
                         }}
-                        onZoomStart={() => setOverlayOn(false)}
-                        onPanningStart={() => setOverlayOn(false)}
+                        onZoomStart={cancelOverlay}
+                        onPanningStart={cancelOverlay}
                         onZoomStop={(ref) => {
                             const nextScale = ref?.state?.scale ?? currentScaleRef.current;
                             currentScaleRef.current = nextScale;
