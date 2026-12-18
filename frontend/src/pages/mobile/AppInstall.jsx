@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import QRCode from 'qrcode';
 import { canInstallApp, detectBrowser, installApp, isAppAlreadyInstalled, isInstalledApp, onInstallAvailable } from '../../utils/appInstall.js';
+import { exitKioskFullscreenTemporarily } from '../../utils/kioskFullscreen.js';
 import './AppInstall.css';
 
 /**
@@ -37,6 +38,8 @@ export default function AppInstall() {
     const installUrl = `${window.location.origin}/m/install`;
 
     useEffect(() => onInstallAvailable(() => setCanInstall(canInstallApp())), []);
+    // 전체화면이면 풀기 — 메뉴(⋮·공유)를 눌러야 설치할 수 있어서
+    useEffect(() => { exitKioskFullscreenTemporarily(); }, []);
     useEffect(() => {
         if (installed || !env.isAndroid) return;
         let alive = true;

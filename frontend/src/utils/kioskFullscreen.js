@@ -88,6 +88,16 @@ const listeners = new Set();
 function emit() { listeners.forEach((fn) => fn()); }
 
 // 버튼 클릭 안에서 불러야 바로 켜진다.
+// 전체화면만 잠깐 풀기(저장된 켜짐 설정은 그대로 — 목록으로 돌아가 터치하면 다시 켜짐)
+export function exitKioskFullscreenTemporarily() {
+    try {
+        if (typeof document !== 'undefined' && document.fullscreenElement) {
+            const p = document.exitFullscreen();
+            if (p && typeof p.catch === 'function') p.catch(() => {});
+        }
+    } catch { /* 무시 */ }
+}
+
 export function setKioskFullscreen(on) {
     try { localStorage.setItem(KEY, on ? '1' : '0'); } catch { /* 무시 */ }
     if (!on) {
@@ -132,6 +142,8 @@ export function installKioskFullscreen() {
     const onTap = () => {
         if (!isKioskFullscreen()) return;
         if (!window.location.pathname.startsWith('/m/')) return;
+        // 앱 설치 안내에선 다시 켜지 않음 — 브라우저 메뉴(오른쪽 위 ⋮)를 눌러야 하니까(2026-12-18 사용자)
+        if (window.location.pathname.startsWith('/m/install')) return;
         enter();
     };
     document.addEventListener('touchend', onTap, { capture: true, passive: true });
