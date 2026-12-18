@@ -6,6 +6,7 @@ import { getStoredWorker, setStoredWorker } from '../../data/workerStorage.js';
 import { applyPushMode, getStoredPushMode, isPushSupported } from '../../utils/push.js';
 import { rememberAllListItems } from './pdfPrefetch.js';
 import { fetchCompletedPages, fetchCompletedPage, appendUnique } from '../../utils/completedPages.js';
+import { canKioskFullscreen, isKioskFullscreen, setKioskFullscreen } from '../../utils/kioskFullscreen.js';
 import './WorksheetList.css';
 
 const BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8080';
@@ -161,6 +162,8 @@ export default function WorksheetList() {
     const doneSentinelRef = useRef(null);
     const [loading, setLoading] = useState(() => !worksheetListSnapshot.items);
     const [refreshing, setRefreshing] = useState(false);
+    // 책상 태블릿용 전체화면(상태바·아래 버튼바 숨김) — 기기별 기억
+    const [kioskFs, setKioskFs] = useState(() => isKioskFullscreen());
     const [error, setError] = useState('');
     const [dateFilter, setDateFilter] = useState(() => worksheetListSnapshot.dateFilter); // 'today' | '3days' | 'all'
     const [companyFilter, setCompanyFilter] = useState(() => worksheetListSnapshot.companyFilter);
@@ -512,6 +515,27 @@ export default function WorksheetList() {
             <header className="ws-list-header">
                 <div className="ws-list-title-row">
                     <h1 className="ws-list-title">작업 지시서</h1>
+                    <div className="ws-title-actions">
+                    {canKioskFullscreen() && (
+                        <button
+                            type="button"
+                            className={`ws-refresh-btn ws-fs-btn${kioskFs ? ' is-on' : ''}`}
+                            onClick={() => {
+                                const next = !kioskFs;
+                                setKioskFs(next);
+                                setKioskFullscreen(next);
+                            }}
+                            aria-pressed={kioskFs}
+                            aria-label={kioskFs ? '전체화면 끄기' : '전체화면 켜기'}
+                        >
+                            <span className="ws-refresh-icon" aria-hidden="true">
+                                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                                    <path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10" />
+                                </svg>
+                            </span>
+                            <span>전체화면</span>
+                        </button>
+                    )}
                     <button
                         type="button"
                         className={`ws-refresh-btn ${refreshing ? 'spinning' : ''}`}
@@ -533,6 +557,7 @@ export default function WorksheetList() {
                         </span>
                         <span>{refreshing ? '갱신 중…' : '새로고침'}</span>
                     </button>
+                    </div>
                 </div>
 
                 <div className="ws-personal-row">

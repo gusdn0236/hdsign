@@ -1094,6 +1094,7 @@ export default function WorksheetViewer() {
                     <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                         <path d="M12.5 4.5L7 10l5.5 5.5" />
                     </svg>
+                    <span className="wsv-back-text">목록</span>
                 </Link>
                 <div className="wsv-topbar-text">
                     <div className="wsv-topbar-company">

@@ -56,9 +56,12 @@ body:has(.wsv-page) {
     display: flex;
     align-items: center;
     justify-content: center;
-    width: 38px;
-    height: 38px;
-    border-radius: 10px;
+    gap: 4px;
+    /* 태블릿 책상용 — 기기 뒤로가기보다 크게 눌리도록 글자 붙인 큰 버튼 */
+    min-width: 76px;
+    height: 46px;
+    padding: 0 14px 0 8px;
+    border-radius: 12px;
     background: #27272a;
     color: #fafafa;
     border: none;
@@ -79,9 +82,15 @@ body:has(.wsv-page) {
     background: #3f3f46;
 }
 .wsv-back svg {
-    width: 20px;
-    height: 20px;
+    width: 24px;
+    height: 24px;
     display: block;
+}
+.wsv-back-text {
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    line-height: 1;
 }
 .wsv-topbar-text {
     flex: 1;

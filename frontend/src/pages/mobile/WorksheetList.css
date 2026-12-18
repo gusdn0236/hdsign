@@ -83,6 +83,16 @@
     -webkit-tap-highlight-color: transparent;
     transition: background 0.12s ease;
 }
+.ws-title-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+}
+.ws-fs-btn.is-on {
+    background: rgba(37, 99, 235, 0.9);
+    border-color: rgba(191, 219, 254, 0.4);
+}
 .ws-refresh-btn:active {
     background: rgba(255, 255, 255, 0.14);
 }
