@@ -1614,3 +1614,105 @@ body:has(.wsv-page) {
     text-align: center;
 }
 .wvp-toast.error { color: #fca5a5; }
+
+/* 태블릿 [회전] = 화면 전체 가로/세로 전환 — 아래 작은 글씨로 어느 쪽으로 도는지 */
+.wsv-rotate-fab-sub {
+    font-size: 12px;
+    font-weight: 600;
+    opacity: 0.75;
+    margin-left: -2px;
+}
+.wsv-rotate-fab--screen.is-on { background: rgba(24, 24, 27, 0.9); border-color: rgba(255, 255, 255, 0.16); color: #f4f4f5; }
+
+/* ================================================================
+   태블릿 가로 화면(2026-12-18) — 지시서는 왼쪽에 크게, 오른쪽 세로 패널에
+   진행 로드맵(위→아래) + [사진] + [작업완료]. 기기 자체가 회전하므로 CSS transform 없음.
+   ================================================================ */
+.wsv-land { --wsv-panel-w: clamp(260px, 26vw, 320px); }
+.wsv-land .wsv-stage,
+.wsv-land.wsv-has-progress .wsv-stage {
+    right: var(--wsv-panel-w);
+    bottom: max(0px, env(safe-area-inset-bottom));
+}
+.wsv-land .wsv-actionbar {
+    top: calc(49px + max(10px, env(safe-area-inset-top)));
+    left: auto;
+    right: 0;
+    width: var(--wsv-panel-w);
+    box-sizing: border-box;
+    grid-template-columns: 1fr;
+    grid-template-rows: minmax(0, 1fr) auto auto;
+    align-content: end;
+    gap: 10px;
+    padding: 12px 12px max(14px, env(safe-area-inset-bottom)) 12px;
+    padding-right: max(12px, env(safe-area-inset-right));
+    border-top: none;
+    border-left: 1px solid rgba(255, 255, 255, 0.07);
+    background: #1c1c1f;
+}
+.wsv-land .wsv-actionbar-hidden { transform: translateX(100%); }
+.wsv-land:not(.wsv-has-progress) .wsv-actionbar { grid-template-rows: auto auto; }
+.wsv-land .wsv-actionbar .wsv-action-btn {
+    height: 64px;
+    font-size: 17px;
+    border-radius: 14px;
+}
+.wsv-land .wsv-action-row > svg,
+.wsv-land .wsv-action-icon svg { width: 24px; height: 24px; }
+.wsv-land .wsv-toast { right: calc(var(--wsv-panel-w) + 12px); bottom: calc(20px + env(safe-area-inset-bottom)); }
+/* 전체화면 [‹ 목록]은 지시서 칸 왼쪽 아래 그대로 */
+
+/* 로드맵 — 가로 스크롤 줄 → 세로 단계 목록(점·선이 위에서 아래로) */
+.wsv-land .wvp {
+    grid-column: auto;
+    flex-direction: column;
+    height: auto;
+    min-height: 0;
+    margin: 0;
+    padding: 0 0 10px;
+    gap: 8px;
+}
+.wsv-land .wvp-count {
+    align-self: flex-start;
+    white-space: normal;
+    font-size: 13px;
+    padding: 2px 4px 0;
+}
+.wsv-land .wvp-count::before { content: '진행 '; color: #71717a; font-weight: 700; }
+.wsv-land .wvp-track {
+    flex-direction: column;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    padding: 0;
+}
+.wsv-land .wvp-step {
+    width: auto;
+    min-height: 48px;
+    flex-direction: row;
+    align-items: center;
+    gap: 12px;
+    padding: 0 6px;
+    text-align: left;
+    border-radius: 10px;
+}
+.wsv-land .wvp-step:active { background: rgba(255, 255, 255, 0.05); }
+.wsv-land .wvp-step::before {
+    top: auto;
+    bottom: 50%;
+    right: auto;
+    left: calc(6px + 13px - 1.5px);
+    width: 3px;
+    height: 100%;
+}
+.wsv-land .wvp-dot { flex: none; width: 26px; height: 26px; }
+.wsv-land .wvp-name {
+    flex: 1;
+    min-width: 0;
+    max-width: none;
+    margin-top: 0;
+    font-size: 15px;
+}
+.wsv-land .wvp-name em { font-size: 11px; }
+.wsv-land .wvp-time { min-height: 0; font-size: 13px; }
+.wsv-land .wvp-toast { bottom: auto; top: 8px; }

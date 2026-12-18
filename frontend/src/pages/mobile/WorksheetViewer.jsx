@@ -26,7 +26,9 @@ import {
 } from './pdfPrefetch.js';
 
 import pdfjsWorkerUrl from '../../utils/pdfWorkerSrc';
-import { isKioskFullscreen } from '../../utils/kioskFullscreen.js';
+import {
+    canLockOrientation, isKioskFullscreen, isTabletScreen, setKioskOrientation, useScreenOrientation,
+} from '../../utils/kioskFullscreen.js';
 pdfjs.GlobalWorkerOptions.workerSrc = pdfjsWorkerUrl;
 
 const BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8080';
@@ -127,7 +129,16 @@ export default function WorksheetViewer() {
     // 돌리지 않고 바로 읽게). 상단 [회전] 버튼으로 켜면 이 기기에 기억(localStorage).
     // 책상 태블릿(전체화면 켠 기기) — [‹ 목록]을 왼쪽 아래에 항상 떠 있게(거치형은 아래가 손에 가깝고 안정적)
     const [kioskMode] = useState(() => isKioskFullscreen());
+    // 태블릿(화면 짧은 변 600px+ 또는 책상 태블릿 담당) — [회전] = 지시서만 돌리지 않고 화면 전체를
+    // 가로/세로로 고정 전환(로드맵·작업완료 버튼까지 같이). 기기가 돌아가는 방식이라 버벅임 없음(2026-12-18).
+    const [tabletOrient] = useState(() => (
+        canLockOrientation() && (isTabletScreen() || isDeptTablet(getStoredWorker()))
+    ));
+    const { landscape: screenLandscape } = useScreenOrientation();
+    // 가로 화면 태블릿 = 지시서 왼쪽 크게 + 오른쪽 패널(로드맵·사진·작업완료)
+    const landLayout = (tabletOrient || isTabletScreen()) && screenLandscape;
     const [autoRotate, setAutoRotate] = useState(() => {
+        if (tabletOrient) return false; // 태블릿은 화면이 돌아가니 지시서 자체 회전은 안 씀
         try { return localStorage.getItem(AUTO_ROTATE_KEY) === '1'; } catch { return false; }
     });
     const autoRotateRef = useRef(autoRotate);
@@ -451,14 +462,22 @@ export default function WorksheetViewer() {
             });
         };
         measure();
-        const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
+        // 화면 회전 중엔 크기 변경이 여러 번 연달아 온다 — 멈춘 뒤 한 번만 재측정해 지시서를
+        // 한 번만 다시 그린다(매번 그리면 회전 때 버벅임).
+        let timer = 0;
+        const settle = () => {
+            clearTimeout(timer);
+            timer = setTimeout(measure, 90);
+        };
+        const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(settle) : null;
         if (observer && stageRef.current) observer.observe(stageRef.current);
-        window.addEventListener('resize', measure);
-        window.addEventListener('orientationchange', measure);
+        window.addEventListener('resize', settle);
+        window.addEventListener('orientationchange', settle);
         return () => {
+            clearTimeout(timer);
             observer?.disconnect();
-            window.removeEventListener('resize', measure);
-            window.removeEventListener('orientationchange', measure);
+            window.removeEventListener('resize', settle);
+            window.removeEventListener('orientationchange', settle);
         };
     }, []);
 
@@ -796,6 +815,33 @@ export default function WorksheetViewer() {
         setOverlayOn(false);
     }, []);
 
+    // 화면이 가로↔세로로 바뀌면 확대·고해상 덧그림은 버리고 새 방향 전체 보기로(재측정이 끝난 뒤).
+    const firstOrientRef = useRef(true);
+    useEffect(() => {
+        if (firstOrientRef.current) { firstOrientRef.current = false; return undefined; }
+        cancelOverlay();
+        currentScaleRef.current = 1;
+        const t = setTimeout(() => {
+            const api = transformRef.current;
+            api?.resetTransform?.(0);
+            api?.centerView?.(1, 0);
+        }, 160);
+        return () => clearTimeout(t);
+    }, [screenLandscape, cancelOverlay]);
+
+    // 태블릿 [회전] — 화면 전체를 가로/세로 고정 전환. 전체화면이 같이 켜진다(브라우저 규칙).
+    const toggleScreenOrientation = useCallback(() => {
+        const next = screenLandscape ? 'portrait' : 'landscape';
+        setKioskOrientation(next).then((ok) => {
+            if (!ok) {
+                showPrintToast({
+                    kind: 'error',
+                    text: '이 기기(브라우저)는 화면 방향 고정이 안 돼요 — 태블릿 자동회전을 켜고 직접 돌려 주세요.',
+                }, 5000);
+            }
+        });
+    }, [screenLandscape, showPrintToast]);
+
     const scheduleOverlay = useCallback(() => {
         if (overlayDelayRef.current) clearTimeout(overlayDelayRef.current);
         if (overlayRafRef.current) cancelAnimationFrame(overlayRafRef.current);
@@ -1078,7 +1124,7 @@ export default function WorksheetViewer() {
     const hasProgress = !!detail && !isArchived && stepsOf(detail).length > 0;
 
     return (
-        <div className={`wsv-page${hasProgress ? ' wsv-has-progress' : ''}${kioskMode ? ' wsv-kiosk' : ''}`}>
+        <div className={`wsv-page${hasProgress ? ' wsv-has-progress' : ''}${kioskMode ? ' wsv-kiosk' : ''}${landLayout ? ' wsv-land' : ''}`}>
             <header className={`wsv-topbar${chromeVisible ? '' : ' wsv-topbar-hidden'}`}>
                 {/* Link + onClick 조합:
                     - PWA standalone 에서 평범한 <a href> 는 외부 사파리로 빠져나가는 케이스가
@@ -1262,7 +1308,7 @@ export default function WorksheetViewer() {
                                        'wsv-action-camera', 'wsv-action-gallery',
                                        'wsv-action-complete', 'wsv-action-completed',
                                        'wsv-action-icon', 'wsv-action-text',
-                                       'wsv-action-badge', 'wsv-pager-btn', 'wsv-rotate-fab', 'wsv-rotate-fab-text',
+                                       'wsv-action-badge', 'wsv-pager-btn', 'wsv-rotate-fab', 'wsv-rotate-fab-text', 'wsv-rotate-fab-sub',
                                        'wsv-back-fab', 'wsv-back-fab-text'],
                         }}
                     >
@@ -1338,7 +1384,22 @@ export default function WorksheetViewer() {
                 {pdfError && <div className="wsv-msg error">{pdfError}</div>}
 
                 {/* 가로 지시서 돌려 보기 — 상단바 버튼들과 떨어진 지시서 칸 오른쪽 위에 크게(잘못 눌림 방지, 사용자 2026-12-18). */}
-                {pageIsLandscape && (
+                {tabletOrient ? (
+                    <button
+                        type="button"
+                        className={`wsv-rotate-fab wsv-rotate-fab--screen${screenLandscape ? ' is-on' : ''}`}
+                        onClick={(e) => { e.stopPropagation(); toggleScreenOrientation(); }}
+                        onTouchEnd={(e) => { e.preventDefault(); e.stopPropagation(); toggleScreenOrientation(); }}
+                        aria-label={screenLandscape ? '세로 화면으로 회전' : '가로 화면으로 회전'}
+                    >
+                        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <path d="M15.5 8.5A6 6 0 1 0 16 12" />
+                            <path d="M16 4.5v4h-4" />
+                        </svg>
+                        <span className="wsv-rotate-fab-text">회전</span>
+                        <span className="wsv-rotate-fab-sub">{screenLandscape ? '세로로' : '가로로'}</span>
+                    </button>
+                ) : pageIsLandscape && (
                     <button
                         type="button"
                         className={`wsv-rotate-fab${autoRotate ? ' is-on' : ''}`}

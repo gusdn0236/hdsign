@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import WorksheetThumbnail from '../../components/common/WorksheetThumbnail.jsx';
-import { ALL_WORKERS, DEPT_TABLETS, matchesWorker, isDoneFor } from '../../data/workers.js';
+import { ALL_WORKERS, DEPT_TABLETS, matchesWorker, isDoneFor, isDeptTablet } from '../../data/workers.js';
 import { getStoredWorker, setStoredWorker } from '../../data/workerStorage.js';
 import { applyPushMode, getStoredPushMode, isPushSupported } from '../../utils/push.js';
 import { rememberAllListItems } from './pdfPrefetch.js';
 import { fetchCompletedPages, fetchCompletedPage, appendUnique } from '../../utils/completedPages.js';
-import { canKioskFullscreen, isKioskFullscreen, setKioskFullscreen } from '../../utils/kioskFullscreen.js';
+import {
+    canKioskFullscreen, canLockOrientation, isTabletScreen, setKioskFullscreen, setKioskOrientation, useScreenOrientation,
+} from '../../utils/kioskFullscreen.js';
 import './WorksheetList.css';
 
 const BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8080';
@@ -163,7 +165,9 @@ export default function WorksheetList() {
     const [loading, setLoading] = useState(() => !worksheetListSnapshot.items);
     const [refreshing, setRefreshing] = useState(false);
     // 책상 태블릿용 전체화면(상태바·아래 버튼바 숨김) — 기기별 기억
-    const [kioskFs, setKioskFs] = useState(() => isKioskFullscreen());
+    // 가로/세로 고정(태블릿만) — 화면 방향을 기기 차원에서 고정. lockMode='' 면 기기 자동회전.
+    const { landscape, lockMode, kioskOn: kioskFs } = useScreenOrientation();
+    const [orientMsg, setOrientMsg] = useState('');
     const [error, setError] = useState('');
     const [dateFilter, setDateFilter] = useState(() => worksheetListSnapshot.dateFilter); // 'today' | '3days' | 'all'
     const [companyFilter, setCompanyFilter] = useState(() => worksheetListSnapshot.companyFilter);
@@ -193,6 +197,23 @@ export default function WorksheetList() {
     const aliveRef = useRef(true);
 
     const myWorker = worker.trim();
+    const isTablet = isTabletScreen() || isDeptTablet(myWorker);
+    const showOrient = isTablet && canLockOrientation();
+    const landLayout = isTablet && landscape;
+
+    // 같은 버튼 한 번 더 = 고정 풀기(기기 자동회전).
+    const pickOrientation = (mode) => {
+        const next = lockMode === mode ? '' : mode;
+        setOrientMsg('');
+        setKioskOrientation(next).then((ok) => {
+            if (!ok && next) setOrientMsg('이 기기(브라우저)는 화면 방향 고정이 안 돼요 — 태블릿 자동회전을 켜고 직접 돌려 주세요.');
+        });
+    };
+    useEffect(() => {
+        if (!orientMsg) return undefined;
+        const t = setTimeout(() => setOrientMsg(''), 5000);
+        return () => clearTimeout(t);
+    }, [orientMsg]);
 
     useEffect(() => {
         worksheetListSnapshot = {
@@ -511,7 +532,7 @@ export default function WorksheetList() {
     const searchOpen = searchFocused || companySearch.trim().length > 0;
 
     return (
-        <div className="ws-list-page">
+        <div className={`ws-list-page${landLayout ? ' ws-land' : ''}`}>
             <header className="ws-list-header">
                 <div className="ws-list-title-row">
                     <h1 className="ws-list-title">작업 지시서</h1>
@@ -520,11 +541,7 @@ export default function WorksheetList() {
                         <button
                             type="button"
                             className={`ws-refresh-btn ws-fs-btn${kioskFs ? ' is-on' : ''}`}
-                            onClick={() => {
-                                const next = !kioskFs;
-                                setKioskFs(next);
-                                setKioskFullscreen(next);
-                            }}
+                            onClick={() => setKioskFullscreen(!kioskFs)}
                             aria-pressed={kioskFs}
                             aria-label={kioskFs ? '전체화면 끄기' : '전체화면 켜기'}
                         >
@@ -535,6 +552,34 @@ export default function WorksheetList() {
                             </span>
                             <span>전체화면</span>
                         </button>
+                    )}
+                    {showOrient && (
+                        <div className="ws-orient-seg" role="group" aria-label="화면 방향 고정">
+                            <button
+                                type="button"
+                                className={`ws-orient-btn${lockMode === 'landscape' ? ' is-on' : ''}`}
+                                onClick={() => pickOrientation('landscape')}
+                                aria-pressed={lockMode === 'landscape'}
+                                title={lockMode === 'landscape' ? '한 번 더 누르면 고정 풀림' : '가로 화면으로 고정'}
+                            >
+                                <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
+                                    <rect x="2.5" y="5.5" width="15" height="9" rx="1.8" />
+                                </svg>
+                                <span>가로</span>
+                            </button>
+                            <button
+                                type="button"
+                                className={`ws-orient-btn${lockMode === 'portrait' ? ' is-on' : ''}`}
+                                onClick={() => pickOrientation('portrait')}
+                                aria-pressed={lockMode === 'portrait'}
+                                title={lockMode === 'portrait' ? '한 번 더 누르면 고정 풀림' : '세로 화면으로 고정'}
+                            >
+                                <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
+                                    <rect x="5.5" y="2.5" width="9" height="15" rx="1.8" />
+                                </svg>
+                                <span>세로</span>
+                            </button>
+                        </div>
                     )}
                     <button
                         type="button"
@@ -749,6 +794,10 @@ export default function WorksheetList() {
                     </button>
                     <span className="ws-load-more-hint">최근 {donePages * 30}일치 표시 중</span>
                 </div>
+            )}
+
+            {orientMsg && (
+                <div className="ws-orient-toast" role="status" onClick={() => setOrientMsg('')}>{orientMsg}</div>
             )}
 
             {showWorkerModal && (
