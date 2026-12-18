@@ -3181,13 +3181,55 @@ def _set_default_printer(name: str) -> bool:
         return False
 
 
+def web_upload_enabled() -> bool:
+    """이 PC 에서 'FlexSign 인쇄 → 웹 반영(웹작업 창)' 을 쓰는지. PC별 state/config.json
+    의 web_upload_enabled(기본 켜짐). 끄면 기본 프린터를 PDF24 로 안 바꾸고, printed/ 에
+    PDF 가 떨어져도 웹작업 창을 안 띄운다 — 작업완료 알림만 받는 PC 용(사용자 2026-12-18)."""
+    return _load_config().get("web_upload_enabled", True) is not False
+
+
+def set_web_upload_enabled(enabled: bool) -> bool:
+    """[개발자 ▾ → 인쇄하면 웹 반영] 켜기/끄기. 끄면 바로 원래 기본 프린터로 되돌리고,
+    켜면 바로 PDF24 로 전환한다(워처 재시작 불필요)."""
+    cfg = _load_config()
+    cfg["web_upload_enabled"] = bool(enabled)
+    if not _save_config(cfg):
+        return False
+    if enabled:
+        ui_log("인쇄하면 웹 반영: 켜짐 — 기본 프린터를 PDF24 로 전환")
+        switch_default_to_pdf24()
+    else:
+        ui_log("인쇄하면 웹 반영: 꺼짐 — 플렉사인 인쇄는 고른 프린터로 바로 나갑니다")
+        _restore_printer_for_web_off()
+    return True
+
+
+def _restore_printer_for_web_off() -> None:
+    """웹 반영 끔 — 보관해 둔 원래 기본 프린터로 복구. 보관값이 없는데 지금 기본이 PDF24
+    (예: 예전 워처가 비정상 종료돼 PDF24 로 남음)면 종이 프린터(삼성)로 돌린다."""
+    global _saved_default_printer
+    with _printer_lock:
+        target = _saved_default_printer
+        _saved_default_printer = None
+        if not target and _get_default_printer() == PDF24_PRINTER_NAME:
+            target = resolve_paper_printer()
+            if not target:
+                ui_log("⚠ 기본 프린터가 PDF24 로 남아 있어요 — 제어판에서 쓰실 프린터를 기본으로 지정해 주세요")
+                return
+        if target and _set_default_printer(target):
+            ui_log(f"기본 프린터 복구: → {target}")
+
+
 def switch_default_to_pdf24() -> None:
     """시스템 기본 프린터를 PDF24 로 전환 — 워처 실행 동안 계속 유지.
     이전 기본 프린터를 _saved_default_printer 에 보관해 워처 종료 시 on_close 에서 복구.
     이미 PDF24 로 되어 있으면 무동작. PDF24 가 시스템에 없으면 명확한 경고 로그.
     종이 인쇄(print_pdf_to_paper)는 시스템 기본과 무관하게 삼성으로 직접 가므로
-    PDF24 가 상시 기본이어도 종이 출력에 영향 없음."""
+    PDF24 가 상시 기본이어도 종이 출력에 영향 없음.
+    이 PC 가 '인쇄하면 웹 반영' 을 꺼뒀으면 무동작."""
     global _saved_default_printer
+    if not web_upload_enabled():
+        return
     with _printer_lock:
         current = _get_default_printer()
         if not current:
@@ -7427,6 +7469,9 @@ class PrintedPdfHandler(FileSystemEventHandler):
             return
         if src.parent != PRINTED_PDF_DIR:
             return
+        if not web_upload_enabled():
+            ui_log(f"인쇄하면 웹 반영 꺼짐 — 웹작업 창 생략: {src.name}")
+            return
         threading.Thread(target=_process_printed_pdf, args=(src,), daemon=True).start()
 
     def on_created(self, event):
@@ -9633,6 +9678,18 @@ class App(tk.Tk):
         dev_menu.add_command(label="거래처 폴더 동기화", command=trigger_folder_sync_async)
         dev_menu.add_command(label="추적 폴더 변경", command=change_tracked_folder_async)
         dev_menu.add_command(label="FlexSign 위치 지정", command=change_flexsign_path_async)
+        # 인쇄하면 웹 반영 켜기/끄기(사용자 2026-12-18) — 작업완료 알림만 받는 PC 는 끄면
+        # 플렉사인 인쇄가 PDF24/웹작업 창 없이 고른 프린터로 바로 나간다. PC별 저장.
+        dev_menu.add_separator()
+        self._web_upload_var = tk.BooleanVar(value=web_upload_enabled())
+
+        def _toggle_web_upload():
+            want = bool(self._web_upload_var.get())
+            if not set_web_upload_enabled(want):
+                self._web_upload_var.set(not want)
+
+        dev_menu.add_checkbutton(label="인쇄하면 웹 반영 (끄면 프린터로 바로 인쇄)",
+                                 variable=self._web_upload_var, command=_toggle_web_upload)
         # QR 코드 만들기 — 메인에서 뺌(사용자 2026-11-26). 인쇄 때 QR 없으면 같은 창이 자동으로 뜸.
         dev_menu.add_separator()
         dev_menu.add_command(label="QR 코드 만들기", command=open_qr_create_dialog_async)
@@ -10764,7 +10821,12 @@ class App(tk.Tk):
             # 시스템 기본 프린터를 PDF24 로 전환 — 워처 실행 동안 유지.
             # FlexSign 에서 기존 지시서 열어 인쇄해도 자동으로 PDF24 로 가서
             # 매칭 다이얼로그가 뜨도록 보장. on_close 에서 원래 프린터로 복구.
-            switch_default_to_pdf24()
+            # 이 PC 가 '인쇄하면 웹 반영' 을 꺼뒀으면 오히려 PDF24 로 남아 있던 걸 되돌린다.
+            if web_upload_enabled():
+                switch_default_to_pdf24()
+            else:
+                ui_log("인쇄하면 웹 반영: 꺼짐(이 PC) — 작업완료 알림만 받습니다")
+                _restore_printer_for_web_off()
 
         threading.Thread(target=_run, daemon=True).start()
 
