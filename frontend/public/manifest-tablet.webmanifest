@@ -1,0 +1,17 @@
+{
+  "id": "/m/worksheets?app=tablet",
+  "name": "HD사인 작업 태블릿",
+  "short_name": "HD 태블릿",
+  "description": "HD사인 책상 태블릿 — 처음부터 전체화면",
+  "start_url": "/m/worksheets?app=tablet",
+  "scope": "/m/",
+  "display": "fullscreen",
+  "orientation": "any",
+  "background_color": "#18181b",
+  "theme_color": "#18181b",
+  "lang": "ko-KR",
+  "icons": [
+    { "src": "/favicon-192x192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/apple-touch-icon.png", "sizes": "180x180", "type": "image/png", "purpose": "any" }
+  ]
+}

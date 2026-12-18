@@ -7,7 +7,7 @@ import { applyPushMode, getStoredPushMode, isPushSupported } from '../../utils/p
 import { rememberAllListItems } from './pdfPrefetch.js';
 import { fetchCompletedPages, fetchCompletedPage, appendUnique } from '../../utils/completedPages.js';
 import {
-    canKioskFullscreen, isTabletScreen, setKioskFullscreen, useScreenOrientation,
+    canInstallTabletApp, canKioskFullscreen, installTabletApp, isTabletScreen, onInstallAvailable, setKioskFullscreen, useScreenOrientation,
 } from '../../utils/kioskFullscreen.js';
 import './WorksheetList.css';
 
@@ -167,6 +167,9 @@ export default function WorksheetList() {
     // 책상 태블릿용 전체화면(상태바·아래 버튼바 숨김) — 기기별 기억
     // 태블릿은 기기 자동회전으로 가로/세로 — 화면은 실제 방향만 따라감(회전 버튼 없음, 2026-12-18 사용자)
     const { landscape, kioskOn: kioskFs } = useScreenOrientation();
+    // 태블릿 앱 설치 — 브라우저 전체화면은 카메라·앨범 열 때마다 풀려서(크롬 규칙) 설치 앱(처음부터 전체화면)을 권함
+    const [canInstall, setCanInstall] = useState(() => canInstallTabletApp());
+    useEffect(() => onInstallAvailable(() => setCanInstall(canInstallTabletApp())), []);
     const [error, setError] = useState('');
     const [dateFilter, setDateFilter] = useState(() => worksheetListSnapshot.dateFilter); // 'today' | '3days' | 'all'
     const [companyFilter, setCompanyFilter] = useState(() => worksheetListSnapshot.companyFilter);
@@ -522,6 +525,21 @@ export default function WorksheetList() {
                 <div className="ws-list-title-row">
                     <h1 className="ws-list-title">작업 지시서</h1>
                     <div className="ws-title-actions">
+                    {canInstall && (
+                        <button
+                            type="button"
+                            className="ws-refresh-btn ws-fs-btn ws-install-btn"
+                            onClick={() => { installTabletApp().then(() => setCanInstall(canInstallTabletApp())); }}
+                            title="홈 화면에 'HD 태블릿' 앱 설치 — 처음부터 전체화면, 사진 찍어도 안 풀림"
+                        >
+                            <span className="ws-refresh-icon" aria-hidden="true">
+                                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                                    <path d="M8 2.5v7M5 6.8l3 3 3-3M3 12.5h10" />
+                                </svg>
+                            </span>
+                            <span>태블릿 앱 설치</span>
+                        </button>
+                    )}
                     {canKioskFullscreen() && (
                         <button
                             type="button"

@@ -89,6 +89,11 @@
     gap: 8px;
     flex-shrink: 0;
 }
+.ws-install-btn {
+    background: #2563eb !important;
+    border-color: #2563eb !important;
+    color: #fff !important;
+}
 .ws-fs-btn.is-on {
     background: rgba(37, 99, 235, 0.9);
     border-color: rgba(191, 219, 254, 0.4);

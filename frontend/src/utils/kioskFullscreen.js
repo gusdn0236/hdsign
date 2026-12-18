@@ -7,16 +7,59 @@
 // 브라우저 규칙상 방향 고정은 전체화면일 때만 되므로 고르면 전체화면도 같이 켠다.
 
 import { useEffect, useState } from 'react';
+import { getStoredWorker } from '../data/workerStorage.js';
+import { isDeptTablet } from '../data/workers.js';
 
 const KEY = 'hd_kiosk_fullscreen';
 const ORIENT_KEY = 'hd_kiosk_orient'; // 'landscape' | 'portrait' | '' (기기 자동회전)
 
+// 태블릿 앱(홈 화면에 설치, manifest-tablet display=fullscreen)으로 열렸나 — 이미 전체화면이라
+// 브라우저 전체화면(Fullscreen API)을 안 쓴다. 카메라·앨범 다녀와도 안 풀리고 '아래로 밀면 종료' 안내도 없음.
+export function isAppFullscreen() {
+    try { return typeof window !== 'undefined' && !!window.matchMedia?.('(display-mode: fullscreen)').matches; } catch { return false; }
+}
+
 export function canKioskFullscreen() {
     return typeof document !== 'undefined'
-        && typeof document.documentElement?.requestFullscreen === 'function';
+        && typeof document.documentElement?.requestFullscreen === 'function'
+        && !isAppFullscreen();
+}
+
+// 태블릿 앱 설치(2026-12-18 사용자 — 브라우저 전체화면은 카메라·앨범 열 때마다 풀리고 크롬 안내가 계속 뜸).
+// 태블릿이면 설치용 manifest 를 태블릿 앱(전체화면)으로 바꿔 끼우고, 크롬의 설치 신호를 잡아 둔다.
+let installEvt = null;
+const installListeners = new Set();
+export function canInstallTabletApp() { return !!installEvt && !isAppFullscreen(); }
+export function onInstallAvailable(fn) { installListeners.add(fn); return () => installListeners.delete(fn); }
+export async function installTabletApp() {
+    if (!installEvt) return false;
+    const e = installEvt;
+    installEvt = null;
+    installListeners.forEach((fn) => fn());
+    try {
+        await e.prompt();
+        const r = await e.userChoice;
+        return r?.outcome === 'accepted';
+    } catch { return false; }
+}
+function setupTabletManifest() {
+    if (typeof window === 'undefined') return;
+    if (!(isTabletScreen() || isDeptTablet(getStoredWorker()))) return;
+    const link = document.querySelector('link[rel="manifest"]');
+    if (link) link.setAttribute('href', '/manifest-tablet.webmanifest');
+    window.addEventListener('beforeinstallprompt', (e) => {
+        e.preventDefault();
+        installEvt = e;
+        installListeners.forEach((fn) => fn());
+    });
+    window.addEventListener('appinstalled', () => {
+        installEvt = null;
+        installListeners.forEach((fn) => fn());
+    });
 }
 
 export function isKioskFullscreen() {
+    if (isAppFullscreen()) return false; // 앱이 이미 전체화면 — 브라우저 전체화면 안 씀
     try { return localStorage.getItem(KEY) === '1'; } catch { return false; }
 }
 
@@ -100,6 +143,7 @@ export function setKioskOrientation(mode) {
 
 let installed = false;
 export function installKioskFullscreen() {
+    setupTabletManifest();
     if (installed || !canKioskFullscreen()) return;
     installed = true;
     // 회전 버튼 폐기(2026-12-18 사용자 — 태블릿 자동회전으로 충분). 예전에 고정해 둔 기기는 풀어 준다.
