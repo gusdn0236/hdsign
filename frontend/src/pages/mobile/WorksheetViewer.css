@@ -150,6 +150,8 @@ body:has(.wsv-page) {
 .wsv-topbar-print:disabled { opacity: 0.4; cursor: not-allowed; }
 .wsv-topbar-print.is-pending { background: rgba(59, 130, 246, 0.25); color: #bfdbfe; }
 .wsv-topbar-print svg { width: 20px; height: 20px; display: block; }
+/* 가로 지시서 돌려 보기 버튼 — 켜짐이면 파란 톤 */
+.wsv-topbar-rotate.is-on { background: rgba(59, 130, 246, 0.25); color: #bfdbfe; }
 .wsv-topbar-print-dot {
     position: absolute;
     top: 6px;

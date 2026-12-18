@@ -78,6 +78,8 @@ const PDF_RENDER_FALLBACK_FACTORS = [1, 0.7, 0.5, 0.35];
 const OVERLAY_DPR_CAP = 3; // 화면 크기 캔버스라 3이면 충분(메모리 안전)
 const OVERLAY_MIN_SCALE = 1.05; // 이 배율 초과부터 오버레이 표시(1x 부근은 베이스로 충분)
 
+const AUTO_ROTATE_KEY = 'hd_ws_auto_rotate';
+
 function getPdfQualityScale(scale) {
     const value = Number.isFinite(scale) ? Math.max(1, Math.min(PINCH_MAX_SCALE, scale)) : 1;
     return PDF_ZOOM_RENDER_STEPS.find((step) => value <= step) || PINCH_MAX_SCALE;
@@ -111,13 +113,20 @@ export default function WorksheetViewer() {
     const [pdfReady, setPdfReady] = useState(false);
     const [pdfError, setPdfError] = useState('');
     const [renderAttempt, setRenderAttempt] = useState(0);
-    // 가로형 PDF(/Rotate=90/270 또는 MediaBox 자체가 가로) 는 90° 추가 회전해
+    // [회전] 켜짐이면 가로형 PDF(/Rotate=90/270 또는 MediaBox 자체가 가로) 는 90° 추가 회전해
     // 화면을 portrait 으로 채워 글자를 크게 보여준다. 사용자는 폰을 좌측으로
     // 돌려서 읽으면 자연스럽게 landscape 로 보임. 0 = 회전 없음(=PDF 자체 /Rotate 사용).
     const [pageRotation, setPageRotation] = useState(0);
     // 썸네일 플레이스홀더가 PDF 와 같은 방향으로 보이도록, 뷰어가 가로 페이지에 추가로 주는
     // +90° 만 따로 보관(0 또는 90). 썸네일은 서버에서 /Rotate 적용해 렌더되므로 이 추가분만 필요.
     const [extraRotation, setExtraRotation] = useState(0);
+    // 가로 지시서 90° 자동 회전 — 기본 꺼짐(사용자 2026-12-18: 세로 거치대 태블릿·세로로 든 폰에서
+    // 돌리지 않고 바로 읽게). 상단 [회전] 버튼으로 켜면 이 기기에 기억(localStorage).
+    const [autoRotate, setAutoRotate] = useState(() => {
+        try { return localStorage.getItem(AUTO_ROTATE_KEY) === '1'; } catch { return false; }
+    });
+    const autoRotateRef = useRef(autoRotate);
+    const [pageIsLandscape, setPageIsLandscape] = useState(false);
 
     // 시트 (사진 큐가 있을 때 자동으로 열림 — 사용자가 직접 토글하진 않음)
     const [sheetOpen, setSheetOpen] = useState(false);
@@ -641,27 +650,28 @@ export default function WorksheetViewer() {
         setPdfError(err?.message || 'PDF 를 표시할 수 없습니다.');
     }, []);
 
-    const onPageLoad = useCallback((page) => {
-        // 오버레이 재렌더에 같은 페이지 객체를 재사용. 페이지가 바뀌면 오버레이는 숨겼다 다음 settle 에 재렌더.
-        pageProxyRef.current = page;
-        setOverlayOn(false);
+    // 페이지 방향 결정 — onPageLoad 와 [회전] 버튼이 같이 쓴다.
+    const applyPageRotation = useCallback((page, rotate) => {
+        if (!page) return;
         // page.rotate = PDF 자체 /Rotate 값. getViewport({scale:1}) 인자 생략 시
         // 이 값을 적용한 dim 을 돌려준다 (즉 사용자가 보는 자연 방향 기준).
         const naturalRotation = (page?.rotate ?? 0) % 360;
         const naturalVp = page.getViewport({ scale: 1 });
         if (!naturalVp?.width || !naturalVp?.height) return;
         const isLandscape = naturalVp.width > naturalVp.height;
+        setPageIsLandscape(isLandscape);
 
-        // 가로면 +90° 추가 — 스크린엔 portrait 으로 채워지고 사용자가 폰을
-        // 좌측으로 90° 기울이면 콘텐츠가 정방향으로 읽힌다.
-        const finalRotation = isLandscape
+        // 자동 회전 켜짐 + 가로면 +90° 추가 — 스크린엔 portrait 으로 채워지고 사용자가 폰을
+        // 좌측으로 90° 기울이면 콘텐츠가 정방향으로 읽힌다. 꺼짐(기본)이면 가로 그대로 폭에 맞춤.
+        const turn = rotate && isLandscape;
+        const finalRotation = turn
             ? (naturalRotation + 90) % 360
             : naturalRotation;
 
         finalRotationRef.current = finalRotation;
         setPageRotation((prev) => (prev === finalRotation ? prev : finalRotation));
-        // 썸네일 플레이스홀더에 줄 추가 회전 — 가로 페이지만 +90°.
-        setExtraRotation(isLandscape ? 90 : 0);
+        // 썸네일 플레이스홀더에 줄 추가 회전 — 돌릴 때만 +90°.
+        setExtraRotation(turn ? 90 : 0);
 
         // 비율은 우리가 실제 그릴 회전 기준으로 — landscape 를 추가 회전해
         // portrait 가 됐으면 그 portrait 의 width/height 로 계산해야 stage fit 이 맞다.
@@ -671,6 +681,30 @@ export default function WorksheetViewer() {
             Math.abs(currentRatio - nextRatio) > 0.001 ? nextRatio : currentRatio
         ));
     }, []);
+
+    const onPageLoad = useCallback((page) => {
+        // 오버레이 재렌더에 같은 페이지 객체를 재사용. 페이지가 바뀌면 오버레이는 숨겼다 다음 settle 에 재렌더.
+        pageProxyRef.current = page;
+        setOverlayOn(false);
+        applyPageRotation(page, autoRotateRef.current);
+    }, [applyPageRotation]);
+
+    // [회전] 버튼 — 가로 지시서 자동 회전 켜기/끄기. 이 기기에 기억하고 지금 페이지에 바로 적용.
+    const toggleAutoRotate = useCallback(() => {
+        const next = !autoRotateRef.current;
+        autoRotateRef.current = next;
+        setAutoRotate(next);
+        try { localStorage.setItem(AUTO_ROTATE_KEY, next ? '1' : '0'); } catch { /* noop */ }
+        setOverlayOn(false);
+        setQualityScale(1);
+        applyPageRotation(pageProxyRef.current, next);
+        // 확대해 둔 상태였어도 새 방향은 전체 보기로 시작.
+        requestAnimationFrame(() => {
+            const api = transformRef.current;
+            api?.resetTransform?.(0);
+            api?.centerView?.(1, 0);
+        });
+    }, [applyPageRotation]);
 
     // 캔버스 할당 실패/메모리 부족 등 렌더 단계 실패 — 다음 회차에 더 낮은 DPR 로
     // 자동 재시도. 마지막 폴백 단계까지 가도 안 되면 거기서 멈추고 그대로 둔다(무한루프 차단).
@@ -1050,6 +1084,23 @@ export default function WorksheetViewer() {
                         {detail.dueTime ? ` ${detail.dueTime}` : ''}
                     </div>
                 )}
+                {pageIsLandscape && (
+                    <button
+                        type="button"
+                        className={`wsv-topbar-print wsv-topbar-rotate${autoRotate ? ' is-on' : ''}`}
+                        onClick={toggleAutoRotate}
+                        onTouchEnd={tapHandler(toggleAutoRotate)}
+                        aria-label={autoRotate ? '가로 지시서 돌려 보기 끄기' : '가로 지시서 돌려 보기 켜기'}
+                        title={autoRotate
+                            ? '돌려 보기 켜짐 — 폰을 옆으로 돌려 크게 봐요 (누르면 끔)'
+                            : '돌려 보기 — 가로 지시서를 90° 돌려 화면 가득 (폰을 옆으로 돌려서 봄)'}
+                    >
+                        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <path d="M15.5 8.5A6 6 0 1 0 16 12" />
+                            <path d="M16 4.5v4h-4" />
+                        </svg>
+                    </button>
+                )}
                 <button
                     type="button"
                     className={`wsv-topbar-print${printPending ? ' is-pending' : ''}`}
@@ -1220,7 +1271,7 @@ export default function WorksheetViewer() {
                                         width={pageWidth}
                                         // Fast first render, then sharpen only to the zoom tier the user needs.
                                         devicePixelRatio={pdfDevicePixelRatio}
-                                        // 가로형 PDF 는 onPageLoad 에서 +90° 추가 회전 적용 → portrait 로 화면 채움.
+                                        // 가로형 PDF 는 [회전] 켜짐일 때만 +90° 추가 회전(기본은 가로 그대로 폭 맞춤).
                                         rotate={pageRotation}
                                         renderAnnotationLayer={false}
                                         renderTextLayer={false}
