@@ -34,6 +34,18 @@ export function isInstalledApp() {
     }
 }
 
+// 이 기기에 우리 앱이 이미 깔려 있나(브라우저로 열었을 때) — 갤럭시 크롬만 알 수 있음.
+// manifest 의 related_applications(webapp=자기 manifest 주소)가 있어야 동작. 모르면 false.
+export async function isAppAlreadyInstalled() {
+    try {
+        if (typeof navigator === 'undefined' || typeof navigator.getInstalledRelatedApps !== 'function') return false;
+        const apps = await navigator.getInstalledRelatedApps();
+        return Array.isArray(apps) && apps.length > 0;
+    } catch {
+        return false;
+    }
+}
+
 export function canInstallApp() {
     return !!installEvt && !isInstalledApp();
 }

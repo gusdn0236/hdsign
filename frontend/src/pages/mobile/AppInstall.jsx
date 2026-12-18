@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import QRCode from 'qrcode';
-import { canInstallApp, detectBrowser, installApp, isInstalledApp, onInstallAvailable } from '../../utils/appInstall.js';
+import { canInstallApp, detectBrowser, installApp, isAppAlreadyInstalled, isInstalledApp, onInstallAvailable } from '../../utils/appInstall.js';
 import './AppInstall.css';
 
 /**
@@ -33,9 +33,16 @@ export default function AppInstall() {
     const [result, setResult] = useState(''); // accepted | dismissed
     const [qr, setQr] = useState('');
     const [copied, setCopied] = useState(false);
+    const [already, setAlready] = useState(false); // 브라우저로 열었는데 앱이 이미 깔려 있음(갤럭시 크롬만 확인 가능)
     const installUrl = `${window.location.origin}/m/install`;
 
     useEffect(() => onInstallAvailable(() => setCanInstall(canInstallApp())), []);
+    useEffect(() => {
+        if (installed || !env.isAndroid) return;
+        let alive = true;
+        isAppAlreadyInstalled().then((v) => { if (alive) setAlready(v); });
+        return () => { alive = false; };
+    }, [env.isAndroid, installed]);
     useEffect(() => {
         const t = setTimeout(() => setWaited(true), 3500);
         return () => clearTimeout(t);
@@ -107,6 +114,15 @@ export default function AppInstall() {
                 </ol>
             </>
         );
+    } else if (already && result !== 'accepted') {
+        body = (
+            <>
+                <div className="ai-big">✅</div>
+                <h2>이미 설치돼 있어요</h2>
+                <p className="ai-sub">홈 화면의 <b>HD사인</b> 아이콘으로 열어 주세요. 지금은 브라우저로 열려 있어요.</p>
+                <p className="ai-old">예전에 만든 바로가기 아이콘이 따로 있으면 (같은 아이콘이 2개면) <b>길게 눌러 삭제</b>해 주세요. 새 아이콘만 쓰면 돼요.</p>
+            </>
+        );
     } else if (env.isIOS) {
         body = (
             <>
@@ -129,6 +145,7 @@ export default function AppInstall() {
                     </li>
                 </ol>
                 <p className="ai-done">홈 화면에 생긴 <b>HD사인</b> 아이콘으로 열면 끝!</p>
+                <p className="ai-old">예전에 추가한 <b>HD사인</b> 아이콘이 있었으면 <b>길게 눌러 삭제</b>해 주세요. 새 아이콘으로 처음 열면 이름 고르기·알림 허용을 한 번 다시 해요.</p>
                 {env.isIOSChrome && <p className="ai-sub">크롬에서도 돼요. 안 되면 사파리로 이 링크를 열어 주세요.</p>}
                 <div className="ai-arrow" aria-hidden="true">⬇</div>
             </>
@@ -138,7 +155,8 @@ export default function AppInstall() {
             <>
                 <div className="ai-big">🎉</div>
                 <h2>설치됐어요!</h2>
-                <p className="ai-sub">홈 화면에 생긴 <b>HD사인</b> 아이콘으로 열어 주세요. 처음 열면 이름을 골라요.</p>
+                <p className="ai-sub">홈 화면에 생긴 <b>HD사인</b> 아이콘으로 열어 주세요.</p>
+                <p className="ai-old">예전에 만든 <b>HD사인</b> 아이콘(바로가기)이 홈 화면에 있으면 <b>길게 눌러 삭제</b>해 주세요. 새 아이콘만 쓰면 돼요.</p>
             </>
         );
     } else if (canInstall) {

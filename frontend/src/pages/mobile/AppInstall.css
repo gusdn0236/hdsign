@@ -101,6 +101,17 @@
 }
 .ai-ic svg { width: 24px; height: 24px; }
 .ai-ic-text { font-size: 13px; font-weight: 900; width: auto; padding: 0 8px; }
+.ai-old {
+    margin: 12px 0 0;
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: #fffbeb;
+    border: 1px solid #fde68a;
+    font-size: 13.5px;
+    line-height: 1.5;
+    color: #78350f;
+    text-align: left;
+}
 .ai-done { margin: 12px 0 0; font-size: 16px; font-weight: 800; }
 .ai-arrow {
     margin-top: 10px;
