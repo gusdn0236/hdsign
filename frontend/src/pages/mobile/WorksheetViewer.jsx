@@ -1339,13 +1339,13 @@ export default function WorksheetViewer() {
                         onClick={(e) => { e.stopPropagation(); toggleAutoRotate(); }}
                         onTouchEnd={(e) => { e.preventDefault(); e.stopPropagation(); toggleAutoRotate(); }}
                         aria-pressed={autoRotate}
-                        aria-label={autoRotate ? '가로 지시서 돌려 보기 끄기' : '가로 지시서 돌려 보기 켜기'}
+                        aria-label={autoRotate ? '가로 지시서 회전 끄기' : '가로 지시서 회전 켜기'}
                     >
                         <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                             <path d="M15.5 8.5A6 6 0 1 0 16 12" />
                             <path d="M16 4.5v4h-4" />
                         </svg>
-                        <span className="wsv-rotate-fab-text">{autoRotate ? '원래대로' : '돌려 보기'}</span>
+                        <span className="wsv-rotate-fab-text">회전</span>
                     </button>
                 )}
 
