@@ -1228,7 +1228,8 @@ export default function WorksheetViewer() {
                         // 스냅시킨다. 그래서 확대 후 지시서 밖으로 드래그하면 손을 뗄 때 "툭" 튕겨
                         // 돌아갔음. 자유 패닝이 의도이므로 이 스냅도 꺼야 한다.
                         autoAlignment={{ disabled: true }}
-                        doubleClick={{ mode: 'toggle', step: 1.4 }}
+                        // 더블탭 확대/축소 끔(사용자 2026-12-18) — 확대·축소는 두 손가락으로만.
+                        doubleClick={{ disabled: true }}
                         onTransform={(_, state) => {
                             // v4 콜백명은 onTransform (onTransformed 아님). 매 변환마다 ref 갱신.
                             currentScaleRef.current = state?.scale ?? 1;
