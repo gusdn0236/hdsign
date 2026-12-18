@@ -27,7 +27,7 @@ import {
 
 import pdfjsWorkerUrl from '../../utils/pdfWorkerSrc';
 import {
-    canLockOrientation, isKioskFullscreen, isTabletScreen, setKioskOrientation, useScreenOrientation,
+    isKioskFullscreen, isTabletScreen, useScreenOrientation,
 } from '../../utils/kioskFullscreen.js';
 pdfjs.GlobalWorkerOptions.workerSrc = pdfjsWorkerUrl;
 
@@ -127,13 +127,11 @@ export default function WorksheetViewer() {
     const [extraRotation, setExtraRotation] = useState(0);
     // 가로 지시서 90° 자동 회전 — 기본 꺼짐(사용자 2026-12-18: 세로 거치대 태블릿·세로로 든 폰에서
     // 돌리지 않고 바로 읽게). 상단 [회전] 버튼으로 켜면 이 기기에 기억(localStorage).
-    // 책상 태블릿(전체화면 켠 기기) — [‹ 목록]을 왼쪽 아래에 항상 떠 있게(거치형은 아래가 손에 가깝고 안정적)
+    // 책상 태블릿(전체화면 켠 기기) — [← 목록으로]를 왼쪽 아래에 항상 떠 있게(거치형은 아래가 손에 가깝고 안정적)
     const [kioskMode] = useState(() => isKioskFullscreen());
-    // 태블릿(화면 짧은 변 600px+ 또는 책상 태블릿 담당) — [회전] = 지시서만 돌리지 않고 화면 전체를
-    // 가로/세로로 고정 전환(로드맵·작업완료 버튼까지 같이). 기기가 돌아가는 방식이라 버벅임 없음(2026-12-18).
-    const [tabletOrient] = useState(() => (
-        canLockOrientation() && (isTabletScreen() || isDeptTablet(getStoredWorker()))
-    ));
+    // 태블릿(화면 짧은 변 600px+ 또는 책상 태블릿 담당) — 기기 자동회전으로 화면 전체가 돌아가니
+    // [회전] 버튼 없음(2026-12-18 사용자). 휴대폰만 가로 지시서 [회전](지시서만 돌리기) 유지.
+    const [tabletOrient] = useState(() => isTabletScreen() || isDeptTablet(getStoredWorker()));
     const { landscape: screenLandscape } = useScreenOrientation();
     // 가로 화면 태블릿 = 지시서 왼쪽 크게 + 오른쪽 패널(로드맵·사진·작업완료)
     const landLayout = (tabletOrient || isTabletScreen()) && screenLandscape;
@@ -829,19 +827,6 @@ export default function WorksheetViewer() {
         return () => clearTimeout(t);
     }, [screenLandscape, cancelOverlay]);
 
-    // 태블릿 [회전] — 화면 전체를 가로/세로 고정 전환. 전체화면이 같이 켜진다(브라우저 규칙).
-    const toggleScreenOrientation = useCallback(() => {
-        const next = screenLandscape ? 'portrait' : 'landscape';
-        setKioskOrientation(next).then((ok) => {
-            if (!ok) {
-                showPrintToast({
-                    kind: 'error',
-                    text: '이 기기(브라우저)는 화면 방향 고정이 안 돼요 — 태블릿 자동회전을 켜고 직접 돌려 주세요.',
-                }, 5000);
-            }
-        });
-    }, [screenLandscape, showPrintToast]);
-
     const scheduleOverlay = useCallback(() => {
         if (overlayDelayRef.current) clearTimeout(overlayDelayRef.current);
         if (overlayRafRef.current) cancelAnimationFrame(overlayRafRef.current);
@@ -1139,12 +1124,12 @@ export default function WorksheetViewer() {
                     }}
                     onTouchEnd={tapHandler(() => navigate('/m/worksheets'))}
                     className="wsv-back"
-                    aria-label="뒤로"
+                    aria-label="목록으로"
                 >
-                    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                        <path d="M12.5 4.5L7 10l5.5 5.5" />
+                    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="M16.5 10H3.5M8.5 4.5L3 10l5.5 5.5" />
                     </svg>
-                    <span className="wsv-back-text">목록</span>
+                    <span className="wsv-back-text">목록으로</span>
                 </Link>
                 <div className="wsv-topbar-text">
                     <div className="wsv-topbar-company">
@@ -1384,22 +1369,7 @@ export default function WorksheetViewer() {
                 {pdfError && <div className="wsv-msg error">{pdfError}</div>}
 
                 {/* 가로 지시서 돌려 보기 — 상단바 버튼들과 떨어진 지시서 칸 오른쪽 위에 크게(잘못 눌림 방지, 사용자 2026-12-18). */}
-                {tabletOrient ? (
-                    <button
-                        type="button"
-                        className={`wsv-rotate-fab wsv-rotate-fab--screen${screenLandscape ? ' is-on' : ''}`}
-                        onClick={(e) => { e.stopPropagation(); toggleScreenOrientation(); }}
-                        onTouchEnd={(e) => { e.preventDefault(); e.stopPropagation(); toggleScreenOrientation(); }}
-                        aria-label={screenLandscape ? '세로 화면으로 회전' : '가로 화면으로 회전'}
-                    >
-                        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                            <path d="M15.5 8.5A6 6 0 1 0 16 12" />
-                            <path d="M16 4.5v4h-4" />
-                        </svg>
-                        <span className="wsv-rotate-fab-text">회전</span>
-                        <span className="wsv-rotate-fab-sub">{screenLandscape ? '세로로' : '가로로'}</span>
-                    </button>
-                ) : pageIsLandscape && (
+                {!tabletOrient && pageIsLandscape && (
                     <button
                         type="button"
                         className={`wsv-rotate-fab${autoRotate ? ' is-on' : ''}`}
@@ -1416,7 +1386,7 @@ export default function WorksheetViewer() {
                     </button>
                 )}
 
-                {/* 책상 태블릿(전체화면 켠 기기)만 — 상단바가 숨어도 항상 보이는 왼쪽 아래 큰 [‹ 목록] (사용자 2026-12-18) */}
+                {/* 책상 태블릿(전체화면 켠 기기)만 — 상단바가 숨어도 항상 보이는 왼쪽 아래 큰 [← 목록으로] (사용자 2026-12-18) */}
                 {kioskMode && (
                     <button
                         type="button"
@@ -1425,10 +1395,10 @@ export default function WorksheetViewer() {
                         onTouchEnd={(e) => { e.preventDefault(); e.stopPropagation(); navigate('/m/worksheets'); }}
                         aria-label="목록으로"
                     >
-                        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                            <path d="M12.5 4.5L7 10l5.5 5.5" />
+                        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <path d="M16.5 10H3.5M8.5 4.5L3 10l5.5 5.5" />
                         </svg>
-                        <span className="wsv-back-fab-text">목록</span>
+                        <span className="wsv-back-fab-text">목록으로</span>
                     </button>
                 )}
 

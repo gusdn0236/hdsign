@@ -102,6 +102,8 @@ let installed = false;
 export function installKioskFullscreen() {
     if (installed || !canKioskFullscreen()) return;
     installed = true;
+    // 회전 버튼 폐기(2026-12-18 사용자 — 태블릿 자동회전으로 충분). 예전에 고정해 둔 기기는 풀어 준다.
+    try { localStorage.removeItem(ORIENT_KEY); } catch { /* 무시 */ }
     const onTap = () => {
         if (!isKioskFullscreen()) return;
         if (!window.location.pathname.startsWith('/m/')) return;
