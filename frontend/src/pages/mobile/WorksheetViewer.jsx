@@ -26,6 +26,7 @@ import {
 } from './pdfPrefetch.js';
 
 import pdfjsWorkerUrl from '../../utils/pdfWorkerSrc';
+import { isKioskFullscreen } from '../../utils/kioskFullscreen.js';
 pdfjs.GlobalWorkerOptions.workerSrc = pdfjsWorkerUrl;
 
 const BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8080';
@@ -124,6 +125,8 @@ export default function WorksheetViewer() {
     const [extraRotation, setExtraRotation] = useState(0);
     // 가로 지시서 90° 자동 회전 — 기본 꺼짐(사용자 2026-12-18: 세로 거치대 태블릿·세로로 든 폰에서
     // 돌리지 않고 바로 읽게). 상단 [회전] 버튼으로 켜면 이 기기에 기억(localStorage).
+    // 책상 태블릿(전체화면 켠 기기) — [‹ 목록]을 왼쪽 아래에 항상 떠 있게(거치형은 아래가 손에 가깝고 안정적)
+    const [kioskMode] = useState(() => isKioskFullscreen());
     const [autoRotate, setAutoRotate] = useState(() => {
         try { return localStorage.getItem(AUTO_ROTATE_KEY) === '1'; } catch { return false; }
     });
@@ -397,6 +400,7 @@ export default function WorksheetViewer() {
         if (e?.target instanceof Element) {
             const t = e.target;
             if (t.closest('.wsv-pager')) return;
+            if (t.closest('.wsv-back-fab')) return;
         }
         if (stageTapTimerRef.current) {
             clearTimeout(stageTapTimerRef.current);
@@ -1074,7 +1078,7 @@ export default function WorksheetViewer() {
     const hasProgress = !!detail && !isArchived && stepsOf(detail).length > 0;
 
     return (
-        <div className={`wsv-page${hasProgress ? ' wsv-has-progress' : ''}`}>
+        <div className={`wsv-page${hasProgress ? ' wsv-has-progress' : ''}${kioskMode ? ' wsv-kiosk' : ''}`}>
             <header className={`wsv-topbar${chromeVisible ? '' : ' wsv-topbar-hidden'}`}>
                 {/* Link + onClick 조합:
                     - PWA standalone 에서 평범한 <a href> 는 외부 사파리로 빠져나가는 케이스가
@@ -1258,7 +1262,8 @@ export default function WorksheetViewer() {
                                        'wsv-action-camera', 'wsv-action-gallery',
                                        'wsv-action-complete', 'wsv-action-completed',
                                        'wsv-action-icon', 'wsv-action-text',
-                                       'wsv-action-badge', 'wsv-pager-btn', 'wsv-rotate-fab', 'wsv-rotate-fab-text'],
+                                       'wsv-action-badge', 'wsv-pager-btn', 'wsv-rotate-fab', 'wsv-rotate-fab-text',
+                                       'wsv-back-fab', 'wsv-back-fab-text'],
                         }}
                     >
                         <TransformComponent
@@ -1347,6 +1352,22 @@ export default function WorksheetViewer() {
                             <path d="M16 4.5v4h-4" />
                         </svg>
                         <span className="wsv-rotate-fab-text">회전</span>
+                    </button>
+                )}
+
+                {/* 책상 태블릿(전체화면 켠 기기)만 — 상단바가 숨어도 항상 보이는 왼쪽 아래 큰 [‹ 목록] (사용자 2026-12-18) */}
+                {kioskMode && (
+                    <button
+                        type="button"
+                        className="wsv-back-fab"
+                        onClick={(e) => { e.stopPropagation(); navigate('/m/worksheets'); }}
+                        onTouchEnd={(e) => { e.preventDefault(); e.stopPropagation(); navigate('/m/worksheets'); }}
+                        aria-label="목록으로"
+                    >
+                        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <path d="M12.5 4.5L7 10l5.5 5.5" />
+                        </svg>
+                        <span className="wsv-back-fab-text">목록</span>
                     </button>
                 )}
 

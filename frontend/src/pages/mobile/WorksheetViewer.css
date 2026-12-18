@@ -186,6 +186,35 @@ body:has(.wsv-page) {
 .wsv-rotate-fab svg { width: 24px; height: 24px; display: block; }
 .wsv-rotate-fab:active { background: rgba(63, 63, 70, 0.95); }
 .wsv-rotate-fab.is-on { background: rgba(37, 99, 235, 0.92); border-color: rgba(191, 219, 254, 0.4); color: #fff; }
+.wsv-back-fab {
+    position: absolute;
+    left: 20px;
+    bottom: 20px;
+    z-index: 210;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 60px;
+    min-width: 112px;
+    padding: 0 22px 0 14px;
+    border-radius: 16px;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    background: rgba(24, 24, 27, 0.92);
+    color: #fafafa;
+    font-size: 18px;
+    font-weight: 700;
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45);
+    cursor: pointer;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+    user-select: none;
+    -webkit-user-select: none;
+}
+.wsv-back-fab svg { width: 26px; height: 26px; display: block; }
+.wsv-back-fab:active { background: rgba(63, 63, 70, 0.95); }
+.wsv-back-fab-text { line-height: 1; letter-spacing: -0.01em; }
+/* 전체화면 기기에선 아래 버튼이 대신하므로 상단바 [‹ 목록]은 숨김 */
+.wsv-kiosk .wsv-back { display: none; }
 .wsv-topbar-print-dot {
     position: absolute;
     top: 6px;
