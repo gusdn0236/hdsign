@@ -1,6 +1,6 @@
 import { useContext, useEffect, useRef, useState } from 'react';
 import { Document, Page, pdfjs } from 'react-pdf';
-import pdfjsWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import pdfjsWorkerUrl from '../../../utils/pdfWorkerSrc';
 import '../autoquote/EasyformBulkImport.css';
 import { ZoomScaleContext } from './zoomScale';
 

@@ -26,7 +26,7 @@ import {
     prefetchSiblingByOrderNumber,
 } from './pdfPrefetch.js';
 
-import pdfjsWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import pdfjsWorkerUrl from '../../utils/pdfWorkerSrc';
 pdfjs.GlobalWorkerOptions.workerSrc = pdfjsWorkerUrl;
 
 const BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8080';
@@ -50,12 +50,21 @@ const DEFAULT_PAGE_RATIO = 1 / Math.sqrt(2);
 // 비용: idle 승급 캔버스가 ~26M 픽셀(105MB) — 모던폰 충분. 캔버스 할당 실패 시
 // PDF_RENDER_FALLBACK_FACTORS 가 단계적으로 DPR 을 낮춰 재시도해서 구형 iPhone(8 이하) 도
 // 자연스럽게 fallback 으로 안착.
+// 저사양 기기(메모리 4GB 이하 — 갤럭시탭 A9·구형 안드로이드) 는 위 idle 승급(수백 MB 캔버스)
+// 이 10~20초 걸리거나 메모리 부족으로 아예 안 열림(사용자 2026-12-18). 그런 기기는
+// 첫 화면 해상도 그대로 두고, 확대했을 때만 작은 상한으로 승급. 확대 디테일은 보이는 영역만
+// 다시 그리는 고해상 오버레이가 맡는다. deviceMemory 미지원(iOS 등)이면 기존 그대로.
+const LOW_END_DEVICE = (() => {
+    if (typeof navigator === 'undefined') return false;
+    const mem = navigator.deviceMemory;
+    return typeof mem === 'number' && mem > 0 && mem <= 4;
+})();
 const PDF_FAST_DPR = 2.4;
-const PDF_DETAIL_DPR = 12;
-const PDF_MAX_DPR = 20;
+const PDF_DETAIL_DPR = LOW_END_DEVICE ? 4 : 12;
+const PDF_MAX_DPR = LOW_END_DEVICE ? 8 : 20;
 const PDF_OVERSAMPLE = 1.25;
-const PDF_MAX_CANVAS_PIXELS = 80_000_000;
-const PDF_JS_MAX_IMAGE_BYTES = 384 * 1024 * 1024;
+const PDF_MAX_CANVAS_PIXELS = LOW_END_DEVICE ? 16_000_000 : 80_000_000;
+const PDF_JS_MAX_IMAGE_BYTES = (LOW_END_DEVICE ? 128 : 384) * 1024 * 1024;
 const PINCH_MAX_SCALE = 10; // 오버레이가 보이는 영역을 device 해상도로 재렌더하므로 더 깊게 확대해도 선명
 const PDF_ZOOM_RENDER_STEPS = [1, 2, 3, 5, 7, 10];
 // 최고 DPR 에서 캔버스 할당 실패/pdf.js 내부 에러가 나면 DPR 을 단계적으로 낮추며
@@ -1318,7 +1327,8 @@ export default function WorksheetViewer() {
                                         onRenderSuccess={() => {
                                             setPdfReady(true);
                                             const upgrade = () => requestPdfQualityForScale(currentScaleRef.current);
-                                            if (!highQualityRender) {
+                                            // 저사양 기기는 첫 화면 뒤 자동 승급 안 함 — 확대(onZoomStop)할 때만.
+                                            if (!highQualityRender && !LOW_END_DEVICE) {
                                                 if (typeof window !== 'undefined' && window.requestIdleCallback) {
                                                     window.requestIdleCallback(upgrade, { timeout: 1200 });
                                                 } else {

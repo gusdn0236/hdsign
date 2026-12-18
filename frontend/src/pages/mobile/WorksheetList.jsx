@@ -265,14 +265,13 @@ export default function WorksheetList() {
     // 진행중 흐름을 막지 않는다(완료작업건 탭은 빈 화면 폴백).
     const fetchList = useCallback(async ({ manual = false } = {}) => {
         if (manual) setRefreshing(true);
+        // 완료 목록(수백 KB)은 따로 — 진행중 목록이 먼저 오면 기다리지 않고 바로 보여준다
+        // (사용자 2026-12-18: 저사양 태블릿·구형 폰에서 목록이 늦게 뜸). 실패해도 진행중 흐름은 계속.
+        const donePromise = fetchCompletedPages(`${BASE_URL}/api/public/worksheets/completed?_=${Date.now()}`,
+            worksheetListSnapshot.donePages || 1, { cache: 'no-store' })
+            .catch(() => null);
         try {
-            const [activeRes, done] = await Promise.all([
-                fetch(`${BASE_URL}/api/public/worksheets?_=${Date.now()}`, { cache: 'no-store' }),
-                // 완료 — 지금까지 펼친 30일 페이지들만(기본 최근 30일). 실패해도 진행중 흐름은 계속.
-                fetchCompletedPages(`${BASE_URL}/api/public/worksheets/completed?_=${Date.now()}`,
-                    worksheetListSnapshot.donePages || 1, { cache: 'no-store' })
-                    .catch(() => ({ items: [], hasMore: false })),
-            ]);
+            const activeRes = await fetch(`${BASE_URL}/api/public/worksheets?_=${Date.now()}`, { cache: 'no-store' });
             if (!activeRes.ok) {
                 const body = await activeRes.json().catch(() => ({}));
                 throw new Error(body.message || '목록을 불러오지 못했습니다.');
@@ -280,19 +279,25 @@ export default function WorksheetList() {
             const data = await activeRes.json();
             if (!aliveRef.current) return;
             const nextItems = Array.isArray(data) ? data : [];
-            const nextCompleted = Array.isArray(done.items) ? done.items : [];
             worksheetListSnapshot = {
                 ...worksheetListSnapshot,
                 items: nextItems,
-                completedItems: nextCompleted,
-                doneHasMore: done.hasMore,
                 syncedAt: new Date(),
             };
             setItems(nextItems);
-            setCompletedItems(nextCompleted);
-            setDoneHasMore(done.hasMore);
             setError('');
             setLastSyncedAt(worksheetListSnapshot.syncedAt);
+            setLoading(false);
+            const done = await donePromise;
+            if (!aliveRef.current || !done) return;
+            const nextCompleted = Array.isArray(done.items) ? done.items : [];
+            worksheetListSnapshot = {
+                ...worksheetListSnapshot,
+                completedItems: nextCompleted,
+                doneHasMore: done.hasMore,
+            };
+            setCompletedItems(nextCompleted);
+            setDoneHasMore(done.hasMore);
         } catch (err) {
             if (!aliveRef.current) return;
             setError(err.message || '오류가 발생했습니다.');

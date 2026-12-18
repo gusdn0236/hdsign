@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { pdfjs } from 'react-pdf';
-import pdfjsWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import pdfjsWorkerUrl from '../../utils/pdfWorkerSrc';
 import './PdfViewer.css';
 
 pdfjs.GlobalWorkerOptions.workerSrc = pdfjsWorkerUrl;

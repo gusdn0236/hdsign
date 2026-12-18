@@ -1,5 +1,5 @@
 import { pdfjs } from 'react-pdf';
-import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import pdfWorkerUrl from './pdfWorkerSrc';
 
 // 워커 경로 — PdfViewer/WorksheetThumbnail 와 동일. 중복 설정해도 무해(같은 값).
 pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
