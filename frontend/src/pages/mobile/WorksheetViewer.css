@@ -218,6 +218,9 @@ body:has(.wsv-page) {
 /* 태블릿 — [← 목록으로]가 아래 버튼 줄로 들어가서 상단바 버튼은 숨김 */
 .wsv-kiosk .wsv-back,
 .wsv-tablet .wsv-back { display: none; }
+/* 상단바 높이는 [목록으로](46px)가 정하고 있었음 — 숨겨도 높이는 그대로(지시서 칸과 사이 틈·좁아짐 방지) */
+.wsv-kiosk .wsv-topbar-text,
+.wsv-tablet .wsv-topbar-text { min-height: 46px; justify-content: center; }
 /* 아래 버튼 줄 세 칸: [← 목록으로](회색·보조) [사진] [작업완료](주인공, 가장 넓게) */
 .wsv-tablet .wsv-actionbar { grid-template-columns: minmax(0, 0.85fr) minmax(0, 1fr) minmax(0, 1.3fr); }
 .wsv-action-back {
