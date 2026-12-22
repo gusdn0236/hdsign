@@ -65,6 +65,10 @@ if (-not $DeployOnly) {
         '--hidden-import','fitz','--hidden-import','pyzbar','--hidden-import','pyzbar.pyzbar',
         '--hidden-import','cv2','--hidden-import','numpy','--hidden-import','encodings.idna','--hidden-import','certifi',
         '--hidden-import','dxf_export','--hidden-import','dxf_dims','--hidden-import','kakao_notify',
+        # 워처가 안 쓰는 것(2026-12-22, 547MB 중 약 절반): pyzbar 의 시험 코드가 imageio→ffmpeg·scipy·pandas 를 끌고 왔음
+        '--exclude-module','pyzbar.tests','--exclude-module','imageio','--exclude-module','imageio_ffmpeg',
+        '--exclude-module','scipy','--exclude-module','pandas','--exclude-module','matplotlib','--exclude-module','tifffile',
+        '--exclude-module','boto3','--exclude-module','botocore',
         '--add-data',"$assetsJpg;assets",'--add-data',"$icoPath;.",
         $script
     )
@@ -72,6 +76,11 @@ if (-not $DeployOnly) {
     try { & $python @piArgs } finally { Pop-Location }
     if ($LASTEXITCODE -ne 0) { throw "PyInstaller 빌드 실패. exit=$LASTEXITCODE" }
     if (-not (Test-Path $exe)) { throw "빌드 후 exe 없음: $exe" }
+
+    Step '안 쓰는 파일 빼기 (동영상 읽기·얼굴 인식·개발용)'
+    foreach ($rel in @('cv2\opencv_videoio_ffmpeg*.dll', 'cv2\data\*.xml', 'pymupdf\mupdf-devel')) {
+        Get-Item (Join-Path $distDir "_internal\$rel") -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force
+    }
 
     Step 'SumatraPDF 동봉 (이 폴더에 있으면)'
     foreach ($f in @('SumatraPDF.exe','SumatraPDF-settings.txt')) {
