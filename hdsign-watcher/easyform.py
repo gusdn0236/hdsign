@@ -898,6 +898,12 @@ def _ef_grid_scroll(grid, how) -> None:
         time.sleep(0.05)
 
 
+def _ef_live_cells(grid) -> list:
+    """EF_CELLS 와 같은 모양(화면 기준) — 가로 위치는 실제 칸 폭에 맞춤(easyform_bulk.grid_cells)."""
+    import easyform_bulk as _b  # 서로 불러 쓰므로 여기서
+    return [[(x + EF_GRID_REF[0], y + EF_GRID_REF[1]) for x, y in r] for r in _b.grid_cells(grid, force=True)]
+
+
 def _ef_read_open_form():
     """열려 있는(기준 위치로 옮겨 둔) 상세명세서 표를 읽는다 → rows / None(ESC 중단).
     입력 가드는 호출부가 켜 둔 상태여야 한다. 읽기 전용(셀 클릭·우클릭 '복사'·표 보기 스크롤만, Enter 없음)."""
@@ -905,6 +911,7 @@ def _ef_read_open_form():
     grid = _ef_form_grid()
     _ef_grid_scroll(grid, _SB_TOP)  # 열 때 아래로 내려가 있어도 첫 줄부터
     _EF_INPLACE_OK[0] = False  # 명세서마다 편집칸 읽기 여부 새로
+    live = _ef_live_cells(grid)
     if True:
         empty = dup = 0
         prev = None
@@ -928,7 +935,7 @@ def _ef_read_open_form():
             return "go"
 
         ended = False
-        for cells in EF_CELLS:
+        for cells in live:
             if ef_aborted():
                 return None
             r, ok = _ef_read_row(cells)
@@ -942,7 +949,7 @@ def _ef_read_open_form():
                     return None
                 if not _ef_scroll_one(grid):
                     break  # 맨 아래 — 더 읽을 줄 없음
-                r, ok = _ef_read_row(EF_CELLS[-1])
+                r, ok = _ef_read_row(live[-1])
                 if not ok or take(r) == "end":
                     break
         # 안전장치로 끝났으면(같은 줄 반복) 반복해 넣은 것들 정리.

@@ -760,6 +760,94 @@ def _form_header(form, want_total: str = "") -> "tuple[str, str]":
 _PULL_COLS = ("item_code", "item", "spec", "qty", "unit_price", "remark")
 
 
+# ── 칸 위치 재기 ───────────────────────────────────────────────────────────────
+# EF_CELLS 는 한 번 재 둔 고정 위치인데 칸 폭은 PC·명세서마다 다르다. 칸이 왼쪽으로 좁아지면 수량 자리에서 단가 칸이,
+# 규격 자리에서 수량 칸이 눌려 옆 칸 값이 들어왔다(2026-12-22: 건화·디자인에이치·디온에이 — 수량=단가로 저장됨).
+# → 편집칸은 누른 칸 크기 그대로 뜨므로, 품목코드부터 오른쪽으로 하나씩 눌러 실제 칸의 가운데를 잰다(읽기만).
+_FIT_COLS = ("item_code", "item", "spec", "qty", "unit_price")
+_FIT_TTL = 120
+_FIT: dict = {}  # 표 → (모양, 잰 때, {열: x})
+
+
+def _editor_span(grid, x: int, y: int, timeout: float):
+    """(x, y) 를 눌러 그 자리에 뜬 편집칸의 (왼쪽, 오른쪽) — 표 왼쪽 기준. 안 뜨면 None."""
+    _click(grid, "명세서 표", x, y)
+    gl, gt, _r, _b = _rect(grid)
+    t0 = time.time()
+    while time.time() - t0 < timeout:
+        for e in _kids(grid, "TAdvInplaceEdit"):
+            l, t, r, b = _rect(e)
+            if l - 2 <= gl + x <= r + 2 and t - 2 <= gt + y <= b + 2:
+                return l - gl, r - gl
+        time.sleep(0.01)
+    return None
+
+
+def _fit_cols(grid, base: list) -> "dict | None":
+    """{열: 가운데 x}. 첫 칸부터 편집칸이 안 뜨면 None(빈 표). 중간에 못 재면 잘못 읽느니 멈춘다."""
+    x, y = base[0][ef.EF_COLS.index(_FIT_COLS[0])]
+    out: dict = {}
+    end = None
+    for col in _FIT_COLS:
+        span = None
+        for wait in (0.4, 0.8):
+            span = _editor_span(grid, x, y, wait)
+            if span and (end is None or -3 <= span[0] - end <= 6):  # 바로 옆 칸이어야
+                break
+            span = None
+        if not span:
+            if end is None:
+                return None
+            raise Stop("이지폼 표의 칸 위치를 못 재서 멈췄어요. 명세서를 다시 열고 해주세요.")
+        out[col] = (span[0] + span[1]) // 2
+        end = span[1]
+        x = end + 8
+    return out
+
+
+def grid_cells(grid, force: bool = False) -> list:
+    """화면에 보이는 10줄 칸 좌표(표 왼위 기준) [[(x, y) × EF_COLS] × 10] — 가로 위치는 실제 칸에 맞춤."""
+    ref = ef.EF_GRID_REF
+    base = [[(c[0] - ref[0], c[1] - ref[1]) for c in r] for r in ef.EF_CELLS]
+    l, t, r, b = _rect(grid)
+    shape = (r - l, b - t, bool(_u.GetWindowLongW(grid, -16) & 0x00200000))  # WS_VSCROLL — 줄이 늘어 스크롤바가 생기면 다시 잼
+    old = _FIT.get(grid)
+    if force or not old or old[0] != shape or time.time() - old[1] > _FIT_TTL:
+        fit = _fit_cols(grid, base)
+        _FIT.clear()
+        old = _FIT[grid] = (shape, time.time(), fit)
+        if fit:
+            moved = {c: fit[c] - base[0][ef.EF_COLS.index(c)][0] for c in _FIT_COLS}
+            if max(abs(v) for v in moved.values()) > 12:
+                logging.info("이지폼 칸 위치가 기준과 달라 맞춤 — %s", moved)
+    fit = old[2]
+    if not fit:
+        return base
+    return [[(fit.get(col, row[i][0]), row[i][1]) for i, col in enumerate(ef.EF_COLS)] for row in base]
+
+
+def shifted_row(rows: list) -> int:
+    """옆 칸을 읽은 표시(수량 = 단가, 1,000 이상)가 있는 줄 번호(1부터). 없으면 0."""
+    for i, r in enumerate(rows):
+        q, p = _digits(r.get("qty")), _digits(r.get("unit_price"))
+        if q and q == p and len(q.strip("-")) >= 4:
+            return i + 1
+    return 0
+
+
+def _read_checked(grid, read) -> list:
+    """read() 로 표를 읽고, 칸이 밀린 표시가 있으면 위치를 다시 재서 한 번 더. 그래도면 멈춤(틀린 값을 올리지 않게)."""
+    rows = read()
+    if shifted_row(rows):
+        logging.warning("이지폼 읽기 — %d번째 줄 수량=단가, 칸 위치를 다시 재고 한 번 더 읽음", shifted_row(rows))
+        _FIT.clear()
+        rows = read()
+        bad = shifted_row(rows)
+        if bad:
+            raise Stop(f"{bad}번째 줄의 수량과 단가가 똑같이 읽혀서 멈췄어요. 이지폼에서 그 줄을 확인해주세요.")
+    return rows
+
+
 def _cell_text(grid, x: int, y: int, timeout: float):
     """표 칸(표 왼위 기준 x,y)을 눌러 뜨는 편집칸(TAdvInplaceEdit) 글자. 그 칸 위에 뜬 것만 인정. 없으면 None."""
     _click(grid, "명세서 표", x, y)
@@ -776,18 +864,26 @@ def _cell_text(grid, x: int, y: int, timeout: float):
 
 
 def _read_form(form, cols: tuple = None, until=None) -> list:
-    """숨은 상세명세서 표 읽기 → [{item_code,item,spec,qty,unit_price,remark}].
-    칸 위치 = 보정해 둔 EF_CELLS(화면 기준) - EF_GRID_REF(그때 표 왼위) = 표 기준 좌표. 10줄 넘으면 표 보기만 한 줄씩 내림.
-    cols = 읽을 칸만(첫 칸은 item_code 여야 표 끝을 앎) — 비고 확인용으로 (item_code, item, remark) 만 읽으면 빠르다.
-    until(rows) 가 True 면 거기서 멈춤(예: 찾던 주문번호가 다 나오면 — 표 전체를 안 돈다, 사용자 2026-12-15)."""
-    cols = tuple(cols or _PULL_COLS)
+    """명세서 표 읽기(_read_form_once) + 칸이 밀려 읽혔는지 검사."""
     grid = next(iter(_kids(form, "TAdvStringGrid")), None)
     if not grid:
         raise Stop("명세서 표를 못 찾았어요.")
-    ref = ef.EF_GRID_REF
-    cells = [[(c[0] - ref[0], c[1] - ref[1]) for c in row] for row in ef.EF_CELLS]
+    return _read_checked(grid, lambda: _read_form_once(grid, cols, until))
+
+
+def _read_form_once(grid, cols: tuple = None, until=None) -> list:
+    """숨은 상세명세서 표 읽기 → [{item_code,item,spec,qty,unit_price,remark}].
+    칸 위치 = grid_cells(실제 칸에 맞춘 표 기준 좌표). 10줄 넘으면 표 보기만 한 줄씩 내림.
+    cols = 읽을 칸만(첫 칸은 item_code 여야 표 끝을 앎) — 비고 확인용으로 (item_code, item, remark) 만 읽으면 빠르다.
+    until(rows) 가 True 면 거기서 멈춤(예: 찾던 주문번호가 다 나오면 — 표 전체를 안 돈다, 사용자 2026-12-15)."""
+    cols = tuple(cols or _PULL_COLS)
     _u.SendMessageW(grid, 0x0115, 6, None)  # SB_TOP — 첫 줄부터
     time.sleep(0.05)
+    if {"spec", "qty", "unit_price"} & set(cols):
+        cells = grid_cells(grid, force=True)
+    else:  # 품목코드·비고만 — 넓은 칸이라 기준 위치로 충분(빠르게)
+        ref = ef.EF_GRID_REF
+        cells = [[(c[0] - ref[0], c[1] - ref[1]) for c in row] for row in ef.EF_CELLS]
     rows: list = []
     seen_editor = [False]
 
@@ -1044,8 +1140,7 @@ def _rows_same_except(before: list, after: list, row: int, want: str) -> str:
 
 def _row_cells(grid, row: int) -> dict:
     """row(0부터) 줄의 칸 좌표(표 기준) {열이름: (x, y)}. 보이는 칸을 넘으면 표 보기를 내려 마지막 칸에 맞춘다."""
-    ref = ef.EF_GRID_REF
-    cells = [[(c[0] - ref[0], c[1] - ref[1]) for c in r] for r in ef.EF_CELLS]
+    cells = grid_cells(grid)
     cap = len(cells)
     vp = ef._ef_vpos(grid)
     if row >= cap or not vp or vp[0] != 0:  # 이미 맨 위면 다시 올리지 않음

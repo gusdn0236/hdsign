@@ -400,10 +400,13 @@ def _read_all(form) -> list:
     grid = next(iter(b._kids(form, "TAdvStringGrid")), None)
     if not grid:
         raise Stop("명세서 표를 못 찾았어요.")
-    ref = ef.EF_GRID_REF
-    cells = [[(c[0] - ref[0], c[1] - ref[1]) for c in row] for row in ef.EF_CELLS]
+    return b._read_checked(grid, lambda: _read_all_once(grid))
+
+
+def _read_all_once(grid) -> list:
     ctypes.windll.user32.SendMessageW(grid, 0x0115, 6, 0)  # SB_TOP
     time.sleep(0.05)
+    cells = b.grid_cells(grid, force=True)
 
     def read_row(rc):
         out = {}
@@ -614,10 +617,9 @@ def _ok_code_warning(main) -> bool:
     return b._ok_notice(main)  # 같은 규칙을 비고 적기·저장 반영도 써서 easyform_bulk 로 옮김(2026-12-15)
 
 
-def _view_cells() -> list:
-    """화면에 보이는 10줄 칸 좌표(표 왼위 기준) [[(x, y) × EF_COLS] × 10]."""
-    ref = ef.EF_GRID_REF
-    return [[(c[0] - ref[0], c[1] - ref[1]) for c in r] for r in ef.EF_CELLS]
+def _view_cells(grid) -> list:
+    """화면에 보이는 10줄 칸 좌표(표 왼위 기준) [[(x, y) × EF_COLS] × 10] — 실제 칸에 맞춤."""
+    return b.grid_cells(grid)
 
 
 class _Form:
@@ -646,7 +648,7 @@ class _Form:
     def _editor_slot(self) -> "int | None":
         """지금 떠 있는 편집칸이 화면의 몇 번째 칸 줄(0~9)에 있나. 없으면 None."""
         gl, gt, _r, _b = b._rect(self.grid)
-        ys = [r[0][1] for r in _view_cells()]
+        ys = [r[0][1] for r in _view_cells(self.grid)]
         for e in b._kids(self.grid, "TAdvInplaceEdit"):
             if not b._u.IsWindowVisible(e):
                 continue
@@ -666,7 +668,7 @@ class _Form:
         먼저 눌러 번호를 바꾼 뒤 확인한다. 안 맞으면 다시 맞춰 최대 3번."""
         self._check()
         want = str(row + 1)
-        view = _view_cells()
+        view = _view_cells(self.grid)
         ci = ef.EF_COLS.index(col)
         gl, gt, _r, _b = b._rect(self.grid)
         slot = self._editor_slot() if self._sel() == want else None
