@@ -28,6 +28,7 @@ import java.util.List;
 public class SecurityConfig {
 
     private final JwtFilter jwtFilter;
+    private final ReadOnlyKeyFilter readOnlyKeyFilter;
     private final RestAuthenticationEntryPoint restAuthenticationEntryPoint;
 
     @Bean
@@ -74,13 +75,18 @@ public class SecurityConfig {
                 .requestMatchers("/api/notices/**").hasRole("ADMIN")
                 .requestMatchers("/api/admin/**").hasRole("ADMIN")
 
+                // 안경 코딩 모드(HD사인 조회) — 읽기 전용 열쇠. GET 외에는 전부 차단.
+                .requestMatchers(HttpMethod.GET, "/api/readonly/**").hasRole("READER")
+                .requestMatchers("/api/readonly/**").denyAll()
+
                 // 거래처 전용 (로그인 제외한 나머지)
                 // 거래처 로그인·발주·견적·가입 폐기(2026-12-17) — 남은 주소가 있어도 전부 차단.
                 .requestMatchers("/api/client/**").denyAll()
 
                 .anyRequest().authenticated()
             )
-            .addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class);
+            .addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class)
+            .addFilterBefore(readOnlyKeyFilter, UsernamePasswordAuthenticationFilter.class);
         return http.build();
     }
 
