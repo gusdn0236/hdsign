@@ -216,9 +216,14 @@ export default function WorksheetList() {
     useLayoutEffect(() => {
         if (!worksheetListSnapshot.items) return undefined;
         let cancelled = false;
+        // 보던 자리로 '바로' — html 의 scroll-behavior: smooth 때문에 기본 scrollTo 는
+        // 천장부터 스르륵 내려감(사용자 2026-12-22). behavior:'instant' 로 애니메이션 없이.
         const restore = () => {
-            if (!cancelled) window.scrollTo({ top: worksheetListSnapshot.scrollY || 0 });
+            if (!cancelled) window.scrollTo({ top: worksheetListSnapshot.scrollY || 0, behavior: 'instant' });
         };
+        // 목록은 스냅샷으로 첫 렌더에 이미 그려져 있으니 그리기 전에 한 번 — 맨 위가 번쩍 보이지 않게.
+        // 이미지·폰트로 높이가 늦게 잡히는 경우 대비해 두 프레임 뒤 한 번 더.
+        restore();
         requestAnimationFrame(() => requestAnimationFrame(restore));
         return () => {
             cancelled = true;
