@@ -56,7 +56,7 @@ function dueLabel(o) {
 // 발주관리 작업지시서 카드와 같은 모양(같은 클래스) — FS·폴더·공유 버튼만 뺐다.
 // wt-card 로 이 탭에서만 위아래 여백을 줄인다(발주관리 카드는 그대로).
 function OrderCard({ order, onOpen }) {
-  const badge = dueBadge(dueYmd(order));
+  const badge = order.deletedAt ? null : dueBadge(dueYmd(order)); // 작업완료로 넘어간 건엔 '지남' 안 붙임
   const hasPhotos = !!order.evidenceLastUploadedAt;
   const hasChange = !!order.worksheetRevisedAt || !!(order.worksheetChangeNote || "").trim();
   return (
@@ -344,7 +344,7 @@ function InfoMenu() {
   );
 }
 
-export default function WorkBuilding({ orders, onOpenOrder, focusOrderId, onFocusDone, token }) {
+export default function WorkBuilding({ orders, onOpenOrder, focusOrderId, focusChecked, doneLoaded, onFocusDone, token }) {
   // 웹 '완료되면 알려드릴까요?' (2026-12-16 사용자) — 사무실 공용 신청. 아직 안 울린 것 = 점에 🔔
   const [watched, setWatched] = useState(() => new Set());
   const [ask, setAsk] = useState(null); // { order, step } — 점 누르면 [완료 알림]/[호출] 고르기
@@ -483,6 +483,7 @@ export default function WorkBuilding({ orders, onOpenOrder, focusOrderId, onFocu
   useEffect(() => {
     if (!focusOrderId || orders.length === 0) return;
     const o = orders.find((x) => x.id === focusOrderId);
+    if (!o && !focusChecked) return; // 지난 건까지 다 받아 본 뒤에 판단
     onFocusDone?.();
     if (!o || !dueYmd(o)) {
       setFocusMiss(true);
@@ -493,7 +494,7 @@ export default function WorkBuilding({ orders, onOpenOrder, focusOrderId, onFocu
     goYmd(dueYmd(o));
     setFlashId(o.id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [focusOrderId, orders]);
+  }, [focusOrderId, focusChecked, orders]);
   useEffect(() => {
     if (!flashId) return;
     const t1 = setTimeout(() => {
@@ -579,13 +580,19 @@ export default function WorkBuilding({ orders, onOpenOrder, focusOrderId, onFocu
 
       {focusMiss && (
         <div className="wt-focus-miss">
-          그 지시서는 작업현황에 없어요(이미 작업완료로 옮겼거나 납기가 없어요).
+          그 지시서는 작업현황에 없어요(작업완료로 옮긴 지 한 달이 지났거나 납기가 없어요).
           <button type="button" onClick={() => setFocusMiss(false)} aria-label="닫기">×</button>
         </div>
       )}
 
       {rows.length === 0 ? (
-        <div className="wt-empty">이 날 나갈 지시서가 없어요</div>
+        <div className="wt-empty">
+          {dayDiff(ymd) < -30
+            ? "지난 지시서는 한 달 전까지만 보여요"
+            : dayDiff(ymd) < 0 && !doneLoaded
+              ? "지난 지시서 불러오는 중…"
+              : "이 날 나갈 지시서가 없어요"}
+        </div>
       ) : shownRows.length === 0 ? (
         <div className="wt-empty">이 날 '{query.trim()}' 거래처 지시서가 없어요</div>
       ) : (

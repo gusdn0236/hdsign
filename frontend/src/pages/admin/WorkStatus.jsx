@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 import WorksheetThumbnail from "../../components/common/WorksheetThumbnail.jsx";
@@ -341,7 +341,17 @@ function WorkStatusDetailModal({ card, hasPrev, hasNext, onPrev, onNext, onClose
 export default function WorkStatus() {
   const { token } = useAuth();
   // 층별 부서 표에 쓰는 원본 주문 목록 + 표에서 누른 지시서 상세.
-  const [orders, setOrders] = useState([]);
+  const [activeOrders, setActiveOrders] = useState([]);
+  // 최근 30일 '작업완료'로 넘어간 지시서(2026-12-24) — 지난 날짜도 보이게.
+  // 양이 많아서 1분 폴링엔 안 넣고, 처음 열 때 + 작업중 목록에서 빠진 건이 생겼을 때만 받는다(서버 비용).
+  const [doneOrders, setDoneOrders] = useState([]);
+  const [doneLoaded, setDoneLoaded] = useState(false);
+  const donePending = useRef(null);
+  const activeIds = useRef(null);
+  const orders = useMemo(() => {
+    const ids = new Set(activeOrders.map((o) => o.id));
+    return [...activeOrders, ...doneOrders.filter((o) => !ids.has(o.id))];
+  }, [activeOrders, doneOrders]);
   const [detail, setDetail] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -349,17 +359,40 @@ export default function WorkStatus() {
   const [searchParams, setSearchParams] = useSearchParams();
   const focusOrderId = Number(searchParams.get("order")) || null;
   // 워처에서 다른 완료 건을 누르면(이 탭이 그대로 이동) 열려 있던 상세는 닫고, 방금 완료된 게 점에 보이게 다시 불러옴.
+  // 두 목록을 다 새로 받은 뒤에야 '없어요'라고 알린다(checkedFocus).
+  const [checkedFocus, setCheckedFocus] = useState(null);
   useEffect(() => {
     if (!focusOrderId || !token) return;
     setDetail(null);
-    loadOrders();
+    Promise.all([loadOrders(), loadDone()]).then(() => setCheckedFocus(focusOrderId));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusOrderId]);
 
   const clearFocus = () => {
+    setCheckedFocus(null);
     const next = new URLSearchParams(searchParams);
     next.delete("order");
     setSearchParams(next, { replace: true });
+  };
+
+  const loadDone = () => {
+    if (donePending.current) return donePending.current;
+    donePending.current = (async () => {
+      try {
+        const res = await fetch(`${BASE_URL}/api/admin/orders/trash?page=0`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        setDoneOrders(Array.isArray(data?.items) ? data.items : []);
+      } catch {
+        // 지난 건을 못 받아도 오늘 이후 화면은 그대로 쓴다.
+      } finally {
+        donePending.current = null;
+        setDoneLoaded(true);
+      }
+    })();
+    return donePending.current;
   };
 
   const loadOrders = async () => {
@@ -370,7 +403,13 @@ export default function WorkStatus() {
       });
       if (!res.ok) throw new Error("작업 목록을 불러오지 못했습니다.");
       const data = await res.json();
-      setOrders(Array.isArray(data) ? data : []);
+      const list = Array.isArray(data) ? data : [];
+      setActiveOrders(list);
+      // 방금 작업완료로 넘어간 건이 있으면(매일 10시 자동 완료 등) 지난 건도 다시 받아 화면에서 안 사라지게.
+      const ids = new Set(list.map((o) => o.id));
+      const gone = activeIds.current && [...activeIds.current].some((id) => !ids.has(id));
+      activeIds.current = ids;
+      if (gone) loadDone();
     } catch (err) {
       setError(err.message || "오류가 발생했습니다.");
     } finally {
@@ -381,6 +420,7 @@ export default function WorkStatus() {
   useEffect(() => {
     if (!token) return;
     loadOrders();
+    loadDone();
     // 1분마다 폴링 — 모바일 [작업완료]·QR 찍기가 자동 반영.
     const t = setInterval(loadOrders, 60000);
     return () => clearInterval(t);
@@ -414,7 +454,7 @@ export default function WorkStatus() {
       ) : error && orders.length === 0 ? (
         <div className="ws-empty error">{error}</div>
       ) : (
-        <WorkBuilding orders={orders} onOpenOrder={openDetail} focusOrderId={focusOrderId} onFocusDone={clearFocus} token={token} />
+        <WorkBuilding orders={orders} onOpenOrder={openDetail} focusOrderId={focusOrderId} focusChecked={checkedFocus === focusOrderId} doneLoaded={doneLoaded} onFocusDone={clearFocus} token={token} />
       )}
 
       <button
