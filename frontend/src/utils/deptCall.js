@@ -4,6 +4,7 @@
 import { ensurePrintPushEndpoint } from './push.js';
 import { DEPARTMENTS, deptMatchNames } from '../data/workProgress.js';
 import { DEPT_TABLETS } from '../data/workers.js';
+import dingDongUrl from '../assets/dingdong.mp3';
 
 const BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8080';
 const POLL_MS = 4000; // 8초보다 짧아야 함 — 서버가 그 안에 조회가 없으면 푸시를 보냄(중복 알림)
@@ -251,15 +252,29 @@ export async function clearCallNotification(tag) {
     } catch { /* 지원 안 함 — 무시 */ }
 }
 
-// 띵동 — 소리 파일 없이 WebAudio 로 두 음(높은 음 → 낮은 음). 브라우저 규칙상 화면을 한 번 만진 뒤에만 소리가 난다.
+// 띵동 — Freesound "Ding Dong" by MatthewWong (CC0, freesound.org/s/361564) 를 앞 무음 자르고 크게 다듬은 것(2026-12-24).
+// 브라우저 규칙상 화면을 한 번 만진 뒤에만 소리가 난다. 파일을 못 받았으면 아래 합성음으로 대신 울린다.
 let audioCtx = null;
 const CHIME_PARTIALS = [[1, 0.55, 1.1], [2, 0.2, 0.7], [3, 0.14, 0.4], [5.4, 0.06, 0.12]]; // [배수, 크기, 울림(초)]
+let dingBuffer = null;
+let dingLoading = false;
+async function loadDing() {
+    if (dingBuffer || dingLoading || !audioCtx) return;
+    dingLoading = true;
+    try {
+        const res = await fetch(dingDongUrl);
+        if (res.ok) dingBuffer = await audioCtx.decodeAudioData(await res.arrayBuffer());
+    } catch { /* 다음에 다시 받아 봄 */ }
+    dingLoading = false;
+}
+
 export function unlockDingAudio() {
     try {
         const AC = window.AudioContext || window.webkitAudioContext;
         if (!AC) return;
         if (!audioCtx) audioCtx = new AC();
         if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+        loadDing();
     } catch { /* 소리 못 냄 — 화면만 */ }
 }
 
@@ -267,6 +282,14 @@ export function playDingDong() {
     try {
         unlockDingAudio();
         if (!audioCtx) return;
+        if (navigator.vibrate) navigator.vibrate([200, 120, 200]);
+        if (dingBuffer) {
+            const src = audioCtx.createBufferSource();
+            src.buffer = dingBuffer;
+            src.connect(audioCtx.destination);
+            src.start();
+            return;
+        }
         const t0 = audioCtx.currentTime + 0.02;
         // 배달 주문 알림처럼 밝고 경쾌한 '띵동~'(2026-12-24 사용자) — 높은 음을 빠르게 이어 치고 '동'만 길게. 종처럼 치는 순간 가장 크고 천천히 사라지며, 높은 배음일수록 먼저 사라진다.
         // 마지막에 부드럽게 눌러(tanh) 찢어짐 없이 크게 — 이걸 빼면 약 5dB 작아진다.
@@ -288,6 +311,5 @@ export function playDingDong() {
                 osc.stop(t0 + at + decay + 0.05);
             });
         });
-        if (navigator.vibrate) navigator.vibrate([200, 120, 200]);
     } catch { /* 무시 */ }
 }

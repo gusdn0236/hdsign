@@ -43,6 +43,7 @@ export default function DeptCallInbox() {
     useEffect(() => {
         if (!tablet) return undefined;
         const on = () => unlockDingAudio();
+        on(); // 띵동 파일 미리 받아 두기
         window.addEventListener('pointerdown', on, { passive: true });
         return () => window.removeEventListener('pointerdown', on);
     }, [tablet]);
