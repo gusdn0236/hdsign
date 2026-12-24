@@ -1,6 +1,6 @@
 // 작업현황 진행도(부서 점) 계산 — 관리자 작업현황(WorkBuilding)과 모바일 [진행상황 보기]가 같이 쓴다.
 // 부서 순서는 층 순서(5→4→3→1층), 맨 오른쪽은 배송팀.
-import { SLOT_TO_WORKERS, QR_MACHINES, DEPT_TABLETS, qrMachineOf, completionMembers, completionLabel } from "./workers.js";
+import { SLOT_TO_WORKERS, QR_MACHINES, DEPT_TABLETS, qrMachineOf, completionMembers, completionLabel, TEST_SLOT, isTestClient } from "./workers.js";
 
 // slots = 워처 분배함 슬롯 라벨(data/workers.js SLOT_TO_WORKERS 키). 여러 개면 합친 부서(배송팀).
 export const DEPARTMENTS = [
@@ -16,6 +16,7 @@ export const DEPARTMENTS = [
   { key: "rubber", label: "고무스카시", floor: 3, slots: ["고무스카시(CNC)"] },
   { key: "frame", label: "후레임실", floor: 1, slots: ["후레임실"] },
   { key: "paint", label: "도장실", floor: 1, slots: ["도장실"] },
+  { key: "test", label: TEST_SLOT, floor: null, slots: [TEST_SLOT] }, // 호출·알림 시험용 — 테스트 거래처 지시서에만
   { key: "delivery", label: "배송팀", floor: 1, slots: ["배송1팀", "배송2팀", "이휘원실장"] },
 ].map((d) => ({
   ...d,
@@ -34,7 +35,8 @@ const DEPT_INDEX = new Map(DEPARTMENTS.map((d, i) => [d.key, i]));
 const DELIVERY_INDEX = DEPT_INDEX.get("delivery");
 
 export function stepsOf(order) {
-  const slots = Array.isArray(order.departmentSlots) ? order.departmentSlots : [];
+  const saved = Array.isArray(order.departmentSlots) ? order.departmentSlots : [];
+  const slots = isTestClient(order.companyName || order.clientCompanyName) ? [...saved, TEST_SLOT] : saved;
   const wcs = (Array.isArray(order.workerCompletions) ? order.workerCompletions : [])
     .filter((c) => c?.worker && c?.completedAt)
     .sort((a, b) => new Date(a.completedAt).getTime() - new Date(b.completedAt).getTime());
