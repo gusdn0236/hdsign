@@ -7,6 +7,8 @@ import com.example.backend.repository.OrderRepository;
 import com.example.backend.repository.WorkerCompletionRepository;
 import com.example.backend.repository.WorkerCompletionEventRepository;
 import com.example.backend.entity.WorkerCompletionEvent;
+import com.example.backend.entity.DeptCall;
+import com.example.backend.repository.DeptCallRepository;
 import com.example.backend.service.CompletionWatchNotifier;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -60,6 +62,7 @@ public class PublicWorksheetController {
     private final WorkerCompletionRepository workerCompletionRepository;
     private final WorkerCompletionEventRepository workerCompletionEventRepository;
     private final CompletionWatchNotifier completionWatchNotifier;
+    private final DeptCallRepository deptCallRepository;
     private final S3Client s3Client;
 
     @Value("${r2.bucket}")
@@ -466,7 +469,13 @@ public class PublicWorksheetController {
             Long eventId = recordEvent(order.getId(), worker, WorkerCompletionEvent.DONE);
             log.info("작업완료 신고 [{}] by {}", orderNumber, worker);
             // 모바일 작업현황 탭에서 "이 부서 완료되면 알려줘" 신청한 기기들에 푸시(1회성)
-            completionWatchNotifier.onCompleted(order, worker, eventId);
+            // 호출에 '다 됐어요'로 답한 것이면(callId) 물어본 휴대폰엔 호출 답만 간다
+            String skipEndpoint = body.get("callId") instanceof Number n
+                    ? deptCallRepository.findById(n.longValue())
+                            .filter(c -> c.getOrderId().equals(order.getId()))
+                            .map(DeptCall::getRequesterEndpoint).orElse(null)
+                    : null;
+            completionWatchNotifier.onCompleted(order, worker, eventId, skipEndpoint);
         }
         return ResponseEntity.ok(Map.of(
                 "orderNumber", orderNumber,

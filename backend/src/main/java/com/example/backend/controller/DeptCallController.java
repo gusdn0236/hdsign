@@ -30,13 +30,17 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 
 /**
  * 부서 호출(2026-12-18 사용자) — [📢 호출] → 그 부서 책상 태블릿 띵동 → 태블릿이 답 → 물어본 사람에게.
  *
  * <p>태블릿은 화면이 켜져 있는 동안 몇 초마다 inbox 를 묻는다(전체화면 키오스크라 늘 켜져 있음).
- * 화면이 꺼졌을 때를 위해 푸시도 같이 보낸다 — 태블릿 푸시 주소는 inbox 조회 때 같이 받아 메모리에만 둔다
+ * 푸시는 앱이 안 떠 있을 때만(2026-12-24 사용자 — 화면 팝업과 겹쳐 두 번 울림): 최근에 조회하던 기기면
+ * 잠깐 기다려 화면이 받아 갔는지 보고, 안 받아 갔을 때만 보낸다. 태블릿 푸시 주소는 inbox 조회 때 같이 받아 메모리에만 둔다
  * (서버가 재시작돼도 태블릿이 몇 초 안에 다시 알려 줌). 같은 기록으로 '태블릿 켜져 있음'도 알려 준다.
  *
  * <p>인증 없음(다른 /api/public/worksheets 와 같은 수준). 사무실 웹도 이 주소를 그대로 쓴다.
@@ -62,6 +66,30 @@ public class DeptCallController {
 
     // 태블릿 이름 → 마지막 조회(켜져 있음 표시 + 푸시 주소)
     private final Map<String, Device> devices = new ConcurrentHashMap<>();
+
+    // 호출 id → 물어본 화면이 마지막으로 답을 조회한 시각
+    private final Map<Long, LocalDateTime> requesterSeen = new ConcurrentHashMap<>();
+
+    // 이 안에 조회한 적 있으면 앱이 떠 있을 수 있음 → PUSH_WAIT 만큼 기다려 봄(화면 조회 간격 4~5초보다 길게)
+    private static final Duration ACTIVE_WINDOW = Duration.ofSeconds(12);
+    private static final Duration PUSH_WAIT = Duration.ofSeconds(8);
+
+    private static void unlessSeen(Supplier<LocalDateTime> lastSeen, Runnable push) {
+        LocalDateTime since = LocalDateTime.now();
+        LocalDateTime seen = lastSeen.get();
+        if (seen == null || seen.isBefore(since.minus(ACTIVE_WINDOW))) {
+            push.run();
+            return;
+        }
+        CompletableFuture.delayedExecutor(PUSH_WAIT.toMillis(), TimeUnit.MILLISECONDS).execute(() -> {
+            try {
+                LocalDateTime later = lastSeen.get();
+                if (later == null || !later.isAfter(since)) push.run();
+            } catch (Exception e) {
+                log.warn("호출 알림 발송 실패: {}", e.getMessage());
+            }
+        });
+    }
 
     // body: { deptKey, deptLabel, tablets:[...], matchNames:[...], requester, pushEndpoint }
     @PostMapping("/api/public/worksheets/{orderNumber}/dept-calls")
@@ -124,6 +152,7 @@ public class DeptCallController {
         DeptCall c = callRepository.findById(id).orElse(null);
         if (c == null) return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("message", "호출을 찾을 수 없습니다."));
         expireIfOld(c);
+        requesterSeen.put(id, LocalDateTime.now());
         return ResponseEntity.ok(view(c, null));
     }
 
@@ -234,16 +263,26 @@ public class DeptCallController {
     private void pushToTablets(DeptCall c, Order order) {
         if (!webPushService.isEnabled()) return;
         Map<String, Object> data = new LinkedHashMap<>();
-        data.put("title", "📢 " + c.getRequester() + " 호출 — " + c.getDeptLabel());
-        data.put("body", orderText(c, order) + " 다 됐나요?");
+        data.put("title", c.getRequester() + "에서 " + c.getDeptLabel() + " 호출");
+        data.put("body", orderText(c, order));
         data.put("url", "/m/worksheets");
         data.put("tag", "call-" + c.getId());
+        data.put("renotify", true); // [다시 울리기]도 소리 나게
         String payload = json(data);
         for (String t : tabletsOf(c)) {
-            Device d = devices.get(t);
-            if (d == null || d.endpoint() == null) continue;
-            pushSubscriptionRepository.findByEndpoint(d.endpoint())
-                    .ifPresent(sub -> webPushService.sendAsync(sub, payload));
+            unlessSeen(() -> {
+                Device d = devices.get(t);
+                return d == null ? null : d.lastSeen();
+            }, () -> {
+                Device d = devices.get(t);
+                if (d == null || d.endpoint() == null) return;
+                // 기다리는 사이 답했거나 취소됐으면 안 보냄
+                boolean pending = callRepository.findById(c.getId())
+                        .map(x -> DeptCall.PENDING.equals(x.getStatus())).orElse(false);
+                if (!pending) return;
+                pushSubscriptionRepository.findByEndpoint(d.endpoint())
+                        .ifPresent(sub -> webPushService.sendAsync(sub, payload, true));
+            });
         }
     }
 
@@ -251,13 +290,15 @@ public class DeptCallController {
         String ep = c.getRequesterEndpoint();
         if (ep == null || CompletionWatch.OFFICE.equals(ep) || !webPushService.isEnabled()) return;
         Map<String, Object> data = new LinkedHashMap<>();
-        data.put("title", "📢 " + c.getDeptLabel() + ": " + answerText(c.getAnswer()));
-        data.put("body", orderText(c, order) + ("DONE".equals(c.getAnswer()) ? "" : " · 끝나면 또 알려드릴게요"));
+        data.put("title", c.getDeptLabel() + " · " + answerText(c.getAnswer()));
+        data.put("body", orderText(c, order));
         data.put("url", "/m/worksheets/" + c.getOrderNumber());
         data.put("orderNumber", c.getOrderNumber());
         data.put("tag", "call-answer-" + c.getId());
         String payload = json(data);
-        pushSubscriptionRepository.findByEndpoint(ep).ifPresent(sub -> webPushService.sendAsync(sub, payload));
+        unlessSeen(() -> requesterSeen.get(c.getId()),
+                () -> pushSubscriptionRepository.findByEndpoint(ep)
+                        .ifPresent(sub -> webPushService.sendAsync(sub, payload, true)));
     }
 
     public static String answerText(String a) {
@@ -346,6 +387,7 @@ public class DeptCallController {
     @Scheduled(cron = "0 40 4 * * SUN", zone = "Asia/Seoul")
     public void cleanupOld() {
         try {
+            requesterSeen.values().removeIf(t -> t.isBefore(LocalDateTime.now().minusDays(1)));
             callRepository.deleteByCreatedAtBefore(LocalDateTime.now().minusDays(30));
         } catch (Exception e) {
             log.warn("부서 호출 정리 실패: {}", e.getMessage());

@@ -1,81 +1,84 @@
 import { useEffect, useState } from 'react';
-import { ANSWER_LABEL, cancelDeptCall, ringAgain, subscribeDeptCalls } from '../../utils/deptCall.js';
+import { ANSWER_LABEL, cancelDeptCall, clearCallNotification, ringAgain, subscribeDeptCalls } from '../../utils/deptCall.js';
+import CallIcon from './CallIcon.jsx';
+import WorksheetPicture from './WorksheetPicture.jsx';
 import './DeptCall.css';
 
+// 여러 건이면 급한 것부터 하나씩
+const ORDER = { answered: 0, noanswer: 1, expired: 2, waiting: 3 };
+
 /**
- * 물어본 쪽 — 부서 호출 진행/답 카드(2026-12-18 사용자). 관리자 웹·모바일 공용(App 에 한 번).
- * 보내면 '부르는 중', 답 오면 답 카드, 3분 답 없으면 [다시 울리기]/[그만].
+ * 물어본 쪽 — 부서 호출 진행/답 창(화면 가운데, 2026-12-24 사용자). 관리자 웹·모바일 공용(App 에 한 번).
+ * '답 기다리는 중'은 ✕ 로 숨겨도 계속 기다리다가 답이 오면 다시 뜬다. 답 창은 [확인] 누를 때까지 그대로.
  */
-export default function DeptCallReplies({ mobile = false }) {
+export default function DeptCallReplies() {
     const [cards, setCards] = useState([]); // { id, kind: 'waiting'|'answered'|'noanswer'|'expired', call }
+    const [busy, setBusy] = useState(false);
+    const [err, setErr] = useState('');
 
     useEffect(() => subscribeDeptCalls(({ type, call }) => {
+        setErr('');
         setCards((prev) => {
             const rest = prev.filter((c) => c.id !== call.id);
             if (type === 'canceled') return rest;
             const kind = type === 'sent' || type === 'ring' ? 'waiting' : type;
-            return [...rest, { id: call.id, kind, call }].slice(-4);
+            return [...rest, { id: call.id, kind, call }];
         });
         if (type === 'answered') {
+            clearCallNotification(`call-answer-${call.id}`);
             try { navigator.vibrate?.(150); } catch { /* 무시 */ }
         }
     }), []);
 
-    // 답 카드는 1분 뒤 저절로 닫힘('부르는 중'·'답 없음'은 그대로)
-    useEffect(() => {
-        const ids = cards.filter((c) => c.kind === 'answered' || c.kind === 'expired').map((c) => c.id);
-        if (ids.length === 0) return undefined;
-        const t = setTimeout(() => setCards((prev) => prev.filter((c) => !(ids.includes(c.id) && (c.kind === 'answered' || c.kind === 'expired')))), 60000);
-        return () => clearTimeout(t);
-    }, [cards]);
-
     if (cards.length === 0) return null;
-    const close = (id) => setCards((prev) => prev.filter((c) => c.id !== id));
+    const { id, kind, call } = [...cards].sort((a, b) => ORDER[a.kind] - ORDER[b.kind])[0];
+    const close = () => { setErr(''); setCards((prev) => prev.filter((c) => c.id !== id)); };
+    const ring = async () => {
+        setBusy(true);
+        setErr('');
+        const ok = await ringAgain(id);
+        setBusy(false);
+        if (!ok) setErr('다시 울리지 못했어요. 한 번 더 눌러 주세요.');
+    };
+
+    const tone = kind === 'waiting' ? 'is-call' : call.answer === 'DONE' ? 'is-done' : 'is-later';
+    const icon = kind === 'waiting' ? 'call' : call.answer === 'DONE' ? 'check' : 'clock';
+    const title = {
+        waiting: '답 기다리는 중',
+        answered: ANSWER_LABEL[call.answer] || call.answer,
+        noanswer: '아직 답이 없어요',
+        expired: '답 없이 끝났어요',
+    }[kind];
 
     return (
-        <div className={`dcr-stack${mobile ? ' is-mobile' : ''}`} role="status" aria-live="polite">
-            {cards.map(({ id, kind, call }) => (
-                <div key={id} className={`dcr-card is-${kind}${call.answer ? ` ans-${call.answer}` : ''}`}>
-                    <div className="dcr-head">
-                        <span>📢 {call.deptLabel} 호출</span>
-                        {kind !== 'waiting' && (
-                            <button type="button" className="dcr-x" onClick={() => close(id)} aria-label="닫기">✕</button>
-                        )}
-                    </div>
-                    {kind === 'waiting' && (
-                        <>
-                            <div className="dcr-title"><span className="dcr-dots" aria-hidden="true" />답을 기다리는 중…</div>
-                            <div className="dcr-sub">{call.orderText}</div>
-                            <div className="dcr-btns">
-                                <button type="button" className="dcr-btn" onClick={() => cancelDeptCall(id)}>호출 취소</button>
-                            </div>
-                        </>
-                    )}
-                    {kind === 'answered' && (
-                        <>
-                            <div className="dcr-title">{call.answer === 'DONE' ? '✅ ' : '⏱ '}{ANSWER_LABEL[call.answer] || call.answer}</div>
-                            <div className="dcr-sub">{call.orderText}</div>
-                            {call.answer !== 'DONE' && <div className="dcr-note">🔔 끝나면 완료 알림이 또 와요</div>}
-                        </>
-                    )}
-                    {kind === 'noanswer' && (
-                        <>
-                            <div className="dcr-title">아직 답이 없어요</div>
-                            <div className="dcr-sub">{call.orderText}</div>
-                            <div className="dcr-btns">
-                                <button type="button" className="dcr-btn is-main" onClick={() => ringAgain(id)}>다시 울리기</button>
-                                <button type="button" className="dcr-btn" onClick={() => cancelDeptCall(id)}>그만</button>
-                            </div>
-                        </>
-                    )}
-                    {kind === 'expired' && (
-                        <>
-                            <div className="dcr-title">답 없이 끝났어요</div>
-                            <div className="dcr-sub">{call.orderText}</div>
-                        </>
+        <div className="dc-backdrop" role="dialog" aria-modal="true" aria-labelledby="dcr-title">
+            <div className="dc-card dcr-card" key={id}>
+                <div className={`dc-panel ${tone}`}>
+                    <div className="dc-from"><CallIcon name={icon} />{call.deptLabel}</div>
+                    <div className="dc-big" id="dcr-title" aria-live="polite">{title}</div>
+                    {kind === 'waiting' && <span className="dcr-wait" aria-hidden="true" />}
+                    {cards.length > 1 && <span className="dc-count">+{cards.length - 1}건</span>}
+                    {(kind === 'waiting' || kind === 'noanswer') && (
+                        <button type="button" className="dc-x" onClick={close} aria-label="창 숨기기"><CallIcon name="close" /></button>
                     )}
                 </div>
-            ))}
+                <WorksheetPicture key={id} orderNumber={call.orderNumber} thumbnailUrl={call.thumbnailUrl} />
+                <div className="dc-body">
+                    <div className="dcr-order">{call.orderText}</div>
+                    <div className="dcr-btns">
+                        {kind === 'noanswer' && (
+                            <button type="button" className="dc-btn is-call" disabled={busy} onClick={ring}>다시 울리기</button>
+                        )}
+                        {(kind === 'waiting' || kind === 'noanswer') && (
+                            <button type="button" className="dc-btn is-plain" disabled={busy} onClick={() => cancelDeptCall(id)}>호출 취소</button>
+                        )}
+                        {(kind === 'answered' || kind === 'expired') && (
+                            <button type="button" className="dc-btn is-plain" onClick={close}>확인</button>
+                        )}
+                    </div>
+                    {err && <div className="dc-err" role="alert">{err}</div>}
+                </div>
+            </div>
         </div>
     );
 }

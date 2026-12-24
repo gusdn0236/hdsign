@@ -2,24 +2,20 @@ import { useEffect, useRef, useState } from 'react';
 import { getStoredWorker } from '../../data/workerStorage.js';
 import { isDeptTablet } from '../../data/workers.js';
 import { getPushEndpoint, ensurePrintPushEndpoint, isPushSupported } from '../../utils/push.js';
-import { answerDeptCall, fetchInbox, playDingDong, unlockDingAudio } from '../../utils/deptCall.js';
+import { answerDeptCall, clearCallNotification, fetchInbox, playDingDong, unlockDingAudio } from '../../utils/deptCall.js';
+import CallIcon from './CallIcon.jsx';
+import WorksheetPicture from './WorksheetPicture.jsx';
 import './DeptCall.css';
 
 const BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8080';
 const POLL_MS = 5000;
-const DING_EVERY_MS = 8000;
+const SECOND_DING_MS = 8000;
 
-const ANSWERS = [
-    { key: 'DONE', label: '✅ 다 됐어요', sub: '작업완료도 같이 처리돼요', cls: 'is-done' },
-    { key: 'MIN5', label: '5분 뒤', cls: 'is-min' },
-    { key: 'MIN15', label: '15분 뒤', cls: 'is-min' },
-    { key: 'MIN30', label: '30분 뒤', cls: 'is-min' },
-    { key: 'NOT_YET', label: '⏳ 아직 안 됐어요', cls: 'is-notyet' },
-];
+const MINUTES = [['MIN5', 5], ['MIN15', 15], ['MIN30', 30]];
 
 /**
  * 책상 태블릿 — 부서 호출 받기(2026-12-18 사용자). 담당이 '태블릿 도장실' 같은 부서 태블릿일 때만 동작.
- * 화면이 보이는 동안 5초마다 서버에 물어 호출이 오면 띵동 + 큰 카드, 답할 때까지 8초마다 다시 띵동.
+ * 화면이 보이는 동안 5초마다 서버에 물어 호출이 오면 띵동 + 큰 카드. 소리는 8초 간격으로 딱 두 번, 카드는 답할 때까지 그대로(2026-12-24).
  * 화면 꺼짐 방지(Wake Lock)도 여기서 — 꺼지면 호출을 못 받으니까.
  */
 export default function DeptCallInbox() {
@@ -28,6 +24,7 @@ export default function DeptCallInbox() {
         return isDeptTablet(w) ? w : null;
     });
     const [calls, setCalls] = useState([]);
+    const [ring, setRing] = useState(0); // 새 호출·다시 울리기마다 +1
     const [busy, setBusy] = useState(false);
     const [err, setErr] = useState('');
     const [notifPerm, setNotifPerm] = useState(() => (isPushSupported() ? Notification.permission : 'unsupported'));
@@ -86,7 +83,8 @@ export default function DeptCallInbox() {
                         fresh = true;
                     }
                 });
-                if (fresh) playDingDong();
+                if (fresh) setRing((n) => n + 1);
+                list.forEach((c) => clearCallNotification(`call-${c.id}`));
                 setCalls(list);
             } catch { /* 다음 차례에 */ }
         };
@@ -101,12 +99,15 @@ export default function DeptCallInbox() {
         };
     }, [tablet]);
 
-    // 답할 때까지 계속 띵동
+    // 띵동 두 번 — 두 번째 전에 답하면 멈춤
+    const hasCall = calls.length > 0;
     useEffect(() => {
-        if (calls.length === 0) return undefined;
-        const t = setInterval(() => playDingDong(), DING_EVERY_MS);
-        return () => clearInterval(t);
-    }, [calls.length]);
+        if (!ring || !hasCall) return undefined;
+        playDingDong();
+        const t = setTimeout(playDingDong, SECOND_DING_MS);
+        return () => clearTimeout(t);
+    }, [ring]); // eslint-disable-line react-hooks/exhaustive-deps
+    useEffect(() => { if (!hasCall) setRing(0); }, [hasCall]);
 
     if (!tablet) return null;
 
@@ -120,7 +121,7 @@ export default function DeptCallInbox() {
                 // 다 됐으면 작업완료도 같이(태블릿 [작업완료]와 같은 기록)
                 const res = await fetch(
                     `${BASE_URL}/api/public/worksheets/${encodeURIComponent(call.orderNumber)}/worker-complete`,
-                    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ worker: tablet }) },
+                    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ worker: tablet, callId: call.id }) },
                 );
                 if (!res.ok && res.status !== 400) throw new Error('작업완료 처리에 실패했어요.');
             }
@@ -145,35 +146,31 @@ export default function DeptCallInbox() {
                         setNotifPerm(Notification.permission);
                     }}
                 >
-                    🔔 호출 알림 켜기 <span>화면이 꺼져 있어도 호출이 와요</span>
+                    <CallIcon name="bell" />호출 알림 켜기
                 </button>
             )}
             {call && (
-                <div className="dci-backdrop" role="alertdialog" aria-modal="true">
-                    <div className="dci-card">
-                        <div className="dci-ring" aria-hidden="true">📢</div>
-                        <div className="dci-from"><b>{call.requester}</b>에서 호출했어요</div>
-                        <div className="dci-q">'{call.deptLabel}' 작업 다 됐나요?</div>
-                        <div className="dci-order">
-                            {call.thumbnailUrl && <img src={call.thumbnailUrl} alt="" />}
-                            <span>{call.orderText || call.orderNumber}</span>
-                        </div>
-                        <div className="dci-answers">
-                            {ANSWERS.map((a) => (
-                                <button
-                                    key={a.key}
-                                    type="button"
-                                    className={`dci-ans ${a.cls}`}
-                                    disabled={busy}
-                                    onClick={() => answer(a.key)}
-                                >
-                                    {a.label}
-                                    {a.sub && <small>{a.sub}</small>}
-                                </button>
-                            ))}
-                        </div>
-                        {err && <div className="dci-err">{err}</div>}
-                        {calls.length > 1 && <div className="dci-more">호출 {calls.length - 1}건 더 있어요</div>}
+                <div className="dc-backdrop dci-screen" role="alertdialog" aria-modal="true" aria-labelledby="dci-title">
+                    <div className="dc-panel is-call">
+                        <div className="dc-from" key={call.ringAt}><CallIcon name="bell" />{call.requester} 호출</div>
+                        <div className="dc-big" id="dci-title"><span>{call.deptLabel}</span> <span>다 됐나요?</span></div>
+                        <div className="dci-order">{call.orderText || call.orderNumber}</div>
+                        {calls.length > 1 && <span className="dc-count">+{calls.length - 1}건</span>}
+                    </div>
+                    <WorksheetPicture key={call.id} orderNumber={call.orderNumber} thumbnailUrl={call.thumbnailUrl} />
+                    <div className="dci-answers">
+                        <button type="button" className="dc-btn is-done" disabled={busy} onClick={() => answer('DONE')}>
+                            <CallIcon name="check" />다 됐어요
+                        </button>
+                        {MINUTES.map(([key, min]) => (
+                            <button key={key} type="button" className="dci-min" disabled={busy} onClick={() => answer(key)}>
+                                <b>{min}</b>분 뒤
+                            </button>
+                        ))}
+                        <button type="button" className="dc-btn is-plain" disabled={busy} onClick={() => answer('NOT_YET')}>
+                            아직 안 됐어요
+                        </button>
+                        {err && <div className="dc-err" role="alert">{err}</div>}
                     </div>
                 </div>
             )}

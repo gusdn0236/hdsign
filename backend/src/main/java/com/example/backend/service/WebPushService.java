@@ -8,6 +8,7 @@ import nl.martijndwars.webpush.AbstractPushService;
 import nl.martijndwars.webpush.Encoding;
 import nl.martijndwars.webpush.Notification;
 import nl.martijndwars.webpush.Subscription;
+import nl.martijndwars.webpush.Urgency;
 import org.bouncycastle.jce.provider.BouncyCastleProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -138,6 +139,11 @@ public class WebPushService {
     // join() 을 마음 놓고 쓸 수 있게 하기 위한 계약이다. 요청 타임아웃이 걸려 있으므로
     // join() 이 REQUEST_TIMEOUT 보다 오래 매달리는 일도 없다.
     public CompletableFuture<SendResult> sendAsync(PushSubscription sub, String payloadJson) {
+        return sendAsync(sub, payloadJson, false);
+    }
+
+    // urgent=true → Urgency: high. 화면 꺼진 휴대폰이 절전 중이어도 바로 깨워 띄운다(부서 호출용).
+    public CompletableFuture<SendResult> sendAsync(PushSubscription sub, String payloadJson, boolean urgent) {
         // 지역 변수로 한 번만 읽는다 — 종료 중에 shutdown() 이 필드를 비우면 검사와 사용 사이에서
         // NPE 가 나고, 그건 future 가 아니라 이 메서드 밖으로 튀어 호출부의 정리 로직을 통째로 날린다.
         HttpClient client = this.httpClient;
@@ -148,7 +154,7 @@ public class WebPushService {
         Long id = sub.getId();
         HttpRequest request;
         try {
-            request = toHttpRequest(sub, payloadJson);
+            request = toHttpRequest(sub, payloadJson, urgent);
         } catch (Exception e) {
             // 키 파싱/암호화 실패 — 이 구독의 p256dh·auth 가 깨진 경우다. 재시도해도 같으니 남기기만 한다.
             log.warn("푸시 요청 생성 실패 [id={}]: {}", id, e.getMessage());
@@ -181,11 +187,11 @@ public class WebPushService {
     // 라이브러리로 암호화·VAPID 서명까지 끝낸 요청을 JDK HttpRequest 로 옮겨 담는다.
     // prepareRequest 가 만드는 헤더(TTL/Content-Type/Content-Encoding/Encryption/Crypto-Key/
     // Authorization)는 전부 JDK HttpClient 가 막는 제한 헤더(Host, Content-Length 등)가 아니다.
-    private HttpRequest toHttpRequest(PushSubscription sub, String payloadJson) throws Exception {
-        Notification notification = new Notification(
-                new Subscription(sub.getEndpoint(), new Subscription.Keys(sub.getP256dh(), sub.getAuth())),
-                payloadJson
-        );
+    private HttpRequest toHttpRequest(PushSubscription sub, String payloadJson, boolean urgent) throws Exception {
+        Subscription target = new Subscription(sub.getEndpoint(), new Subscription.Keys(sub.getP256dh(), sub.getAuth()));
+        Notification notification = urgent
+                ? new Notification(target, payloadJson, Urgency.HIGH)
+                : new Notification(target, payloadJson);
         nl.martijndwars.webpush.HttpRequest prepared = requestFactory.build(notification, ENCODING);
 
         byte[] body = prepared.getBody();

@@ -34,6 +34,11 @@ public class CompletionWatchNotifier {
 
     /** eventId = 방금 남긴 완료 기록(worker_completion_events.id). 사무실 신청은 이 번호로 '울렸음' 표시. */
     public void onCompleted(Order order, String worker, Long eventId) {
+        onCompleted(order, worker, eventId, null);
+    }
+
+    /** skipEndpoint = 호출 답('다 됐어요')을 따로 받는 휴대폰 — 완료 알림까지 보내면 두 번 울려서 신청만 지운다. */
+    public void onCompleted(Order order, String worker, Long eventId, String skipEndpoint) {
         try {
             List<CompletionWatch> watches = watchRepository.findByOrderId(order.getId());
             if (watches.isEmpty()) return;
@@ -53,6 +58,7 @@ public class CompletionWatchNotifier {
                     continue;
                 }
                 watchRepository.deleteById(w.getId());
+                if (w.getEndpoint().equals(skipEndpoint)) continue;
                 if (!webPushService.isEnabled()) continue;
                 pushSubscriptionRepository.findByEndpoint(w.getEndpoint()).ifPresent(sub -> send(sub, w, order, worker));
             }

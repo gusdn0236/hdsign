@@ -78,7 +78,7 @@ function App() {
                 {(isAdmin || isField) && <FailCopyChip />}
                 {/* 부서 호출(2026-12-18) — 책상 태블릿은 받기, 물어본 화면은 답 카드 */}
                 {isMobileApp && <DeptCallInbox />}
-                {(isAdmin || isMobileApp) && <DeptCallReplies mobile={isMobileApp} />}
+                {(isAdmin || isMobileApp) && <DeptCallReplies />}
                 <main className="content">
                     <ScrollToTop />
                     <Suspense fallback={<RouteFallback />}>

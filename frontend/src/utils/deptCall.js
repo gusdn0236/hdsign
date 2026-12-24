@@ -163,6 +163,7 @@ export async function sendDeptCall(orderNumber, dept, { requester, office = fals
             deptKey: dept.key,
             deptLabel: dept.label,
             orderText: orderText || body.orderText || orderNumber,
+            thumbnailUrl: body.thumbnailUrl || null,
             status: body.status || 'PENDING',
             answer: body.answer || null,
             startedAt: tracked.get(body.id)?.startedAt || now,
@@ -229,6 +230,15 @@ export async function answerDeptCall(id, answer, by) {
     return body;
 }
 
+// 화면 팝업으로 봤으면 알림창에 남은 같은 호출 알림은 지움
+export async function clearCallNotification(tag) {
+    try {
+        const reg = await navigator.serviceWorker?.getRegistration();
+        const list = await reg?.getNotifications({ tag });
+        list?.forEach((n) => n.close());
+    } catch { /* 지원 안 함 — 무시 */ }
+}
+
 // 띵동 — 소리 파일 없이 WebAudio 로 두 음(높은 음 → 낮은 음). 브라우저 규칙상 화면을 한 번 만진 뒤에만 소리가 난다.
 let audioCtx = null;
 export function unlockDingAudio() {
@@ -251,7 +261,7 @@ export function playDingDong() {
             osc.type = 'sine';
             osc.frequency.value = freq;
             gain.gain.setValueAtTime(0.0001, t0 + at);
-            gain.gain.exponentialRampToValueAtTime(0.6, t0 + at + 0.02);
+            gain.gain.exponentialRampToValueAtTime(0.9, t0 + at + 0.02);
             gain.gain.exponentialRampToValueAtTime(0.0001, t0 + at + 1.1);
             osc.connect(gain).connect(audioCtx.destination);
             osc.start(t0 + at);
