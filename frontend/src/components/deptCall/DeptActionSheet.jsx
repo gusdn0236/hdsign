@@ -14,6 +14,7 @@ export default function DeptActionSheet({ step, orderText, watched, onWatch, onC
     const [online, setOnline] = useState(null); // null = 확인 중
     const [busy, setBusy] = useState('');
     const [err, setErr] = useState('');
+    const [confirming, setConfirming] = useState(false); // 호출 전 한 번 더 확인(2026-12-24 사용자)
     const tablets = step ? tabletsForDept(step.key) : [];
 
     useEffect(() => {
@@ -21,6 +22,7 @@ export default function DeptActionSheet({ step, orderText, watched, onWatch, onC
         let alive = true;
         setOnline(null);
         setErr('');
+        setConfirming(false);
         loadOnlineTablets().then((s) => { if (alive) setOnline(tablets.some((t) => s.has(t))); });
         return () => { alive = false; };
     }, [step?.key]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -43,6 +45,24 @@ export default function DeptActionSheet({ step, orderText, watched, onWatch, onC
     // 동그라미 초록 = 그 부서 태블릿 켜짐, 회색 = 꺼짐(확인 중 포함)
     const hasTablet = tablets.length > 0;
 
+    if (confirming) {
+        return createPortal(
+            <div className="dca-backdrop is-center" onClick={() => !busy && setConfirming(false)} role="alertdialog" aria-modal="true" aria-labelledby="dca-confirm">
+                <div className="dca-sheet dca-confirm" onClick={(e) => e.stopPropagation()}>
+                    <div className="dca-confirm-q" id="dca-confirm"><b>{step.label}</b>에<br />작업 다 됐는지 호출해볼까요?</div>
+                    {err && <div className="dca-err" role="alert">{err}</div>}
+                    <div className="dca-confirm-btns">
+                        <button type="button" className="is-yes" disabled={!!busy} onClick={() => run('call', onCall, true)}>
+                            {busy === 'call' ? '호출 중' : '예'}
+                        </button>
+                        <button type="button" className="is-no" disabled={!!busy} onClick={() => setConfirming(false)}>취소</button>
+                    </div>
+                </div>
+            </div>,
+            document.body,
+        );
+    }
+
     return createPortal(
         <div className={`dca-backdrop${center ? ' is-center' : ''}`} onClick={() => !busy && onClose()} role="dialog" aria-modal="true">
             <div className="dca-sheet" onClick={(e) => e.stopPropagation()}>
@@ -55,8 +75,8 @@ export default function DeptActionSheet({ step, orderText, watched, onWatch, onC
                     {!hasTablet && <small>태블릿 없음</small>}
                 </div>
                 {orderText && <div className="dca-sub">{orderText}</div>}
-                <button type="button" className="dca-ask" disabled={!!busy || tablets.length === 0} onClick={() => run('call', onCall, true)}>
-                    <b>{busy === 'call' ? '물어보는 중' : '혹시 다 됐나요?'}</b>
+                <button type="button" className="dca-ask" disabled={!!busy || tablets.length === 0} onClick={() => { setErr(''); setConfirming(true); }}>
+                    <b>혹시 다 됐나요?</b>
                     <span>(호출하기)</span>
                     <CallIcon name="bell" />
                 </button>

@@ -193,6 +193,15 @@
 .dca-backdrop.is-center { align-items: center; }
 .dca-backdrop.is-center .dca-sheet { border-radius: 24px; max-width: 400px; }
 
+/* 호출 전 확인 */
+.dca-backdrop.is-center .dca-confirm { max-width: 340px; margin: 16px; padding: 30px 20px 20px; text-align: center; }
+.dca-confirm-q { font-size: 20px; font-weight: 700; line-height: 1.45; letter-spacing: -0.02em; }
+.dca-confirm-q b { font-weight: 800; color: var(--dc-call); }
+.dca-confirm-btns { margin-top: 24px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.dca-confirm-btns button { min-height: 54px; border: 0; border-radius: 14px; font-size: 18px; font-weight: 700; }
+.dca-confirm-btns .is-no { background: var(--dc-fill); color: var(--dc-ink); }
+.dca-confirm-btns .is-yes { background: var(--dc-call); color: #fff; }
+
 @media (prefers-reduced-motion: reduce) {
     .dc-card, .dca-sheet, .dci-screen, .dci-screen .dc-from .dc-icon { animation: none; }
     .dcr-wait::after { animation: none; inset: 0; opacity: 0.6; }
