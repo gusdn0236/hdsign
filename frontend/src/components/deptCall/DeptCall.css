@@ -161,15 +161,19 @@
     animation: dca-up 0.2s ease-out;
 }
 @keyframes dca-up { from { transform: translateY(30px); opacity: 0; } }
-.dca-title { font-size: 24px; font-weight: 800; letter-spacing: -0.02em; }
+.dca-title small { font-size: 14px; font-weight: 600; letter-spacing: 0; color: var(--dc-soft); }
+.dca-dot { width: 13px; height: 13px; flex: none; border-radius: 50%; background: #b4bfd1; }
+.dca-dot.is-on { background: #22c55e; }
+.dca-title { display: flex; align-items: center; gap: 9px; font-size: 24px; font-weight: 800; letter-spacing: -0.02em; }
 .dca-sub { margin-top: 4px; font-size: 14px; color: var(--dc-soft); }
 .dca-ask {
-    margin-top: 20px; width: 100%; min-height: 84px; padding: 0 20px; border: 0; border-radius: 16px;
-    display: flex; align-items: center; justify-content: space-between; gap: 12px;
-    background: var(--dc-call); color: #fff; text-align: left;
+    margin-top: 20px; width: 100%; min-height: 76px; padding: 0 20px; border: 0; border-radius: 16px;
+    display: flex; align-items: center; gap: 7px; white-space: nowrap;
+    background: var(--dc-call); color: #fff;
 }
-.dca-ask b { font-size: 22px; font-weight: 800; letter-spacing: -0.02em; }
-.dca-ask small { flex: none; font-size: 13px; font-weight: 600; opacity: 0.9; }
+.dca-ask b { font-size: 21px; font-weight: 800; letter-spacing: -0.02em; }
+.dca-ask span { font-size: 15px; font-weight: 600; }
+.dca-ask .dc-icon { width: 30px; height: 30px; margin-left: auto; }
 .dca-check {
     margin-top: 8px; width: 100%; min-height: 56px; padding: 0 6px; border: 0; background: none;
     display: flex; align-items: center; gap: 12px; color: var(--dc-ink); font-size: 17px; font-weight: 700;
@@ -180,10 +184,6 @@
 }
 .dca-box .dc-icon { stroke-width: 3; }
 .dca-check[aria-checked='true'] .dca-box { background: var(--dc-call); border-color: var(--dc-call); }
-.dca-ask small.is-on::before {
-    content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 5px; border-radius: 50%;
-    background: #6ee7a0; vertical-align: 1px;
-}
 .dca-err { margin-top: 12px; color: #c81e1e; font-weight: 700; font-size: 14px; }
 .dca-cancel {
     margin-top: 4px; width: 100%; height: 48px; border: 0; border-radius: 14px;

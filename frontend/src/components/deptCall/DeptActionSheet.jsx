@@ -40,17 +40,25 @@ export default function DeptActionSheet({ step, orderText, watched, onWatch, onC
         }
     };
 
-    const tabletNote = tablets.length === 0 ? '태블릿 없음'
-        : online === null ? '' : online ? '태블릿 켜짐' : '태블릿 꺼짐';
+    // 동그라미 초록 = 그 부서 태블릿 켜짐, 회색 = 꺼짐(확인 중 포함)
+    const hasTablet = tablets.length > 0;
 
     return createPortal(
         <div className={`dca-backdrop${center ? ' is-center' : ''}`} onClick={() => !busy && onClose()} role="dialog" aria-modal="true">
             <div className="dca-sheet" onClick={(e) => e.stopPropagation()}>
-                <div className="dca-title">{step.label}</div>
+                <div className="dca-title">
+                    {hasTablet && (
+                        <i className={`dca-dot${online ? ' is-on' : ''}`} role="img"
+                            aria-label={online ? '태블릿 켜짐' : '태블릿 꺼짐'} title={online ? '태블릿 켜짐' : '태블릿 꺼짐'} />
+                    )}
+                    {step.label}
+                    {!hasTablet && <small>태블릿 없음</small>}
+                </div>
                 {orderText && <div className="dca-sub">{orderText}</div>}
                 <button type="button" className="dca-ask" disabled={!!busy || tablets.length === 0} onClick={() => run('call', onCall, true)}>
                     <b>{busy === 'call' ? '물어보는 중' : '혹시 다 됐나요?'}</b>
-                    <small className={online ? 'is-on' : ''}>{tabletNote}</small>
+                    <span>(호출하기)</span>
+                    <CallIcon name="bell" />
                 </button>
                 <button type="button" role="checkbox" aria-checked={!!watched} className="dca-check" disabled={!!busy} onClick={() => run('watch', onWatch, false)}>
                     <span className="dca-box">{watched && <CallIcon name="check" />}</span>
