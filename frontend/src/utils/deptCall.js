@@ -241,6 +241,7 @@ export async function clearCallNotification(tag) {
 
 // 띵동 — 소리 파일 없이 WebAudio 로 두 음(높은 음 → 낮은 음). 브라우저 규칙상 화면을 한 번 만진 뒤에만 소리가 난다.
 let audioCtx = null;
+const CHIME_PARTIALS = [[1, 0.5, 2.6], [2, 0.3, 2.0], [3, 0.16, 1.3], [4.2, 0.07, 0.6]]; // [배수, 크기, 울림(초)]
 export function unlockDingAudio() {
     try {
         const AC = window.AudioContext || window.webkitAudioContext;
@@ -255,20 +256,23 @@ export function playDingDong() {
         unlockDingAudio();
         if (!audioCtx) return;
         const t0 = audioCtx.currentTime + 0.02;
-        // 진폭은 이미 한계(1.0)라, 태블릿 스피커·귀에 잘 들리는 배음을 섞고 울림을 길게 해서 키운다
-        [[880, 0], [698.5, 0.45]].forEach(([freq, at]) => {
-            [[1, 0.68], [2, 0.3]].forEach(([mult, peak]) => {
+        // 흔한 초인종 음(미 → 도). 종처럼 치는 순간 가장 크고 천천히 사라지며, 높은 배음일수록 먼저 사라진다.
+        // 마지막에 부드럽게 눌러(tanh) 찢어짐 없이 크게 — 이걸 빼면 약 5dB 작아진다.
+        const loud = audioCtx.createWaveShaper();
+        loud.curve = Float32Array.from({ length: 2049 }, (_, i) => 0.95 * Math.tanh(2.6 * (i / 1024 - 1)));
+        loud.connect(audioCtx.destination);
+        [[659.25, 0], [523.25, 0.5]].forEach(([freq, at]) => {
+            CHIME_PARTIALS.forEach(([mult, peak, decay]) => {
                 const osc = audioCtx.createOscillator();
                 const gain = audioCtx.createGain();
                 osc.type = 'sine';
                 osc.frequency.value = freq * mult;
                 gain.gain.setValueAtTime(0.0001, t0 + at);
-                gain.gain.exponentialRampToValueAtTime(peak, t0 + at + 0.02);
-                gain.gain.setValueAtTime(peak, t0 + at + 0.2);
-                gain.gain.exponentialRampToValueAtTime(0.0001, t0 + at + 1.3);
-                osc.connect(gain).connect(audioCtx.destination);
+                gain.gain.exponentialRampToValueAtTime(peak, t0 + at + 0.005);
+                gain.gain.exponentialRampToValueAtTime(0.0001, t0 + at + decay);
+                osc.connect(gain).connect(loud);
                 osc.start(t0 + at);
-                osc.stop(t0 + at + 1.4);
+                osc.stop(t0 + at + decay + 0.05);
             });
         });
         if (navigator.vibrate) navigator.vibrate([200, 120, 200]);

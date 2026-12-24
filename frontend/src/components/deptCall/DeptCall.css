@@ -83,48 +83,53 @@
 .dci-screen .dc-panel { grid-area: ask; padding: max(16px, env(safe-area-inset-top)) 22px 18px; }
 .dci-screen .dc-sheet { grid-area: sheet; }
 .dci-screen .dc-big { margin-top: 6px; font-size: clamp(28px, 5.4vw, 44px); }
-.dci-order { margin-top: 6px; font-size: 17px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+.dci-client { overflow-wrap: anywhere; }
 /* 종은 소리(두 번)와 같이 두 번만 흔들림 */
-.dci-screen .dc-from .dc-icon { transform-origin: 50% 10%; animation: dci-bell 1s ease-in-out 0s 1, dci-bell 1s ease-in-out 8s 1; }
+.dci-screen .dc-from .dc-icon { transform-origin: 50% 10%; animation: dci-bell 1s ease-in-out 0s 1, dci-bell 1s ease-in-out 5s 1; }
 @keyframes dci-bell {
     20%, 60% { transform: rotate(-18deg); }
     40%, 80% { transform: rotate(18deg); }
 }
 .dci-answers {
-    grid-area: answers; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px;
+    grid-area: answers; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px;
     padding: 14px 14px max(14px, env(safe-area-inset-bottom));
 }
-.dci-answers .dc-btn.is-done { grid-column: 1 / -1; min-height: 76px; font-size: 26px; }
-.dci-answers .dc-btn.is-plain { min-height: 68px; padding: 0 6px; line-height: 1.25; }
+.dci-answers .dc-btn { grid-column: span 3; min-height: 84px; padding: 0 4px; font-size: 22px; font-weight: 800; white-space: nowrap; }
+.dci-answers .dc-btn.is-later { flex-direction: column; gap: 1px; background: var(--dc-later); color: #fff; font-size: 19px; }
+.dci-answers .dc-btn small { font-size: 14px; font-weight: 600; }
 .dci-answers .dc-err { grid-column: 1 / -1; margin: 0; }
 .dci-min {
-    min-height: 68px; padding: 0; border: 0; border-radius: 14px;
+    grid-column: span 2; min-height: 68px; padding: 0; border: 0; border-radius: 14px;
     background: #e3ebfd; color: #1e3a8a; font-size: 16px; font-weight: 700;
 }
 .dci-min b { margin-right: 2px; font-size: 28px; font-weight: 800; letter-spacing: -0.03em; }
 @media (max-width: 420px) {
     .dci-min b { font-size: 24px; }
-    .dci-answers .dc-btn.is-plain { font-size: 15px; }
+    .dci-answers .dc-btn.is-later { font-size: 17px; }
+}
+@media (orientation: portrait) and (min-width: 640px) {
+    .dci-answers .dc-btn { font-size: 28px; }
+    .dci-answers .dc-btn.is-later { font-size: 24px; }
+    .dci-answers .dc-btn small { font-size: 16px; }
 }
 @media (orientation: landscape) and (min-width: 640px) {
     .dc-backdrop.dci-screen {
-        grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) clamp(270px, 30vw, 380px);
+        grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) clamp(270px, 33vw, 400px);
         grid-template-areas: 'sheet ask' 'sheet answers';
     }
     .dci-screen .dc-panel { padding: 24px 22px; overflow: hidden; }
     .dci-screen .dc-big { margin-top: 14px; font-size: clamp(28px, 3.5vw, 44px); }
     .dci-screen .dc-big span { display: block; }
-    .dci-order { margin-top: 14px; }
-    .dci-answers { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-    .dci-answers .dc-btn.is-plain { grid-column: 1 / -1; min-height: 60px; font-size: 18px; }
+    .dci-answers .dc-btn { font-size: clamp(18px, 1.9vw, 24px); }
+    .dci-answers .dc-btn.is-later { font-size: clamp(16px, 1.6vw, 20px); }
 }
 @media (orientation: landscape) and (max-height: 480px) {
     .dci-screen .dc-panel { padding: 14px 18px; }
-    .dci-screen .dc-big, .dci-order { margin-top: 6px; }
+    .dci-screen .dc-big { margin-top: 6px; }
     .dci-answers { gap: 7px; padding: 10px; }
-    .dci-answers .dc-btn.is-done { min-height: 56px; font-size: 21px; }
+    .dci-answers .dc-btn { min-height: 60px; font-size: 17px; }
+    .dci-answers .dc-btn.is-later { font-size: 15px; }
     .dci-min { min-height: 48px; }
-    .dci-answers .dc-btn.is-plain { min-height: 44px; font-size: 16px; }
 }
 
 .dci-perm {

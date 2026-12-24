@@ -9,13 +9,13 @@ import './DeptCall.css';
 
 const BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8080';
 const POLL_MS = 5000;
-const SECOND_DING_MS = 8000;
+const SECOND_DING_MS = 5000;
 
 const MINUTES = [['MIN5', 5], ['MIN15', 15], ['MIN30', 30]];
 
 /**
  * 책상 태블릿 — 부서 호출 받기(2026-12-18 사용자). 담당이 '태블릿 도장실' 같은 부서 태블릿일 때만 동작.
- * 화면이 보이는 동안 5초마다 서버에 물어 호출이 오면 띵동 + 큰 카드. 소리는 8초 간격으로 딱 두 번, 카드는 답할 때까지 그대로(2026-12-24).
+ * 화면이 보이는 동안 5초마다 서버에 물어 호출이 오면 띵동 + 큰 카드. 소리는 5초 간격으로 딱 두 번, 카드는 답할 때까지 그대로(2026-12-24).
  * 화면 꺼짐 방지(Wake Lock)도 여기서 — 꺼지면 호출을 못 받으니까.
  */
 export default function DeptCallInbox() {
@@ -112,6 +112,7 @@ export default function DeptCallInbox() {
     if (!tablet) return null;
 
     const call = calls[0];
+    const client = (call?.orderText || call?.orderNumber || '').split(' · ')[0]; // 서버 글 = '거래처 · 제목'
     const answer = async (key) => {
         if (!call || busy) return;
         setBusy(true);
@@ -153,8 +154,7 @@ export default function DeptCallInbox() {
                 <div className="dc-backdrop dci-screen" role="alertdialog" aria-modal="true" aria-labelledby="dci-title">
                     <div className="dc-panel is-call">
                         <div className="dc-from" key={call.ringAt}><CallIcon name="bell" />{call.requester} 호출</div>
-                        <div className="dc-big" id="dci-title"><span>{call.deptLabel}</span> <span>다 됐나요?</span></div>
-                        <div className="dci-order">{call.orderText || call.orderNumber}</div>
+                        <div className="dc-big" id="dci-title"><span className="dci-client">{client} 작업</span> <span>혹시 다 됐나요?</span></div>
                         {calls.length > 1 && <span className="dc-count">+{calls.length - 1}건</span>}
                     </div>
                     <WorksheetPicture key={call.id} orderNumber={call.orderNumber} thumbnailUrl={call.thumbnailUrl} />
@@ -162,14 +162,14 @@ export default function DeptCallInbox() {
                         <button type="button" className="dc-btn is-done" disabled={busy} onClick={() => answer('DONE')}>
                             <CallIcon name="check" />다 됐어요
                         </button>
+                        <button type="button" className="dc-btn is-later" disabled={busy} onClick={() => answer('NOT_YET')}>
+                            <span>아직 안 됐어요</span> <small>(나중에)</small>
+                        </button>
                         {MINUTES.map(([key, min]) => (
                             <button key={key} type="button" className="dci-min" disabled={busy} onClick={() => answer(key)}>
                                 <b>{min}</b>분 뒤
                             </button>
                         ))}
-                        <button type="button" className="dc-btn is-plain" disabled={busy} onClick={() => answer('NOT_YET')}>
-                            아직 안 됐어요
-                        </button>
                         {err && <div className="dc-err" role="alert">{err}</div>}
                     </div>
                 </div>
