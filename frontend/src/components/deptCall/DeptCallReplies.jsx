@@ -38,7 +38,7 @@ export default function DeptCallReplies() {
         setErr('');
         const ok = await ringAgain(id);
         setBusy(false);
-        if (!ok) setErr('다시 울리지 못했어요. 한 번 더 눌러 주세요.');
+        if (!ok) setErr('다시 물어보지 못했어요. 한 번 더 눌러 주세요.');
     };
 
     const tone = kind === 'waiting' ? 'is-call' : call.answer === 'DONE' ? 'is-done' : 'is-later';
@@ -67,10 +67,10 @@ export default function DeptCallReplies() {
                     <div className="dcr-order">{call.orderText}</div>
                     <div className="dcr-btns">
                         {kind === 'noanswer' && (
-                            <button type="button" className="dc-btn is-call" disabled={busy} onClick={ring}>다시 울리기</button>
+                            <button type="button" className="dc-btn is-call" disabled={busy} onClick={ring}>다시 물어보기</button>
                         )}
                         {(kind === 'waiting' || kind === 'noanswer') && (
-                            <button type="button" className="dc-btn is-plain" disabled={busy} onClick={() => cancelDeptCall(id)}>호출 취소</button>
+                            <button type="button" className="dc-btn is-plain" disabled={busy} onClick={() => cancelDeptCall(id)}>그만 묻기</button>
                         )}
                         {(kind === 'answered' || kind === 'expired') && (
                             <button type="button" className="dc-btn is-plain" onClick={close}>확인</button>

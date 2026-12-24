@@ -145,7 +145,7 @@ function DeptTrack({ steps, order, watched, onAsk }) {
           <li
             key={st.key}
             className={`wt-step${st.doneAt ? " is-done" : ""}${st.added ? " is-added" : ""}${!st.doneAt && !st.added && onAsk ? " is-askable" : ""}${!st.doneAt && watched?.has(watchKey(order.orderNumber, st.key)) ? " is-watched" : ""}`}
-            title={`${st.label}${st.added ? " (예정에 없던 작업 — 중간에 추가됨)" : ""} · ${st.doneAt ? `${st.by} ${hhmm(st.doneAt)} 완료` : watched?.has(watchKey(order.orderNumber, st.key)) ? "완료 알림 신청됨 — 누르면 취소·호출" : "아직 — 누르면 완료 알림·호출"}`}
+            title={`${st.label}${st.added ? " (예정에 없던 작업 — 중간에 추가됨)" : ""} · ${st.doneAt ? `${st.by} ${hhmm(st.doneAt)} 완료` : watched?.has(watchKey(order.orderNumber, st.key)) ? "알림받기 켜짐" : "아직 — 누르면 물어보기·알림받기"}`}
             onClick={!st.doneAt && !st.added && onAsk ? () => onAsk(order, st) : undefined}
           >
             {st.doneAt && st.photos.length > 0 && (

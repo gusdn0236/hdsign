@@ -5,7 +5,7 @@ import CallIcon from './CallIcon.jsx';
 import './DeptCall.css';
 
 /**
- * 진행도 점을 눌렀을 때 — [호출] / [완료 알림] 고르기(2026-12-18 사용자).
+ * 진행도 점을 눌렀을 때 — [혹시 다 됐나요?](책상 태블릿 호출) / ☑ 다 되면 알림받기(완료 알림, 누르면 바로 저장)(2026-12-24 사용자).
  * 모바일 지시서 로드맵(ViewerProgress)·웹 작업현황(WorkBuilding) 공용.
  *
  * props: step {key,label}, orderText, watched(이미 완료 알림 걸림), onWatch(), onCall() — 둘 다 {ok,message} 반환
@@ -27,14 +27,14 @@ export default function DeptActionSheet({ step, orderText, watched, onWatch, onC
 
     if (!step || typeof document === 'undefined') return null;
 
-    const run = async (kind, fn) => {
+    const run = async (kind, fn, thenClose) => {
         if (busy) return;
         setBusy(kind);
         setErr('');
         try {
             const r = await fn();
             if (r && !r.ok) { setErr(r.message || '처리하지 못했어요.'); return; }
-            onClose();
+            if (thenClose) onClose();
         } finally {
             setBusy('');
         }
@@ -48,18 +48,14 @@ export default function DeptActionSheet({ step, orderText, watched, onWatch, onC
             <div className="dca-sheet" onClick={(e) => e.stopPropagation()}>
                 <div className="dca-title">{step.label}</div>
                 {orderText && <div className="dca-sub">{orderText}</div>}
-                <div className="dca-opts">
-                    <button type="button" className="dca-opt is-call" disabled={!!busy || tablets.length === 0} onClick={() => run('call', onCall)}>
-                        <CallIcon name="call" />
-                        <b>{busy === 'call' ? '부르는 중' : '호출'}</b>
-                        <small className={online ? 'is-on' : ''}>{tabletNote}</small>
-                    </button>
-                    <button type="button" className="dca-opt" disabled={!!busy} onClick={() => run('watch', onWatch)}>
-                        <CallIcon name="bell" />
-                        <b>{busy === 'watch' ? '처리 중' : watched ? '완료 알림 끄기' : '완료 알림'}</b>
-                        <small>{watched ? '켜짐' : ''}</small>
-                    </button>
-                </div>
+                <button type="button" className="dca-ask" disabled={!!busy || tablets.length === 0} onClick={() => run('call', onCall, true)}>
+                    <b>{busy === 'call' ? '물어보는 중' : '혹시 다 됐나요?'}</b>
+                    <small className={online ? 'is-on' : ''}>{tabletNote}</small>
+                </button>
+                <button type="button" role="checkbox" aria-checked={!!watched} className="dca-check" disabled={!!busy} onClick={() => run('watch', onWatch, false)}>
+                    <span className="dca-box">{watched && <CallIcon name="check" />}</span>
+                    다 되면 알림받기
+                </button>
                 {err && <div className="dca-err">{err}</div>}
                 <button type="button" className="dca-cancel" onClick={onClose} disabled={!!busy}>닫기</button>
             </div>

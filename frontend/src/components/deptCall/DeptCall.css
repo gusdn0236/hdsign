@@ -53,7 +53,7 @@
 .dc-btn.is-call { background: var(--dc-call); color: #fff; }
 .dc-btn.is-done { background: var(--dc-done); color: #fff; }
 .dc-btn.is-plain { background: var(--dc-fill); color: var(--dc-ink); }
-.dc-btn:active, .dci-min:active, .dca-opt:active { filter: brightness(0.93); }
+.dc-btn:active, .dci-min:active, .dca-ask:active { filter: brightness(0.93); }
 .dc-err { margin-top: 12px; color: #c81e1e; font-size: 15px; font-weight: 700; text-align: center; }
 
 /* ── 지시서(호출 창의 주인공) ───────────────────────────── */
@@ -150,7 +150,7 @@
 .dcr-wait::after { content: ''; position: absolute; inset: 0 65% 0 0; background: #fff; animation: dcr-slide 1.6s ease-in-out infinite alternate; }
 @keyframes dcr-slide { to { transform: translateX(186%); } }
 
-/* ── 점 눌렀을 때 고르기: 호출 / 완료 알림 ─────────────── */
+/* ── 점 눌렀을 때 물어보기 / 다 되면 알림받기 ─────────────── */
 .dca-backdrop {
     position: fixed; inset: 0; z-index: 4000; background: rgba(15, 27, 56, 0.5);
     display: flex; align-items: flex-end; justify-content: center;
@@ -163,22 +163,30 @@
 @keyframes dca-up { from { transform: translateY(30px); opacity: 0; } }
 .dca-title { font-size: 24px; font-weight: 800; letter-spacing: -0.02em; }
 .dca-sub { margin-top: 4px; font-size: 14px; color: var(--dc-soft); }
-.dca-opts { margin-top: 20px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.dca-opt {
-    display: flex; flex-direction: column; align-items: flex-start; min-height: 118px; padding: 16px;
-    border: 0; border-radius: 16px; background: var(--dc-fill); color: var(--dc-ink); text-align: left;
+.dca-ask {
+    margin-top: 20px; width: 100%; min-height: 84px; padding: 0 20px; border: 0; border-radius: 16px;
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    background: var(--dc-call); color: #fff; text-align: left;
 }
-.dca-opt .dc-icon { width: 28px; height: 28px; margin-bottom: auto; }
-.dca-opt b { margin-top: 14px; font-size: 18px; font-weight: 800; }
-.dca-opt small { min-height: 18px; margin-top: 2px; font-size: 13px; font-weight: 600; opacity: 0.85; }
-.dca-opt.is-call { background: var(--dc-call); color: #fff; }
-.dca-opt small.is-on::before {
+.dca-ask b { font-size: 22px; font-weight: 800; letter-spacing: -0.02em; }
+.dca-ask small { flex: none; font-size: 13px; font-weight: 600; opacity: 0.9; }
+.dca-check {
+    margin-top: 8px; width: 100%; min-height: 56px; padding: 0 6px; border: 0; background: none;
+    display: flex; align-items: center; gap: 12px; color: var(--dc-ink); font-size: 17px; font-weight: 700;
+}
+.dca-box {
+    width: 26px; height: 26px; flex: none; display: grid; place-items: center;
+    border: 2px solid #9aa7bd; border-radius: 8px; color: #fff; font-size: 14px;
+}
+.dca-box .dc-icon { stroke-width: 3; }
+.dca-check[aria-checked='true'] .dca-box { background: var(--dc-call); border-color: var(--dc-call); }
+.dca-ask small.is-on::before {
     content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 5px; border-radius: 50%;
     background: #6ee7a0; vertical-align: 1px;
 }
 .dca-err { margin-top: 12px; color: #c81e1e; font-weight: 700; font-size: 14px; }
 .dca-cancel {
-    margin-top: 10px; width: 100%; height: 48px; border: 0; border-radius: 14px;
+    margin-top: 4px; width: 100%; height: 48px; border: 0; border-radius: 14px;
     background: none; font-size: 16px; font-weight: 700; color: var(--dc-soft);
 }
 /* 웹(작업현황)에선 가운데 카드 */

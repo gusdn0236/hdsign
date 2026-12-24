@@ -109,8 +109,8 @@ export const QR_MACHINES = [
 // 휴대폰은 개인 이름, 책상 태블릿은 부서로 설정. 태블릿에서 [작업완료] 누르면 QR 기계와 같은 규칙으로
 // '태블릿 시트커팅실' 이름 하나가 남고 그 부서 사람 전원에게 완료로 보인다.
 // 이름은 서버 완료 기록에 그대로 남으니 한번 정하면 바꾸지 말 것.
-// 맨 뒤 '테스트용'(2026-12-24 사용자) = 호출·완료 알림 시험용 가짜 부서. 사람 없음, 점은 테스트 거래처 지시서에만 뜬다.
-export const TEST_SLOT = '테스트용';
+// 맨 뒤 '테스트부서'(2026-12-24 사용자) = 호출·완료 알림 시험용 가짜 부서. 사람 없음, 점은 테스트 거래처 지시서에만 뜬다.
+export const TEST_SLOT = '테스트부서';
 
 export function isTestClient(companyName) {
   return /^테스트[A-Z]?회사\d*$/.test(String(companyName || '').replace(/\s+/g, ''));

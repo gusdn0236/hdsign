@@ -155,7 +155,7 @@ export async function sendDeptCall(orderNumber, dept, { requester, office = fals
             }),
         });
         const body = await res.json().catch(() => ({}));
-        if (!res.ok) return { ok: false, message: body.message || '호출하지 못했어요.' };
+        if (!res.ok) return { ok: false, message: body.message || '물어보지 못했어요. 다시 시도해 주세요.' };
         const now = Date.now();
         const call = {
             id: body.id,

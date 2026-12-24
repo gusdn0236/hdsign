@@ -46,6 +46,7 @@ export function getStoredWorker() {
     let ls = '';
     try {
         ls = (localStorage.getItem(WORKER_KEY) || '').trim();
+        if (ls === '태블릿 테스트용') ls = '태블릿 테스트부서'; // 이름 바뀜(2026-12-24) — 이미 설정한 태블릿 그대로 쓰게
     } catch { /* private mode / disabled */ }
     if (ls) return ls;
 
