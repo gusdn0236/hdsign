@@ -1032,7 +1032,26 @@ def _plan_seq(rows: list, nos: list):
     return {"ok": True}, edits, cand[0]
 
 
-def _quick_stamp(main, form, nos: list) -> dict:
+def _with_drop(rows: list, drop: list, plan) -> tuple:
+    """연동을 푼 지시서 번호(drop)를 비고에서 지우면서 plan(지운 뒤의 줄들) 도 같이 → (결과, 고칠 것, 줄). 저장은 1번."""
+    if not drop:
+        return plan(rows)
+    base = [dict(r, remark=bulk._strip_nos(r.get("remark") or "", drop)
+                 if any(n in ef._EF_ORDER_NO_RE.findall(r.get("remark") or "") for n in drop)
+                 else (r.get("remark") or "")) for r in rows]
+    res, edits, row = plan(base)
+    want = {e[0]: e[3] for e in edits}
+    out = []
+    for i, r in enumerate(rows):
+        old, new = (r.get("remark") or "").strip(), want.get(i, base[i]["remark"]).strip()
+        if new != old:
+            out.append((i, r.get("item") or "", old, new))
+    if not res.get("ok"):
+        return res, [], row
+    return ({"ok": True} if out else {**res, "skipped": True}), out, row
+
+
+def _quick_stamp(main, form, nos: list, drop: "list | None" = None) -> dict:
     """[아니오] 연결 — 표 전체(6칸×줄) 대신 비고 확인용 칸만 위에서부터, 번호 적을 빈 칸이 다 나오면 거기서 멈춤 → 적고 저장."""
     def enough(rs):
         present = set()
@@ -1042,8 +1061,9 @@ def _quick_stamp(main, form, nos: list) -> dict:
         free = sum(1 for r in rs if bulk._has_content(r) and not (r.get("remark") or "").strip())
         return not todo or free >= len(todo)
 
-    rows = bulk._read_form(form, cols=bulk._FIND_COLS, until=enough)
-    res, edits, row = _plan_seq(rows, nos)
+    # 지울 번호가 있으면 어느 줄에 있을지 몰라 끝까지 읽는다
+    rows = bulk._read_form(form, cols=bulk._FIND_COLS, until=None if drop else enough)
+    res, edits, row = _with_drop(rows, drop or [], lambda rs: _plan_seq(rs, nos))
     if edits:
         res = _apply(main, form, edits)
         if res.get("ok"):
@@ -1155,6 +1175,7 @@ def handle_stamp(body: dict) -> dict:
                 places.append((int(p.get("row")), str(p.get("no"))))
         except (TypeError, ValueError, AttributeError):
             pass
+    drop = [str(n) for n in ((body or {}).get("drop") or []) if n and str(n) not in nos][:10]
     if places and not nos:
         nos = [no for _r, no in places]
     with _LOCK:
@@ -1163,7 +1184,7 @@ def handle_stamp(body: dict) -> dict:
             return {"ok": False, "message": "이지폼에서 다른 저장을 처리하는 중이에요."}
         _STATE["busy"] = True
     try:
-        if not ev or not nos:
+        if not ev or not (nos or drop):
             return {"ok": False, "message": "반영할 명세서를 못 찾았어요."}
         form = ev["form"]
         main = _main_of(form)
@@ -1180,21 +1201,28 @@ def handle_stamp(body: dict) -> dict:
             ef.ef_guard_start()
             try:
                 bulk._ABORT.clear()
-                res = _quick_stamp(main, form, nos)
+                res = _quick_stamp(main, form, nos, drop)
             except bulk.Stop as e:
                 res = {"ok": False, "message": str(e)}
             finally:
                 ef.ef_guard_stop()
                 _overlay(None)
-            logging.info("이지폼 저장 자동반영(연결만) — 비고 적기 %s", res)
+            if res.get("ok"):
+                res["dropped"] = True
+            logging.info("이지폼 저장 자동반영(연결만) — 비고 적기 %s (지운 번호 %s)", res, drop)
             return res
         rows = ev["rows"]
         want_row = (body or {}).get("row")
-        if places:
-            res, edits, row = _plan_places(rows, places)
-        else:
-            res, edits, row = _plan(rows, nos, bool((body or {}).get("move")),
-                                    want_row if isinstance(want_row, int) else None)
+
+
+        def plan(rs):
+            if places:
+                return _plan_places(rs, places)
+            if not nos:  # 연동만 풀기
+                return {"ok": True, "message": "비고에 지울 번호가 없어요"}, [], None
+            return _plan(rs, nos, bool((body or {}).get("move")), want_row if isinstance(want_row, int) else None)
+
+        res, edits, row = _with_drop(rows, drop, plan)
         if edits:
             _overlay("이지폼 비고에 주문번호만 적고 있어요.", ef.EF_SUB_NOESC)
             ef.ef_guard_start()
@@ -1208,7 +1236,9 @@ def handle_stamp(body: dict) -> dict:
                 _overlay(None)
             if res.get("ok"):
                 _commit_rows(rows, edits)
-                res.update(row=row, remark=rows[row].get("remark") or "")
+                res.update(row=row, remark=(rows[row].get("remark") or "") if row is not None else "")
+        if res.get("ok"):
+            res["dropped"] = True  # 옛 워처는 이 값이 없음 → 홈페이지가 '업데이트해주세요' 안내
         res["rows"] = rows  # 홈페이지는 이 줄들(비고 반영된)로 저장
         logging.info("이지폼 저장 자동반영 — 비고 적기 %s", {k: v for k, v in res.items() if k != "rows"})
         return res

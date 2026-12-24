@@ -260,9 +260,14 @@ export default function OrderAdmin({ requestType = "ORDER" }) {
   // (합친 명세서 묶음 표시 등 나머지는 20초 자동 새로고침이 맞춘다)
   useEffect(() => {
     const on = (e) => (e.detail?.ids || []).forEach((id) => markEasyformDone(id));
+    const cut = (e) => (e.detail?.ids || []).forEach((id) => markEstimateCleared(id)); // 연동 해제 → '명세서 전'
     window.addEventListener("hd:efauto-saved", on);
-    return () => window.removeEventListener("hd:efauto-saved", on);
-  }, [markEasyformDone]);
+    window.addEventListener("hd:efauto-unlinked", cut);
+    return () => {
+      window.removeEventListener("hd:efauto-saved", on);
+      window.removeEventListener("hd:efauto-unlinked", cut);
+    };
+  }, [markEasyformDone, markEstimateCleared]);
   // 명세서작성 모달이 열린 동안 배경(/admin/orders) 스크롤 잠금.
   useEffect(() => {
     if (estimateOrderId == null) return undefined;

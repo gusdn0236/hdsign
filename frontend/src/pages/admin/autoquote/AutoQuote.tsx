@@ -584,8 +584,21 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onRe
         markCleanSoon();
       })();
     };
+    const cut = (e: Event) => {
+      const ids: number[] = (e as CustomEvent).detail?.ids || [];
+      if (!ids.some((x) => Number(x) === oid)) return;
+      setLinkedOrders([]);
+      efSyncRef.current = null;
+      setEfWhere({ client: '', biz: '' });
+      setOrder((o) => (o ? { ...o, hasEstimate: false, easyformUploadedAt: null } : o));
+      setStatus('이지폼에서 이 지시서의 명세서 연동을 풀었어요');
+    };
     window.addEventListener('hd:efauto-saved', on);
-    return () => window.removeEventListener('hd:efauto-saved', on);
+    window.addEventListener('hd:efauto-unlinked', cut);
+    return () => {
+      window.removeEventListener('hd:efauto-saved', on);
+      window.removeEventListener('hd:efauto-unlinked', cut);
+    };
   }, [order, linkedOrders]);
   // 치수 오버레이 — 3번 모드(mode==='dim')일 때 지시서 위에 오브젝트별/구간 가로세로(mm) 표시.
   const dimMode = mode === 'dim';
@@ -3208,7 +3221,9 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onRe
           efTotal: done.total,
           efClient: done.client,
           efBiz: done.biz,
+          exact: true,
         });
+        window.dispatchEvent(new CustomEvent('hd:efpending-changed'));
         setLinkedOrders(res.linked.length > 1 ? res.linked : []);
         efSyncRef.current = {
           ...(efSyncRef.current || {}),
@@ -3468,6 +3483,10 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onRe
             ]
           : [{ label: '확인', sec: true }],
       );
+    const fail2 = (e: Error) =>
+      efFail('이지폼엔 저장했는데 홈페이지 상태를 못 바꿨어요', e.message, '인터넷을 확인하고 [이지폼에 적용하기]를 한 번 더 눌러주세요.', [
+        { label: '확인', sec: true },
+      ]);
     setEfBusy(true);
     try {
       const probe = await probeEasyformAgent();
@@ -3514,12 +3533,7 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onRe
         );
         return;
       }
-      if (done.same) {
-        // 찾은 위치는 기억(다음엔 바로 찾게). 같다는 건 워처 카드가 알려줌
-        void rememberEfLocation(done.date, done.total || '', done.client, done.biz);
-        setStatus('이지폼 명세서가 이미 홈페이지와 같아요');
-        return;
-      }
+      // 내용이 이미 같아도(done.same) 완료·연동 상태와 위치는 저장한 그대로 덮어쓴다(사용자 2026-12-24)
       const newDate = done.date;
       const newTotal = done.total || '';
       // 3) 지문 갱신 — 다음 수정·이지폼 저장 자동반영이 이 명세서를 바로 알아보게
@@ -3529,6 +3543,7 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onRe
           grid,
           total,
           source: 'push',
+          exact: true,
           efDate: newDate,
           efTotal: newTotal,
           efClient: done.client,
@@ -3542,11 +3557,16 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onRe
           efBiz: done.biz,
         };
         if (done.client) setEfWhere({ client: done.client, biz: done.biz });
+        setOrder((o) => (o ? { ...o, hasEstimate: true, easyformUploadedAt: o.easyformUploadedAt || new Date().toISOString() } : o));
+        window.dispatchEvent(new CustomEvent('hd:efpending-changed'));
         onSaved?.();
+        onEasyformUploaded?.();
       } catch (e) {
         console.error('이지폼 반영 후 지문 갱신 실패', e);
+        fail2(e as Error);
+        return;
       }
-      setStatus(`이지폼에 적용하고 저장했어요 — ${newDate} · 합계 ${Number(String(newTotal).replace(/[^0-9-]/g, '')).toLocaleString()}원`);
+      setStatus(done.same ? '이지폼 명세서가 이미 홈페이지와 같아요 — 완료 상태로 맞췄어요' : `이지폼에 적용하고 저장했어요 — ${newDate} · 합계 ${Number(String(newTotal).replace(/[^0-9-]/g, '')).toLocaleString()}원`);
     } catch (e) {
       console.error(e);
       fail((e as Error).message || '알 수 없는 오류');

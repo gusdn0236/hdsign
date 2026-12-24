@@ -395,6 +395,40 @@ export interface EasyformSyncResult {
   linked: { id: number; orderNumber: string }[];
   notFound: string[];
   changed: boolean;
+  released?: { id: number; orderNumber: string }[]; // 연동이 풀린 지시서
+  kept?: { id: number; orderNumber: string }[]; // 다른 날짜 명세서(또는 임시저장)라 그대로 둔 지시서
+}
+
+/** 이 이지폼 명세서에 전에 연동돼 있었는데 지금 비고엔 없는 지시서. inRemark = 그때 비고에 번호가 있었음(= 직원이 지움). */
+export async function getEasyformPrevious(
+  token: string | null | undefined,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  body: { nos: string[]; efDate: string; efTotal: string; efBiz: string; efClient: string; grid?: any[] },
+): Promise<{ o: EasyformCandidateOrder; inRemark: boolean }[]> {
+  const res = await fetch(`${BASE_URL}/api/admin/orders/estimate/easyform-previous`, {
+    method: 'POST',
+    headers: authHeaders(token, true),
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(`전에 연동된 지시서를 못 불러왔어요 (${res.status})`);
+  const j = await res.json();
+  const inRemark = new Set<number>(j?.inRemark || []);
+  return (Array.isArray(j?.items) ? j.items : []).map((o: EasyformCandidateOrder) => ({ o, inRemark: inRemark.has(o.id) }));
+}
+
+/** 지시서 연동만 풀기 — 그 지시서는 홈페이지에서 '명세서 전'으로. */
+export async function unlinkEasyform(
+  token: string | null | undefined,
+  unlink: string[],
+  efDate: string,
+): Promise<Pick<EasyformSyncResult, 'released' | 'kept'>> {
+  const res = await fetch(`${BASE_URL}/api/admin/orders/estimate/easyform-unlink`, {
+    method: 'POST',
+    headers: authHeaders(token, true),
+    body: JSON.stringify({ unlink, efDate }),
+  });
+  if (!res.ok) throw new Error(`지시서 연동을 못 풀었어요 (${res.status})`);
+  return res.json();
 }
 
 /**
@@ -413,6 +447,8 @@ export async function syncEstimateFromEasyform(
     efTotal?: string; // 이지폼 명세서 합계
     efClient?: string; // 이지폼에 등록된 거래처명(홈페이지 거래처명과 다를 수 있음)
     efBiz?: 'corp' | 'personal' | string; // 어느 이지폼(주식회사/개인)
+    exact?: boolean; // 고른 지시서 그대로만(예전 묶음 안 이어받음) — 마지막에 저장한 쪽이 최종
+    unlink?: string[]; // exact 일 때 연동을 풀 지시서
     keepLinked?: boolean; // false = '따로 저장' — 기존 합친 명세서 묶음을 푼다(기본: 같은 명세서면 묶음 유지)
   },
 ): Promise<EasyformSyncResult> {

@@ -19,9 +19,11 @@ import {
   createEasyformPending,
   findOrdersByNumbers,
   getEasyformCandidates,
+  getEasyformPrevious,
   getEstimate,
   searchEasyformOrders,
   syncEstimateFromEasyform,
+  unlinkEasyform,
   type EasyformCandidateOrder,
 } from './annot/api';
 import {
@@ -160,6 +162,10 @@ export default function EasyformAutoSyncModal({ ev, token, more, onClose: drop }
   const [picked, setPicked] = useState<EasyformCandidateOrder | null>(null); // 추가한 줄 고르기(하나)
   const [extra, setExtra] = useState<EasyformCandidateOrder[]>([]); // 고르기·확인 화면에서 고른 지시서(여럿 = 묶기)
   const [linked, setLinked] = useState<EasyformCandidateOrder[] | null>(null); // 비고에 적힌 지시서
+  // 이 명세서에 전에 연동돼 있던(지금 비고엔 없는) 지시서 — 안 고르면 저장할 때 연동이 풀린다. null = 불러오는 중
+  const [prev, setPrev] = useState<{ o: EasyformCandidateOrder; inRemark: boolean }[] | null>(null);
+  const [prevFailed, setPrevFailed] = useState(false);
+  const [off, setOff] = useState<number[]>([]); // 비고에 적힌 지시서 중 해제한 것
   // '이 지시서가 맞나요?' 한 번 더 확인(추가한 줄 고르기에서 같은/다른 지시서 모두) — 사용자 결정 2026-11-20
   const [ask, setAsk] = useState<{ o: EasyformCandidateOrder; run: () => void } | null>(null);
   const [added, setAdded] = useState<Added | null>(null);
@@ -206,18 +212,46 @@ export default function EasyformAutoSyncModal({ ev, token, more, onClose: drop }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ev.id]);
 
+  // ── 해제(사용자 2026-12-24: 이미 골라진 지시서도 눌러서 빼고, 저장하면 고른 그대로 반영) ──
+  const onLinked = (linked || []).filter((o) => !off.includes(o.id));
+  const offNos = (linked || []).filter((o) => off.includes(o.id)).map((o) => orderNoCore(o.orderNumber)); // 비고에서도 지울 번호
+  const keepNos = ev.nos.filter((n) => !offNos.includes(n));
+  const unlinkNos = [
+    ...offNos,
+    ...(prev || []).filter((p) => !extra.some((x) => x.id === p.o.id)).map((p) => orderNoCore(p.o.orderNumber)),
+  ];
+  const cut = useRef({ offNos, unlinkNos, exact: true });
+  cut.current = { offNos, unlinkNos, exact: !prevFailed || unlinkNos.length > 0 };
+  const dropWarn = (st: { ok: boolean; dropped?: boolean }) =>
+    cut.current.offNos.length && st.ok && !st.dropped
+      ? `이지폼 비고의 ${cut.current.offNos.join(', ')} 번호는 못 지웠어요 — 워처(명세서 작성용 프로그램)를 업데이트해주세요`
+      : '';
+  /** 연동이 풀린 카드는 바로 '명세서 전'으로 + 안내 글자 */
+  const unlinkedText = (r: { released?: { id: number; orderNumber: string }[]; kept?: { orderNumber: string }[] }) => {
+    if (r.released?.length) {
+      window.dispatchEvent(new CustomEvent('hd:efauto-unlinked', { detail: { ids: r.released.map((x) => x.id) } }));
+    }
+    window.dispatchEvent(new CustomEvent('hd:efpending-changed'));
+    return (
+      (r.released?.length ? ` · 연동 해제 ${r.released.map((x) => orderNoCore(x.orderNumber)).join(', ')}` : '') +
+      (r.kept?.length ? ` · ${r.kept.map((x) => orderNoCore(x.orderNumber)).join(', ')} 홈페이지 명세서는 다른 명세서(또는 임시저장)라 그대로 뒀어요` : '')
+    );
+  };
+
   /** 반영. stamp = 이지폼 비고에 먼저 적을 것(지시서·번호·줄). 못 적어도 홈페이지 반영은 한다. */
   const save = useCallback(
     async (
       orderNumbers: string[],
       stamp?: { o: EasyformCandidateOrder; row?: number; move?: boolean; nos?: string[]; places?: { row: number; no: string }[] },
+      keepGrid?: ReturnType<typeof efRowsToGrid>, // 내용이 같을 때 — 홈페이지 줄(말풍선 위치 등)은 두고 상태·비고만
     ) => {
       setPhase('saving');
       let rows = ev.rows;
       let warn = '';
       if (stamp) {
         const no = orderNoCore(stamp.o.orderNumber);
-        const st = await stampEfAuto(ev.id, stamp.nos?.length ? stamp.nos : [no], stamp.row, !!stamp.move, stamp.places);
+        const st = await stampEfAuto(ev.id, stamp.nos?.length ? stamp.nos : [no], stamp.row, !!stamp.move, stamp.places, cut.current.offNos);
+        warn = dropWarn(st);
         if (st.ok && Array.isArray(st.rows) && st.rows.length === rows.length) {
           rows = st.rows; // 워처가 비고(적기·옮기기) 반영한 줄들
         } else if (st.ok && !st.skipped && typeof st.row === 'number' && rows[st.row]) {
@@ -245,12 +279,23 @@ export default function EasyformAutoSyncModal({ ev, token, more, onClose: drop }
           }
         }
       }
+      if (cut.current.offNos.length) {
+        // 이지폼 비고에서 못 지웠어도 홈페이지엔 뺀 번호를 남기지 않는다
+        const gone = cut.current.offNos;
+        rows = rows.map((r) =>
+          extractOrderNos(r.remark || '').some((n) => gone.includes(n))
+            ? { ...r, remark: (r.remark || '').split(/([\s,]+)/).filter((t) => !gone.includes(t)).join('').replace(/^[\s,]+|[\s,]+$/g, '') }
+            : r,
+        );
+      }
       try {
-        const g = efRowsToGrid(rows);
+        const g = keepGrid || efRowsToGrid(rows);
         const res = await syncEstimateFromEasyform(tk, {
+          exact: cut.current.exact,
+          unlink: cut.current.unlinkNos,
           orderNumbers,
           grid: g,
-          total: g.reduce((a, r) => a + (Number(r.공급가액) || 0), 0),
+          total: efRowsToGrid(rows).reduce((a, r) => a + (Number(r.공급가액) || 0), 0),
           source: 'auto',
           efDate: ev.date,
           efTotal: ev.total,
@@ -261,9 +306,10 @@ export default function EasyformAutoSyncModal({ ev, token, more, onClose: drop }
         const nos = res.linked.map((l) => orderNoCore(l.orderNumber));
         // 명세서 탭 카드에 바로 '명세서 완료' 표시 + 목록 새로고침(OrderAdmin 이 받음)
         window.dispatchEvent(new CustomEvent('hd:efauto-saved', { detail: { ids: res.linked.map((l) => l.id) } }));
+        const cutText = unlinkedText(res);
         setMsg({
           main: '홈페이지 명세서에 업로드했어요',
-          sub: `${nos.length > 1 ? '합친 명세서 ' : '주문 '}${nos.join(', ')}${res.changed ? '' : ' · 바뀐 내용 없음'}`,
+          sub: `${nos.length > 1 ? '합친 명세서 ' : '주문 '}${nos.join(', ')}${res.changed || cutText ? '' : ' · 바뀐 내용 없음'}${cutText}`,
           warn,
         });
         setPhase('done');
@@ -286,8 +332,9 @@ export default function EasyformAutoSyncModal({ ev, token, more, onClose: drop }
       try {
         // 이지폼 비고에 번호만 미리 적어 둠(빈 칸부터 차례로, 범위는 나중에) — 나중에 [연결하기] 때 합계가 바뀌었거나
         // 같은 날 같은 거래처 명세서가 여럿이어도 이 번호로 확실히 찾는다(사용자 2026-12-15). 못 적어도 연결은 해 둔다.
-        const st = await stampEfAuto(ev.id, nos).catch((e) => ({ ok: false, message: (e as Error).message }));
-        const warn = st.ok ? '' : `이지폼 비고엔 번호를 못 적었어요 — ${st.message || '알 수 없는 이유'}`;
+        const st = await stampEfAuto(ev.id, nos, undefined, false, undefined, cut.current.offNos).catch((e) => ({ ok: false, message: (e as Error).message }));
+        const warn = st.ok ? dropWarn(st) : `이지폼 비고엔 번호를 못 적었어요 — ${st.message || '알 수 없는 이유'}`;
+        const cutText = cut.current.unlinkNos.length ? unlinkedText(await unlinkEasyform(tk, cut.current.unlinkNos, ev.date)) : '';
         await createEasyformPending(tk, {
           efBiz: ev.biz,
           efBizName: ev.bizName,
@@ -302,7 +349,7 @@ export default function EasyformAutoSyncModal({ ev, token, more, onClose: drop }
         window.dispatchEvent(new CustomEvent('hd:efpending-changed'));
         setMsg({
           main: '지시서를 연결해 뒀어요',
-          sub: `${nos.join(', ')} · 업로드는 명세서 탭 [명세서 연결 대기중]에서 한꺼번에 해요`,
+          sub: `${nos.join(', ')}${cutText} · 업로드는 명세서 탭 [명세서 연결 대기중]에서 한꺼번에 해요`,
           ...(warn ? { warn } : {}),
         });
         setLinkWarn(!!warn);
@@ -314,6 +361,25 @@ export default function EasyformAutoSyncModal({ ev, token, more, onClose: drop }
     },
     [ev, tk],
   );
+
+  /** 지시서를 하나도 안 고름 — 비고 번호 지우고 홈페이지 연동만 푼다. */
+  const unlinkOnly = async () => {
+    setPhase('saving');
+    try {
+      let warn = '';
+      if (offNos.length) {
+        const st = await stampEfAuto(ev.id, [], undefined, false, undefined, offNos);
+        warn = st.ok ? dropWarn(st) : `이지폼 비고의 번호는 못 지웠어요 — ${st.message || '알 수 없는 이유'}`;
+      }
+      const text = unlinkedText(await unlinkEasyform(tk, unlinkNos, ev.date));
+      setLinkWarn(true); // 자동으로 안 닫힘 — 해제 결과를 보고 닫게
+      setMsg({ main: '지시서 연동을 해제했어요', sub: text.replace(/^ · /, '') || unlinkNos.join(', '), warn });
+      setPhase('done');
+    } catch (e) {
+      setMsg({ main: '지시서 연동을 해제하지 못했어요', sub: (e as Error).message });
+      setPhase('error');
+    }
+  };
 
   // 연결만 한 건은 빨리 이지폼으로 돌려보낸다(급할 때 쓰는 길이라 — 사용자 2026-12-14). 실패는 그대로 둠.
   useEffect(() => {
@@ -350,12 +416,17 @@ export default function EasyformAutoSyncModal({ ev, token, more, onClose: drop }
         // 합친 명세서는 비고 번호를 옮긴 경우('moved')를 먼저 반영하고, 안 옮겼을 때만 여기로.
         const identical =
           !!base && n > 0 && n === pairs.length && saved.every((r, k) => sameSig(r) === sameSig(pairs[k].g));
-        const sameDone = () => {
-          setMsg({ main: '홈페이지와 이미 같아요', sub: `주문 ${ev.nos.join(', ')} · 업로드할 내용이 없어요` });
-          setPhase('done');
+        // → 2026-12-24: 내용이 같아도 상태(완료·연동·이지폼 위치)는 저장한 그대로 덮어쓴다. 줄은 홈페이지 것을 그대로 둬 말풍선 위치 유지.
+        const saveSame = async () => {
+          const ok = await save(
+            ev.nos,
+            undefined,
+            saved.map((r, k) => ({ ...r, 비고: ev.rows[pairs[k].i]?.remark || '' })),
+          );
+          if (!ok) setPhase('pick');
         };
         if (identical && ev.nos.length === 1) {
-          sameDone();
+          await saveSame();
           return;
         }
         // 합친 명세서에서 직원이 비고의 주문번호를 **직접 옮겼으면**(번호가 붙은 줄이 저장본과 다름) = 지시서 구간을
@@ -375,7 +446,7 @@ export default function EasyformAutoSyncModal({ ev, token, more, onClose: drop }
           }
         }
         if (identical) {
-          sameDone();
+          await saveSame();
           return;
         }
         // 줄이 늘어도 'n줄은 어느 지시서인가요?'는 더 안 묻는다(사용자 2026-11-26: 지시서를 두 번 고르는 셈) —
@@ -401,6 +472,35 @@ export default function EasyformAutoSyncModal({ ev, token, more, onClose: drop }
       .catch(() => setLinked([]));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, phase]);
+
+  // 이 명세서에 전에 연동돼 있던 지시서. 비고에 번호가 적힌 적 없던 것은 골라 두고(풀 뜻이 아님), 있었는데 없어진 것은
+  // 직원이 지운 것이라 안 고른 채로 보여 준다 — 그대로 저장하면 연동이 풀린다.
+  useEffect(() => {
+    let alive = true;
+    getEasyformPrevious(tk, {
+      nos: ev.nos,
+      efDate: ev.date,
+      efTotal: ev.total,
+      efBiz: ev.biz,
+      efClient: ev.client,
+      ...(quick ? {} : { grid }),
+    })
+      .then((list) => {
+        if (!alive) return;
+        setPrev(list);
+        const on = list.filter((p) => !p.inRemark).map((p) => p.o);
+        if (on.length) setExtra((xs) => [...xs, ...on.filter((o) => !xs.some((x) => x.id === o.id))]);
+      })
+      .catch(() => {
+        if (!alive) return;
+        setPrevFailed(true);
+        setPrev([]);
+      });
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ev.id]);
 
   // 후보 지시서 — 고르기 화면이나 새 줄 묻기 화면에서. 탭이 앞으로 나오길(ready) 기다리지 않고 바로 —
   // 보통은 [저장] 순간 미리 받아 둔 것(candidatesFor)이라 카드가 곧바로 뜬다(사용자 2026-12-14).
@@ -465,6 +565,10 @@ export default function EasyformAutoSyncModal({ ev, token, more, onClose: drop }
   // 목록에서 바로 누른 카드는 자리 그대로(누르는 순간 카드가 움직이면 헷갈림).
   const [pinned, setPinned] = useState<number[]>([]);
   const toggle = (o: EasyformCandidateOrder) => {
+    if (linked?.some((x) => x.id === o.id)) {
+      setOff((xs) => (xs.includes(o.id) ? xs.filter((x) => x !== o.id) : [...xs, o.id])); // 비고에 적힌 지시서 해제/다시 선택
+      return;
+    }
     if (finder) setPinned((ps) => (ps.includes(o.id) ? ps : [...ps, o.id]));
     setExtra((xs) => (xs.some((x) => x.id === o.id) ? xs.filter((x) => x.id !== o.id) : [...xs, o]));
   };
@@ -474,11 +578,12 @@ export default function EasyformAutoSyncModal({ ev, token, more, onClose: drop }
     if (phase === 'confirm' && quick) {
       // [아니오] 연결만 — 비고에 이미 적힌(작성된) 지시서 + 더 고른 지시서를 함께 연결(사용자 2026-12-15)
       if (linked === null) return;
-      void linkSave([...linked, ...extra]);
+      if (!onLinked.length && !extra.length) void unlinkOnly();
+      else void linkSave([...onLinked, ...extra]);
       return;
     }
     if (phase === 'confirm') {
-      if (!extra.length) {
+      if (!extra.length && !unlinkNos.length) {
         // 비고에 지시서가 여러 개면 매번 줄 고르기 화면(지금 구간이 미리 골라져 있음) — 구간을 다시 잡으려고 저장했는데
         // '이미 같아요'로 끝나 버리던 것(사용자 2026-11-25). 구간을 안 바꾸고 넘기면 예전처럼 비교만 한다.
         if (ev.nos.length > 1 && linked && linked.length === ev.nos.length) {
@@ -489,6 +594,14 @@ export default function EasyformAutoSyncModal({ ev, token, more, onClose: drop }
         return;
       }
       const nos = extra.map((o) => orderNoCore(o.orderNumber));
+      if (unlinkNos.length) {
+        // 뺀 지시서가 있음 → 남은 것만으로 다시 잡는다
+        const sel = [...onLinked, ...extra];
+        if (!sel.length) void unlinkOnly();
+        else if (sel.length > 1) startAssign(sel, [...keepNos, ...nos]);
+        else void save([...keepNos, ...nos], { o: sel[0], nos: [orderNoCore(sel[0].orderNumber)], move: true });
+        return;
+      }
       // 비고에 적힌 지시서를 다 찾았으면 지시서마다 시작 줄을 고르게, 못 찾았으면 예전처럼(번호 줄 뒤에 붙임)
       if (linked && linked.length === ev.nos.length) {
         startAssign([...linked, ...extra], [...ev.nos, ...nos]);
@@ -498,7 +611,10 @@ export default function EasyformAutoSyncModal({ ev, token, more, onClose: drop }
       return;
     }
     if (phase === 'pick') {
-      if (!extra.length) return;
+      if (!extra.length) {
+        if (unlinkNos.length) void unlinkOnly();
+        return;
+      }
       if (quick) {
         void linkSave(extra); // 여러 개여도 줄 나누기는 나중에(한꺼번에 반영할 때)
         return;
@@ -544,7 +660,7 @@ export default function EasyformAutoSyncModal({ ev, token, more, onClose: drop }
       const want = places.filter((p) => p.row === i).map((p) => p.no).sort().join(',');
       return now === want;
     });
-    if (unchanged && assign.orderNumbers.length === ev.nos.length) {
+    if (unchanged && !unlinkNos.length && assign.orderNumbers.length === ev.nos.length) {
       setPhase('check');
       return;
     }
@@ -600,14 +716,27 @@ export default function EasyformAutoSyncModal({ ev, token, more, onClose: drop }
     else save(ev.nos, { o, row: added.evRow });
   };
 
-  // 지시서 카드(명세서 탭과 같은 모양). locked = 비고에 이미 적힌 지시서(늘 골라져 있음)
+  // 고르기 버튼 글자 — 고른 수 + 연동이 풀릴 수
+  const waiting = (phase === 'confirm' && linked === null) || prev === null;
+  const pickN = (phase === 'confirm' ? keepNos.length : 0) + extra.length;
+  const pickLabel = waiting
+    ? '지시서 확인 중…'
+    : pickN
+      ? `지시서 ${pickN}개 선택완료${unlinkNos.length ? ` · ${unlinkNos.length}개 해제` : ''}`
+      : unlinkNos.length
+        ? `지시서 ${unlinkNos.length}개 연동 해제하기`
+        : '지시서를 골라주세요';
+  const isPrev = (o: EasyformCandidateOrder) => (prev || []).some((p) => p.o.id === o.id);
+  const pickOff = waiting || (!pickN && !unlinkNos.length);
+
+  // 지시서 카드(명세서 탭과 같은 모양). from = 비고에 적힌 지시서 / 전에 연동된 지시서 — 둘 다 눌러서 해제할 수 있다
   const pick = (o: EasyformCandidateOrder) => (phase === 'added' ? setPicked(o) : toggle(o));
-  const isOn = (o: EasyformCandidateOrder) => (phase === 'added' ? picked?.id === o.id : extra.some((x) => x.id === o.id));
+  const isOn = (o: EasyformCandidateOrder) => onLinked.some((x) => x.id === o.id) || (phase === 'added' ? picked?.id === o.id : extra.some((x) => x.id === o.id));
   // 명세서 탭(/admin/orders)과 **같은 카드 컴포넌트**(OrderCardFace) — 모양·상태 알약이 같아 헷갈리지 않게(사용자 2026-12-15).
   // 고르기 표시(파란 테두리·✓)·'비고에 적힌 지시서'·🔍 크게 보기만 위에 얹는다. 버튼 줄은 없음.
   // 크게 보기는 🔍 로만 — 빨리 두 번 누르면(선택·해제) 지시서가 열리던 것 없앰(사용자 2026-12-15).
-  const card = (o: EasyformCandidateOrder, locked = false) => {
-    const on = locked || isOn(o);
+  const card = (o: EasyformCandidateOrder, from?: 'remark' | 'prev') => {
+    const on = isOn(o);
     return (
       <OrderCardFace
         key={o.id}
@@ -615,8 +744,8 @@ export default function EasyformAutoSyncModal({ ev, token, more, onClose: drop }
         statementView
         isTrash={!!o.deletedAt}
         aria-pressed={on}
-        className={`${on ? 'efas-card-on' : ''}${locked ? ' efas-card-locked' : ''}`}
-        onClick={() => (locked ? undefined : pick(o))}
+        className={`${on ? 'efas-card-on' : ''}${from && !on ? ' efas-card-cut' : ''}`}
+        onClick={() => pick(o)}
         topLeft={
           // 왼쪽 위 칩 줄에 같이(작업완료·견적 칩과 안 겹치게)
           <>
@@ -625,7 +754,11 @@ export default function EasyformAutoSyncModal({ ev, token, more, onClose: drop }
                 ✓
               </span>
             )}
-            {locked && <span className="efas-card-lockt">비고에 적힌 지시서</span>}
+            {from && (
+              <span className={'efas-card-lockt' + (on ? '' : ' cut')}>
+                {!on ? '저장하면 연동 해제' : from === 'remark' ? '비고에 적힌 지시서' : '연동된 지시서'}
+              </span>
+            )}
           </>
         }
         thumbOverlay={
@@ -740,9 +873,9 @@ export default function EasyformAutoSyncModal({ ev, token, more, onClose: drop }
             <div className="efas-tools">
               <span className="efas-hint">
                 {phase === 'confirm' && quick ? (
-                  '이미 작성된 지시서는 골라져 있어요 — 같이 쓴 지시서가 더 있으면 더 골라요. 업로드는 나중에 [명세서 연결 대기중]에서 한꺼번에'
+                  '이미 연동된 지시서는 골라져 있어요 — 누르면 해제되고, 다른 지시서로 바꿀 수 있어요. 업로드는 나중에 [명세서 연결 대기중]에서 한꺼번에'
                 ) : phase === 'confirm' ? (
-                  '추가한 줄도 이 지시서로 업로드돼요. 다른 지시서 줄이 있으면 그 지시서도 같이 골라 묶어요'
+                  '연동된 지시서는 골라져 있어요 — 누르면 해제돼요. 저장하면 지금 고른 지시서 그대로 바뀌어요. 여러 지시서면 모두 골라요'
                 ) : phase === 'pick' && quick ? (
                   '고르기만 하면 끝나요 — 업로드는 나중에 명세서 탭 [명세서 연결 대기중]에서 한꺼번에. 이미 작성된 지시서는 골라져 있어요. 여러 지시서가 같이 쓰면 더 골라요'
                 ) : phase === 'pick' ? (
@@ -760,7 +893,7 @@ export default function EasyformAutoSyncModal({ ev, token, more, onClose: drop }
                 )}
               </span>
             </div>
-            {cands === null || (phase === 'confirm' && linked === null) ? (
+            {cands === null || ((phase === 'confirm' || phase === 'pick') && waiting) ? (
               // 이미 고른 지시서(비고 번호)와 후보를 같이 띄운다 — 하나만 먼저 뜨지 않게
               <EfFinding inline />
             ) : (
@@ -793,12 +926,15 @@ export default function EasyformAutoSyncModal({ ev, token, more, onClose: drop }
                     </div>
                   </div>
                 )}
-                {phase === 'confirm' && (linked || []).map((o) => card(o, true))}
+                {phase === 'confirm' && (linked || []).map((o) => card(o, 'remark'))}
+                {phase !== 'added' && (prev || []).map(({ o }) => card(o, 'prev'))}
                 {extra
+                  .filter((o) => !isPrev(o))
                   .filter((o) => pinned.includes(o.id) || !visible.slice(0, 24).some((r) => r.o.id === o.id))
                   .map((o) => card(o))}
                 {visible
                   .slice(0, 24)
+                  .filter(({ o }) => phase === 'added' || !isPrev(o))
                   .filter(({ o }) => !(pinned.includes(o.id) && extra.some((x) => x.id === o.id)))
                   .map(({ o }) => card(o))}
               </div>
@@ -852,15 +988,9 @@ export default function EasyformAutoSyncModal({ ev, token, more, onClose: drop }
           ) : quick && (phase === 'pick' || phase === 'confirm') ? (
             // 연결만 — [선택완료](왼쪽) [취소](오른쪽)(사용자 2026-12-14). 확인 화면 = 비고에 이미 적힌 지시서 포함
             <>
-              {(() => {
-                const n = extra.length + (phase === 'confirm' ? (linked || []).length : 0);
-                const wait = phase === 'confirm' && linked === null;
-                return (
-                  <button type="button" className="efas-btn primary" disabled={wait || !n} onClick={confirm}>
-                    {wait ? '지시서 확인 중…' : n ? `지시서 ${n}개 선택완료` : '지시서를 골라주세요'}
-                  </button>
-                );
-              })()}
+              <button type="button" className="efas-btn primary" disabled={pickOff} onClick={confirm}>
+                {pickLabel}
+              </button>
               <button type="button" className="efas-btn ghost" onClick={onClose}>
                 취소
               </button>
@@ -884,13 +1014,9 @@ export default function EasyformAutoSyncModal({ ev, token, more, onClose: drop }
                   취소
                 </button>
               )}
-              {phase === 'confirm' ? (
-                <button type="button" className="efas-btn primary" disabled={linked === null} onClick={confirm}>
-                  {linked === null ? '지시서 확인 중…' : `지시서 ${ev.nos.length + extra.length}개 선택완료`}
-                </button>
-              ) : phase === 'pick' ? (
-                <button type="button" className="efas-btn primary" disabled={!extra.length} onClick={confirm}>
-                  {!extra.length ? '지시서를 골라주세요' : `지시서 ${extra.length}개 선택완료`}
+              {phase === 'confirm' || phase === 'pick' ? (
+                <button type="button" className="efas-btn primary" disabled={pickOff} onClick={confirm}>
+                  {pickLabel}
                 </button>
               ) : (
                 <button type="button" className="efas-btn primary" disabled={!picked} onClick={confirm}>
@@ -1031,7 +1157,7 @@ export default function EasyformAutoSyncModal({ ev, token, more, onClose: drop }
                 if (phase === 'assign') {
                   /* 시작 줄 고르기 중엔 보기만 */
                 } else if (phase === 'added') setPicked(zoom);
-                else if (!extra.some((x) => x.id === zoom.id) && !ev.nos.includes(orderNoCore(zoom.orderNumber))) toggle(zoom);
+                else if (!isOn(zoom)) toggle(zoom);
                 setZoom(null);
               }}
             >

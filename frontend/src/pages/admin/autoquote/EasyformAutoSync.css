@@ -751,8 +751,19 @@
   height: 26px;
   font-size: 15px;
 }
-.efas-cards .order-card.efas-card-locked {
-  cursor: default;
+.efas-card-lockt.cut {
+  background: #6b7280;
+}
+.efas-cards .order-card.efas-card-cut .order-card-thumb-wrap {
+  opacity: 0.55;
+}
+/* 고르기 화면에선 파란 체크(고름)만 — 명세서 완료 초록 체크와 겹쳐 헷갈림(사용자 2026-12-24). 완료 여부는 글자로 */
+.efas-cards .oc2-done-check:not(.oc2-review-mark),
+.efas-cards .oc2-pill--done svg {
+  display: none;
+}
+.efas-cards .oc2-review-mark--beside {
+  right: -8px;
 }
 
 /* ── 지시서 여러 개 → 하나씩 시작 줄 고르기(왼쪽 지시서 · 오른쪽 명세서, 2026-11-25) ── */

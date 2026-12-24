@@ -62,6 +62,7 @@ public class AdminOrderController {
     private final OrderArchiveService orderArchiveService;
     private final StorageUsageService storageUsageService;
     private final JdbcTemplate jdbcTemplate;
+    private final com.example.backend.service.EasyformLinkService easyformLinkService;
     private final com.example.backend.repository.CompletionWatchRepository completionWatchRepository;
     private final com.example.backend.service.PrintRequestQueries printRequestQueries;
     private final com.example.backend.service.WorksheetPushNotifier worksheetPushNotifier;
@@ -649,7 +650,14 @@ public class AdminOrderController {
         // 이미 합친 명세서 묶음에 든 주문을 '같은 이지폼 명세서'(거래처|발행일|합계)로 다시 저장하면 묶음을 유지한다
         // (기존 묶음 주문 + 이번 주문, 대표는 그대로). 예: 이지폼 비고엔 시작 줄 번호 하나만 있어서 가져오기가
         // 주문 1개로 저장하면 예전엔 묶음이 풀렸다. '따로 저장'(keepLinked=false)일 때만 묶음을 푼다.
-        if (body.path("keepLinked").asBoolean(true)) {
+        // exact = 이지폼 저장 카드에서 지시서를 직접 고름 → 고른 지시서 그대로만(사용자 2026-12-24). 뺀 지시서(unlink)는 연동을 푼다.
+        boolean exact = body.path("exact").asBoolean(false);
+        com.example.backend.service.EasyformLinkService.Released released = null;
+        if (exact) {
+            released = easyformLinkService.release(orders.stream().map(Order::getId).toList(), looseIds(body.path("unlink")),
+                    body.path("efDate").asText("").trim(), body.path("efTotal").asText(""));
+        }
+        if (!exact && body.path("keepLinked").asBoolean(true)) {
             String reqKey = efKey(orders.get(0), body.path("efDate").asText(""), body.path("efTotal").asText(""));
             for (Order o : new ArrayList<>(orders)) {
                 AutoQuoteEstimate e0 = estimateRepository.findByOrderId(o.getId()).orElse(null);
@@ -697,6 +705,12 @@ public class AdminOrderController {
             estimateRepository.findByOrderId(o.getId()).filter(e -> sharedTarget(e) == null).ifPresent(e -> {
                 for (String u : refPhotoUrls(e.getGridJson())) { if (!seen.contains(u)) { seen.add(u); refs.add(u); } }
             });
+        }
+        // 연동을 푼 지시서에만 있던 참고사진도 이 명세서 것 → 옮겨 붙인다
+        if (released != null) {
+            for (List<String> us : released.photos().values()) {
+                for (String u : us) { if (!seen.contains(u)) { seen.add(u); refs.add(u); } }
+            }
         }
         com.fasterxml.jackson.databind.node.ArrayNode linked = OM.createArrayNode();
         for (Order o : orders) {
@@ -755,7 +769,60 @@ public class AdminOrderController {
         res.put("linked", linkedOut);
         res.put("notFound", notFound);
         res.put("changed", changed);
+        putReleased(res, released);
         return ResponseEntity.ok(res);
+    }
+
+    /** 이지폼 저장 카드 — 이 명세서에 전에 연동돼 있었는데 지금 비고엔 없는 지시서들. body = {nos, efDate, efTotal, efBiz, efClient, grid?}. */
+    @PostMapping("/estimate/easyform-previous")
+    public ResponseEntity<?> easyformPrevious(@RequestBody JsonNode body) {
+        List<Long> noIds = looseIds(body.path("nos"));
+        List<com.example.backend.service.EasyformLinkService.Previous> prev = easyformLinkService.previous(
+                noIds, !body.path("nos").isEmpty(), body.path("efDate").asText("").trim(), body.path("efTotal").asText(""),
+                body.path("efBiz").asText(""), body.path("efClient").asText(""), body.get("grid"));
+        Map<Long, Order> byId = new HashMap<>();
+        for (Order o : orderRepository.findAllById(prev.stream().map(p -> p.orderId()).toList())) byId.put(o.getId(), o);
+        List<Order> list = prev.stream().map(p -> byId.get(p.orderId())).filter(java.util.Objects::nonNull).toList();
+        return ResponseEntity.ok(Map.of(
+                "items", toResponsesWithEstimates(list),
+                "inRemark", prev.stream().filter(p -> p.inRemark()).map(p -> p.orderId()).toList()));
+    }
+
+    /** 지시서 연동만 풀기(고른 지시서 없이 해제 · 나중에 연결). body = {unlink:[주문번호], efDate}. */
+    @PostMapping("/estimate/easyform-unlink")
+    public ResponseEntity<?> easyformUnlink(@RequestBody JsonNode body) {
+        var released = easyformLinkService.release(List.of(), looseIds(body.path("unlink")),
+                body.path("efDate").asText("").trim(), "");
+        released.photos().forEach((id, urls) -> orderRepository.findById(id).ifPresent(o -> {
+            for (String u : urls) deleteRefPhoto(o, u);
+        }));
+        Map<String, Object> res = new LinkedHashMap<>();
+        putReleased(res, released);
+        return ResponseEntity.ok(res);
+    }
+
+    private List<Long> looseIds(JsonNode numbers) {
+        List<String> nums = new ArrayList<>();
+        for (JsonNode n : numbers) addOrderNos(nums, n.asText(""));
+        List<Long> out = new ArrayList<>();
+        for (String n : nums) {
+            Order o = findOrderByLooseNumber(n);
+            if (o != null && !out.contains(o.getId())) out.add(o.getId());
+        }
+        return out;
+    }
+
+    private void putReleased(Map<String, Object> res, com.example.backend.service.EasyformLinkService.Released r) {
+        res.put("released", numbered(r == null ? List.of() : r.released()));
+        res.put("kept", numbered(r == null ? List.of() : r.kept()));
+    }
+
+    private List<Map<String, Object>> numbered(List<Long> ids) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (Long id : ids) {
+            orderRepository.findById(id).ifPresent(o -> out.add(Map.of("id", o.getId(), "orderNumber", o.getOrderNumber())));
+        }
+        return out;
     }
 
     // 같은 이지폼 명세서가 이미 다른 주문에 저장돼 있나 — 거래처|발행일|합계 지문으로 찾는다.
