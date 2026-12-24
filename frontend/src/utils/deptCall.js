@@ -255,17 +255,21 @@ export function playDingDong() {
         unlockDingAudio();
         if (!audioCtx) return;
         const t0 = audioCtx.currentTime + 0.02;
+        // 진폭은 이미 한계(1.0)라, 태블릿 스피커·귀에 잘 들리는 배음을 섞고 울림을 길게 해서 키운다
         [[880, 0], [698.5, 0.45]].forEach(([freq, at]) => {
-            const osc = audioCtx.createOscillator();
-            const gain = audioCtx.createGain();
-            osc.type = 'sine';
-            osc.frequency.value = freq;
-            gain.gain.setValueAtTime(0.0001, t0 + at);
-            gain.gain.exponentialRampToValueAtTime(0.9, t0 + at + 0.02);
-            gain.gain.exponentialRampToValueAtTime(0.0001, t0 + at + 1.1);
-            osc.connect(gain).connect(audioCtx.destination);
-            osc.start(t0 + at);
-            osc.stop(t0 + at + 1.2);
+            [[1, 0.68], [2, 0.3]].forEach(([mult, peak]) => {
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = 'sine';
+                osc.frequency.value = freq * mult;
+                gain.gain.setValueAtTime(0.0001, t0 + at);
+                gain.gain.exponentialRampToValueAtTime(peak, t0 + at + 0.02);
+                gain.gain.setValueAtTime(peak, t0 + at + 0.2);
+                gain.gain.exponentialRampToValueAtTime(0.0001, t0 + at + 1.3);
+                osc.connect(gain).connect(audioCtx.destination);
+                osc.start(t0 + at);
+                osc.stop(t0 + at + 1.4);
+            });
         });
         if (navigator.vibrate) navigator.vibrate([200, 120, 200]);
     } catch { /* 무시 */ }
