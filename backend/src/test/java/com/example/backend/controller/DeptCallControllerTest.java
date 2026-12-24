@@ -29,6 +29,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class DeptCallControllerTest {
 
     @Autowired private TestRestTemplate rest;
+    @Autowired private DeptCallController controller;
     @Autowired private OrderRepository orderRepository;
     @Autowired private ClientUserRepository clientUserRepository;
     @Autowired private CompletionWatchRepository watchRepository;
@@ -106,5 +107,49 @@ class DeptCallControllerTest {
         JsonNode c = call("/api/public/dept-calls/" + id + "/cancel", HttpMethod.POST, "{}", HttpStatus.OK);
         assertThat(c.get("status").asText()).isEqualTo("CANCELED");
         call("/api/public/worksheets/" + no + "/dept-calls", HttpMethod.POST, "{\"deptKey\":\"epoxy\"}", HttpStatus.BAD_REQUEST);
+    }
+
+    private long ask(String no, String key, String tablet) throws Exception {
+        return call("/api/public/worksheets/" + no + "/dept-calls", HttpMethod.POST,
+                "{\"deptKey\":\"" + key + "\",\"deptLabel\":\"" + key + "\",\"tablets\":[\"" + tablet + "\"]}", HttpStatus.OK).get("id").asLong();
+    }
+
+    private JsonNode one(long id) throws Exception {
+        return call("/api/public/dept-calls?ids=" + id, HttpMethod.GET, null, HttpStatus.OK).get(0);
+    }
+
+    @Test
+    void close_withoutAnswer() throws Exception {
+        long id = ask(order().getOrderNumber(), "t-close", "태블릿 닫기");
+        JsonNode c = call("/api/public/dept-calls/" + id + "/close", HttpMethod.POST, "{\"by\":\"태블릿 닫기\"}", HttpStatus.OK);
+        assertThat(c.get("status").asText()).isEqualTo("CLOSED");
+        assertThat(call("/api/public/dept-calls/inbox?tablet=태블릿 닫기", HttpMethod.GET, null, HttpStatus.OK)).isEmpty();
+        // 닫힌 뒤 늦게 온 답은 무시
+        call("/api/public/dept-calls/" + id + "/answer", HttpMethod.POST, "{\"answer\":\"DONE\"}", HttpStatus.OK);
+        assertThat(one(id).get("status").asText()).isEqualTo("CLOSED");
+    }
+
+    @Test
+    void tabletGone_noticeOnce_thenStillAnswerable() throws Exception {
+        String no = order().getOrderNumber();
+        String tablet = "태블릿 꺼짐";
+        String inbox = "/api/public/dept-calls/inbox?tablet=" + tablet;
+        long id = ask(no, "t-lost", tablet);
+        java.time.LocalDateTime later = java.time.LocalDateTime.now().plusMinutes(5);
+        // 한 번도 안 떴으면 '닫혔어요' 아님
+        controller.noticeLostWindows(later);
+        assertThat(one(id).get("lostAt").isNull()).isTrue();
+        // 떴다가 꺼짐 → 표시되지만 호출은 살아 있음
+        call(inbox, HttpMethod.GET, null, HttpStatus.OK);
+        controller.noticeLostWindows(later);
+        assertThat(one(id).get("lostAt").isNull()).isFalse();
+        assertThat(one(id).get("status").asText()).isEqualTo("PENDING");
+        // 다시 켜면 또 뜨고 답할 수 있음
+        assertThat(call(inbox, HttpMethod.GET, null, HttpStatus.OK).findValuesAsText("id")).contains(String.valueOf(id));
+        // 다시 물어보면 표시가 지워짐
+        assertThat(ask(no, "t-lost", tablet)).isEqualTo(id);
+        assertThat(one(id).get("lostAt").isNull()).isTrue();
+        call("/api/public/dept-calls/" + id + "/answer", HttpMethod.POST, "{\"answer\":\"MIN5\"}", HttpStatus.OK);
+        assertThat(one(id).get("status").asText()).isEqualTo("ANSWERED");
     }
 }

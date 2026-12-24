@@ -609,6 +609,7 @@ export default function WorkBuilding({ orders, onOpenOrder, focusOrderId, focusC
         <DeptActionSheet
           center
           step={ask.step}
+          orderNumber={ask.order.orderNumber}
           orderText={`${ask.order.clientCompanyName || ask.order.orderNumber}${ask.order.title ? ` · ${ask.order.title}` : ""}`}
           watched={watched.has(watchKey(ask.order.orderNumber, ask.step.key))}
           onWatch={toggleWatch}

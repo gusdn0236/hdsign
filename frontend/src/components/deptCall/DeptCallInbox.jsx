@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { getStoredWorker } from '../../data/workerStorage.js';
 import { isDeptTablet } from '../../data/workers.js';
 import { getPushEndpoint, ensurePrintPushEndpoint, isPushSupported } from '../../utils/push.js';
-import { answerDeptCall, clearCallNotification, fetchInbox, playDingDong, unlockDingAudio } from '../../utils/deptCall.js';
+import { answerDeptCall, askedAgo, clearCallNotification, closeDeptCall, fetchInbox, playDingDong, unlockDingAudio } from '../../utils/deptCall.js';
 import CallIcon from './CallIcon.jsx';
 import WorksheetPicture from './WorksheetPicture.jsx';
 import './DeptCall.css';
@@ -15,7 +15,7 @@ const MINUTES = [['MIN5', 5], ['MIN15', 15], ['MIN30', 30]];
 
 /**
  * 책상 태블릿 — 부서 호출 받기(2026-12-18 사용자). 담당이 '태블릿 도장실' 같은 부서 태블릿일 때만 동작.
- * 화면이 보이는 동안 5초마다 서버에 물어 호출이 오면 띵동 + 큰 카드. 소리는 5초 간격으로 딱 두 번, 카드는 답할 때까지 그대로(2026-12-24).
+ * 화면이 보이는 동안 5초마다 서버에 물어 호출이 오면 띵동 + 큰 카드. 소리는 5초 간격으로 딱 두 번, 카드는 답하거나 ✕ 누를 때까지 그대로(2026-12-24).
  * 화면 꺼짐 방지(Wake Lock)도 여기서 — 꺼지면 호출을 못 받으니까.
  */
 export default function DeptCallInbox() {
@@ -85,7 +85,8 @@ export default function DeptCallInbox() {
                 });
                 if (fresh) setRing((n) => n + 1);
                 list.forEach((c) => clearCallNotification(`call-${c.id}`));
-                setCalls(list);
+                // 방금 물어본 것부터 — 안 답한 옛 호출이 새 호출을 가리지 않게
+                setCalls([...list].sort((a, b) => String(b.ringAt).localeCompare(String(a.ringAt))));
             } catch { /* 다음 차례에 */ }
         };
         poll();
@@ -109,12 +110,34 @@ export default function DeptCallInbox() {
     }, [ring]); // eslint-disable-line react-hooks/exhaustive-deps
     useEffect(() => { if (!hasCall) setRing(0); }, [hasCall]);
 
+    // 보던 창이 새 호출로 바뀌는 순간 엉뚱한 데 답하지 않게 잠깐 버튼 잠금
+    const callId = calls[0]?.id;
+    const [settledId, setSettledId] = useState(null);
+    useEffect(() => {
+        const t = setTimeout(() => setSettledId(callId ?? null), 600);
+        return () => clearTimeout(t);
+    }, [callId]);
+
     if (!tablet) return null;
 
     const call = calls[0];
     const client = (call?.orderText || call?.orderNumber || '').split(' · ')[0]; // 서버 글 = '거래처 · 제목'
+    const locked = busy || settledId !== callId;
+    const close = async () => {
+        if (!call || locked) return;
+        setBusy(true);
+        setErr('');
+        try {
+            await closeDeptCall(call.id, tablet);
+            setCalls((prev) => prev.filter((c) => c.id !== call.id));
+        } catch (e) {
+            setErr(e.message || '닫지 못했어요. 다시 눌러 주세요.');
+        } finally {
+            setBusy(false);
+        }
+    };
     const answer = async (key) => {
-        if (!call || busy) return;
+        if (!call || locked) return;
         setBusy(true);
         setErr('');
         try {
@@ -124,7 +147,8 @@ export default function DeptCallInbox() {
                     `${BASE_URL}/api/public/worksheets/${encodeURIComponent(call.orderNumber)}/worker-complete`,
                     { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ worker: tablet, callId: call.id }) },
                 );
-                if (!res.ok && res.status !== 400) throw new Error('작업완료 처리에 실패했어요.');
+                // 400·404 = 사무실에서 이미 완료로 넘긴 지시서 — 답만 보냄
+                if (!res.ok && res.status !== 400 && res.status !== 404) throw new Error('작업완료 처리에 실패했어요.');
             }
             await answerDeptCall(call.id, key, tablet);
             setCalls((prev) => prev.filter((c) => c.id !== call.id));
@@ -155,6 +179,8 @@ export default function DeptCallInbox() {
                     <div className="dc-panel is-call">
                         <div className="dc-from" key={call.ringAt}><CallIcon name="bell" />{call.requester} 호출</div>
                         <div className="dc-big" id="dci-title"><span className="dci-client">{client} 작업</span> <span>혹시 다 됐나요?</span></div>
+                        <div className="dc-ago">{askedAgo(call.askedSecondsAgo || 0)}</div>
+                        <button type="button" className="dc-x" disabled={busy} onClick={close} aria-label="답장 없이 닫기"><CallIcon name="close" /></button>
                         {calls.length > 1 && <span className="dc-count">+{calls.length - 1}건</span>}
                     </div>
                     <WorksheetPicture key={call.id} orderNumber={call.orderNumber} thumbnailUrl={call.thumbnailUrl} />

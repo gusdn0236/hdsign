@@ -93,6 +93,7 @@ export default function ViewerProgress({ order }) {
             {ask && (
                 <DeptActionSheet
                     step={ask}
+                    orderNumber={order.orderNumber}
                     orderText={orderText}
                     watched={watches.has(watchKey(order.orderNumber, ask.key))}
                     onWatch={toggleWatch}

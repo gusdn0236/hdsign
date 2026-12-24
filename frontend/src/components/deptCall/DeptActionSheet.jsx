@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { loadOnlineTablets, tabletsForDept } from '../../utils/deptCall.js';
+import { askedAgo, loadOnlineTablets, tabletsForDept, waitingCallFor } from '../../utils/deptCall.js';
 import CallIcon from './CallIcon.jsx';
 import './DeptCall.css';
 
@@ -10,7 +10,7 @@ import './DeptCall.css';
  *
  * props: step {key,label}, orderText, watched(이미 완료 알림 걸림), onWatch(), onCall() — 둘 다 {ok,message} 반환
  */
-export default function DeptActionSheet({ step, orderText, watched, onWatch, onCall, onClose, center = false }) {
+export default function DeptActionSheet({ step, orderNumber, orderText, watched, onWatch, onCall, onClose, center = false }) {
     const [online, setOnline] = useState(null); // null = 확인 중
     const [busy, setBusy] = useState('');
     const [err, setErr] = useState('');
@@ -45,6 +45,8 @@ export default function DeptActionSheet({ step, orderText, watched, onWatch, onC
     // 동그라미 초록 = 그 부서 태블릿 켜짐, 회색 = 꺼짐(확인 중 포함)
     const hasTablet = tablets.length > 0;
 
+    const asked = waitingCallFor(orderNumber, step.key);
+
     if (confirming) {
         return createPortal(
             <div className="dca-backdrop is-center" onClick={() => !busy && setConfirming(false)} role="alertdialog" aria-modal="true" aria-labelledby="dca-confirm">
@@ -75,6 +77,7 @@ export default function DeptActionSheet({ step, orderText, watched, onWatch, onC
                     {!hasTablet && <small>태블릿 없음</small>}
                 </div>
                 {orderText && <div className="dca-sub">{orderText}</div>}
+                {asked && <div className="dca-asked">{askedAgo((Date.now() - asked.ringAt) / 1000)}</div>}
                 <button type="button" className="dca-ask" disabled={!!busy || tablets.length === 0} onClick={() => { setErr(''); setConfirming(true); }}>
                     <b>혹시 다 됐나요?</b>
                     <span>(호출하기)</span>

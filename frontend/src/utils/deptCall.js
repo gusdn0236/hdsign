@@ -6,9 +6,8 @@ import { DEPARTMENTS, deptMatchNames } from '../data/workProgress.js';
 import { DEPT_TABLETS } from '../data/workers.js';
 
 const BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8080';
-const POLL_MS = 4000;
-const NO_ANSWER_MS = 3 * 60 * 1000; // 3분 동안 답 없으면 '아직 답이 없어요'
-const TTL_MS = 2 * 60 * 60 * 1000; // 서버도 2시간 지나면 만료
+const POLL_MS = 4000; // 8초보다 짧아야 함 — 서버가 그 안에 조회가 없으면 푸시를 보냄(중복 알림)
+const KEEP_MS = 30 * 24 * 60 * 60 * 1000; // 서버도 30일
 const STORE_KEY = 'hd_dept_calls';
 
 export const ANSWER_LABEL = {
@@ -38,97 +37,131 @@ export async function loadOnlineTablets() {
     }
 }
 
-// ── 물어본 쪽: 답 기다리기 ─────────────────────────────────────────────
-// id → { id, orderNumber, deptLabel, orderText, status, answer, startedAt, ringAt, noAnswerShown }
+// 'n분 전에 물어봤어요' — 물어본 쪽·받은 쪽 공용
+export function askedAgo(seconds) {
+    const m = Math.floor(Math.max(0, seconds) / 60);
+    if (m < 1) return '방금 물어봤어요';
+    if (m < 60) return `${m}분 전에 물어봤어요`;
+    const h = Math.floor(m / 60);
+    return h < 24 ? `${h}시간 전에 물어봤어요` : `${Math.floor(h / 24)}일 전에 물어봤어요`;
+}
+
+// ── 물어본 쪽: 메시지처럼 보내 놓고 끝, 답이 오면 화면에 뜬다(2026-12-24 사용자) ─────────────
+// id → { id, orderNumber, deptKey, deptLabel, orderText, thumbnailUrl, status, answer, lostAt, ringAt, notice }
+// notice = 아직 [확인] 안 한 소식: 'answered' | 'closed' | null. 새로고침해도 확인할 때까지 남는다.
 const tracked = new Map();
 const listeners = new Set();
 let timer = null;
+let restored = false;
 
 function save() {
     try {
-        const list = [...tracked.values()].filter((c) => c.status === 'PENDING');
-        if (list.length) localStorage.setItem(STORE_KEY, JSON.stringify(list));
+        if (tracked.size) localStorage.setItem(STORE_KEY, JSON.stringify([...tracked.values()]));
         else localStorage.removeItem(STORE_KEY);
     } catch { /* 저장 불가 환경 — 무시 */ }
 }
 
 function restore() {
+    if (restored) return;
+    restored = true;
     try {
         const list = JSON.parse(localStorage.getItem(STORE_KEY) || '[]');
         if (!Array.isArray(list)) return;
         list.forEach((c) => {
-            if (c?.id && Date.now() - c.startedAt < TTL_MS && !tracked.has(c.id)) tracked.set(c.id, c);
+            if (c?.id && Date.now() - c.ringAt < KEEP_MS && !tracked.has(c.id)) tracked.set(c.id, c);
         });
     } catch { /* 무시 */ }
 }
 
-function emit(evt) {
+function emit(type, call) {
+    save();
     listeners.forEach((fn) => {
-        try { fn(evt); } catch { /* 화면 쪽 오류는 무시 */ }
+        try { fn({ type, call }); } catch { /* 화면 쪽 오류는 무시 */ }
     });
 }
 
-/** evt: { type: 'sent'|'answered'|'noanswer'|'expired'|'canceled'|'ring', call } */
+const waiting = () => [...tracked.values()].filter((c) => c.status === 'PENDING');
+
+/** 아직 확인 안 한 답·닫힘 소식들 */
+export function deptCallNotices() {
+    restore();
+    return [...tracked.values()].filter((c) => c.notice);
+}
+
+/** 이 지시서·부서에 물어보고 답을 기다리는 중이면 그 호출 */
+export function waitingCallFor(orderNumber, deptKey) {
+    restore();
+    return waiting().find((c) => c.orderNumber === orderNumber && c.deptKey === deptKey) || null;
+}
+
+/** [확인] — 창이 닫힌 것뿐이고 호출이 살아 있으면(태블릿 꺼짐) 답은 계속 기다린다 */
+export function ackDeptCall(id) {
+    const c = tracked.get(id);
+    if (!c) return;
+    if (c.status === 'PENDING') tracked.set(id, { ...c, notice: null });
+    else tracked.delete(id);
+    emit('ack', c);
+}
+
+/** fn({ type: 'sent'|'answered'|'closed'|'ack', call }) */
 export function subscribeDeptCalls(fn) {
     listeners.add(fn);
-    // 새로고침해도 기다리던 호출 이어서(사무실 PC)
-    if (tracked.size === 0) restore();
-    if ([...tracked.values()].some((c) => c.status === 'PENDING')) ensurePolling();
+    restore(); // 새로고침·앱을 다시 켜도 기다리던 답 이어서
+    ensurePolling();
     return () => listeners.delete(fn);
 }
 
 async function pollOnce() {
-    const pending = [...tracked.values()].filter((c) => c.status === 'PENDING');
+    const pending = waiting();
     if (pending.length === 0) {
         clearInterval(timer);
         timer = null;
         return;
     }
-    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-    await Promise.all(pending.map(async (c) => {
-        if (Date.now() - c.startedAt > TTL_MS) {
-            const next = { ...c, status: 'EXPIRED' };
-            tracked.set(c.id, next);
-            emit({ type: 'expired', call: next });
-            return;
-        }
-        try {
-            const res = await fetch(`${BASE_URL}/api/public/dept-calls/${c.id}`, { cache: 'no-store' });
-            if (!res.ok) {
-                if (res.status === 404) {
-                    tracked.delete(c.id);
-                    emit({ type: 'canceled', call: c });
-                }
-                return;
+    if (document.visibilityState === 'hidden') return;
+    try {
+        const asked = pending.slice(-50); // 서버도 한 번에 50건까지
+        const res = await fetch(`${BASE_URL}/api/public/dept-calls?ids=${asked.map((c) => c.id).join(',')}`, { cache: 'no-store' });
+        if (!res.ok) return;
+        const list = await res.json();
+        if (!Array.isArray(list)) return;
+        const byId = new Map(list.map((b) => [b.id, b]));
+        asked.forEach(({ id }) => {
+            const c = tracked.get(id);
+            const b = byId.get(id);
+            if (!c || c.status !== 'PENDING') return;
+            if (!b || b.status === 'CANCELED' || b.status === 'EXPIRED') {
+                tracked.delete(id);
+                save();
+            } else if (b.status === 'ANSWERED') {
+                const next = { ...c, status: b.status, answer: b.answer || null, notice: 'answered' };
+                tracked.set(id, next);
+                emit('answered', next);
+            } else if (b.status === 'CLOSED') {
+                // 태블릿이 꺼졌을 때 이미 알렸으면 또 띄우지 않음
+                if (c.lostAt && !c.notice) { tracked.delete(id); save(); return; }
+                const next = { ...c, status: b.status, notice: 'closed' };
+                tracked.set(id, next);
+                emit('closed', next);
+            } else if (b.lostAt && b.lostAt !== c.lostAt) {
+                const next = { ...c, lostAt: b.lostAt, notice: 'closed' };
+                tracked.set(id, next);
+                emit('closed', next);
             }
-            const body = await res.json();
-            if (body.status && body.status !== 'PENDING') {
-                const next = { ...c, status: body.status, answer: body.answer || null, answeredBy: body.answeredBy || null };
-                tracked.set(c.id, next);
-                emit({
-                    type: body.status === 'ANSWERED' ? 'answered' : body.status === 'EXPIRED' ? 'expired' : 'canceled',
-                    call: next,
-                });
-                return;
-            }
-            if (!c.noAnswerShown && Date.now() - c.ringAt > NO_ANSWER_MS) {
-                const next = { ...c, noAnswerShown: true };
-                tracked.set(c.id, next);
-                emit({ type: 'noanswer', call: next });
-            }
-        } catch { /* 네트워크 잠깐 끊김 — 다음 차례에 */ }
-    }));
-    save();
+        });
+    } catch { /* 네트워크 잠깐 끊김 — 다음 차례에 */ }
 }
 
 function ensurePolling() {
-    if (timer) return;
+    if (timer || waiting().length === 0) return;
     timer = setInterval(pollOnce, POLL_MS);
-    if (typeof document !== 'undefined') {
-        document.addEventListener('visibilitychange', () => {
-            if (document.visibilityState === 'visible' && timer) pollOnce();
-        });
-    }
+    pollOnce();
+}
+
+if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && timer) pollOnce();
+    });
 }
 
 /**
@@ -156,7 +189,6 @@ export async function sendDeptCall(orderNumber, dept, { requester, office = fals
         });
         const body = await res.json().catch(() => ({}));
         if (!res.ok) return { ok: false, message: body.message || '물어보지 못했어요. 다시 시도해 주세요.' };
-        const now = Date.now();
         const call = {
             id: body.id,
             orderNumber,
@@ -164,50 +196,20 @@ export async function sendDeptCall(orderNumber, dept, { requester, office = fals
             deptLabel: dept.label,
             orderText: orderText || body.orderText || orderNumber,
             thumbnailUrl: body.thumbnailUrl || null,
-            status: body.status || 'PENDING',
-            answer: body.answer || null,
-            startedAt: tracked.get(body.id)?.startedAt || now,
-            ringAt: now,
-            noAnswerShown: false,
+            status: 'PENDING',
+            answer: null,
+            lostAt: null,
+            ringAt: Date.now(),
+            notice: null,
         };
+        restore();
         tracked.set(call.id, call);
-        save();
-        emit({ type: 'sent', call });
+        emit('sent', call);
         ensurePolling();
         return { ok: true, call, online: !!body.online, again: !!body.again };
     } catch {
         return { ok: false, message: '서버에 연결하지 못했어요. 다시 시도해 주세요.' };
     }
-}
-
-/** [다시 울리기] */
-export async function ringAgain(id) {
-    const c = tracked.get(id);
-    try {
-        const res = await fetch(`${BASE_URL}/api/public/dept-calls/${id}/ring`, { method: 'POST' });
-        if (!res.ok) return false;
-        if (c) {
-            const next = { ...c, ringAt: Date.now(), noAnswerShown: false };
-            tracked.set(id, next);
-            save();
-            emit({ type: 'ring', call: next });
-            ensurePolling();
-        }
-        return true;
-    } catch {
-        return false;
-    }
-}
-
-/** [그만] — 호출 취소(태블릿 화면에서도 사라짐) */
-export async function cancelDeptCall(id) {
-    const c = tracked.get(id);
-    tracked.delete(id);
-    save();
-    if (c) emit({ type: 'canceled', call: { ...c, status: 'CANCELED' } });
-    try {
-        await fetch(`${BASE_URL}/api/public/dept-calls/${id}/cancel`, { method: 'POST' });
-    } catch { /* 2시간 뒤 서버가 만료시킴 */ }
 }
 
 // ── 태블릿 쪽: 받은 호출 ─────────────────────────────────────────────
@@ -228,6 +230,16 @@ export async function answerDeptCall(id, answer, by) {
     const body = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(body.message || '답을 보내지 못했어요.');
     return body;
+}
+
+/** ✕ — 답장 없이 닫기. 물어본 쪽에 '답장 없이 호출창이 닫혔어요'가 뜬다. */
+export async function closeDeptCall(id, by) {
+    const res = await fetch(`${BASE_URL}/api/public/dept-calls/${id}/close`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ by }),
+    });
+    if (!res.ok && res.status !== 404) throw new Error('닫지 못했어요. 다시 눌러 주세요.');
 }
 
 // 화면 팝업으로 봤으면 알림창에 남은 같은 호출 알림은 지움

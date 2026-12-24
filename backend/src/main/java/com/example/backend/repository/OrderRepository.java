@@ -16,6 +16,10 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
     List<Order> findByClientAndDeletedAtIsNullOrderByCreatedAtDesc(ClientUser client);
 
     // 거래처 삭제 가능 여부 판단용 — soft-delete 된 주문도 client_id FK 가 살아있어 포함해서 센다.
+    // 요청 밖(스케줄러)에서 거래처 이름까지 읽을 때
+    @EntityGraph(attributePaths = {"client"})
+    Optional<Order> findWithClientById(Long id);
+
     long countByClient(ClientUser client);
 
     // 거래처 통합 시 client_id 재지정용 — soft-delete 포함 전체.

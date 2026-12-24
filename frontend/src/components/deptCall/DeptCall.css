@@ -32,6 +32,8 @@
 .dc-panel.is-call { background: var(--dc-call); }
 .dc-panel.is-done { background: var(--dc-done); }
 .dc-panel.is-later { background: var(--dc-later); }
+.dc-panel.is-closed { background: #475569; }
+.dc-ago { margin-top: 8px; font-size: 16px; font-weight: 600; opacity: 0.92; }
 .dc-from { display: flex; align-items: center; gap: 8px; padding-right: 44px; font-size: 18px; font-weight: 700; }
 .dc-big { margin-top: 14px; font-weight: 800; line-height: 1.2; letter-spacing: -0.03em; }
 .dc-count {
@@ -40,9 +42,9 @@
     font-size: 14px; font-weight: 700;
 }
 .dc-x {
-    position: absolute; top: 12px; right: 12px; width: 44px; height: 44px;
+    position: absolute; top: max(10px, env(safe-area-inset-top)); right: 10px; width: 52px; height: 52px;
     display: grid; place-items: center; border: 0; border-radius: 12px;
-    background: none; color: #fff; font-size: 18px;
+    background: rgba(255, 255, 255, 0.16); color: #fff; font-size: 20px;
 }
 .dc-body { padding: 20px; }
 .dc-btn {
@@ -84,6 +86,7 @@
 .dci-screen .dc-sheet { grid-area: sheet; }
 .dci-screen .dc-big { margin-top: 6px; font-size: clamp(28px, 5.4vw, 44px); }
 .dci-client { overflow-wrap: anywhere; }
+.dci-screen .dc-from, .dci-screen .dc-big { padding-right: 60px; }
 /* 종은 소리(두 번)와 같이 두 번만 흔들림 */
 .dci-screen .dc-from .dc-icon { transform-origin: 50% 10%; animation: dci-bell 1s ease-in-out 0s 1, dci-bell 1s ease-in-out 5s 1; }
 @keyframes dci-bell {
@@ -118,14 +121,15 @@
         grid-template-areas: 'sheet ask' 'sheet answers';
     }
     .dci-screen .dc-panel { padding: 24px 22px; overflow: hidden; }
-    .dci-screen .dc-big { margin-top: 14px; font-size: clamp(28px, 3.5vw, 44px); }
+    .dci-screen .dc-big { padding-right: 0; margin-top: 20px; font-size: clamp(28px, 3.5vw, 44px); }
     .dci-screen .dc-big span { display: block; }
     .dci-answers .dc-btn { font-size: clamp(18px, 1.9vw, 24px); }
     .dci-answers .dc-btn.is-later { font-size: clamp(16px, 1.6vw, 20px); }
 }
 @media (orientation: landscape) and (max-height: 480px) {
     .dci-screen .dc-panel { padding: 14px 18px; }
-    .dci-screen .dc-big { margin-top: 6px; }
+    .dci-screen .dc-x { top: 6px; right: 6px; width: 40px; height: 40px; }
+    .dci-screen .dc-big { margin-top: 10px; font-size: 25px; }
     .dci-answers { gap: 7px; padding: 10px; }
     .dci-answers .dc-btn { min-height: 60px; font-size: 17px; }
     .dci-answers .dc-btn.is-later { font-size: 15px; }
@@ -150,10 +154,11 @@
 }
 .dcr-card .dc-big { font-size: 32px; }
 .dcr-order { margin-bottom: 18px; font-size: 16px; font-weight: 600; line-height: 1.45; }
-.dcr-btns { display: flex; gap: 10px; }
-.dcr-wait { position: absolute; left: 0; right: 0; bottom: 0; height: 5px; overflow: hidden; background: rgba(255, 255, 255, 0.22); }
-.dcr-wait::after { content: ''; position: absolute; inset: 0 65% 0 0; background: #fff; animation: dcr-slide 1.6s ease-in-out infinite alternate; }
-@keyframes dcr-slide { to { transform: translateX(186%); } }
+.dcr-sent {
+    position: fixed; z-index: 5900; left: 50%; bottom: 190px; transform: translateX(-50%);
+    display: flex; align-items: center; gap: 8px; padding: 14px 20px; border-radius: 99px; white-space: nowrap;
+    background: #1d4ed8; color: #fff; font-size: 16px; font-weight: 700; box-shadow: 0 10px 28px rgba(10, 20, 48, 0.35);
+}
 
 /* ── 점 눌렀을 때 물어보기 / 다 되면 알림받기 ─────────────── */
 .dca-backdrop {
@@ -170,6 +175,7 @@
 .dca-dot { width: 13px; height: 13px; flex: none; border-radius: 50%; background: #b4bfd1; }
 .dca-dot.is-on { background: #22c55e; }
 .dca-title { display: flex; align-items: center; gap: 9px; font-size: 24px; font-weight: 800; letter-spacing: -0.02em; }
+.dca-asked { margin-top: 8px; font-size: 15px; font-weight: 700; color: var(--dc-call); }
 .dca-sub { margin-top: 4px; font-size: 14px; color: var(--dc-soft); }
 .dca-ask {
     margin-top: 20px; width: 100%; min-height: 76px; padding: 0 20px; border: 0; border-radius: 16px;
@@ -209,5 +215,4 @@
 
 @media (prefers-reduced-motion: reduce) {
     .dc-card, .dca-sheet, .dci-screen, .dci-screen .dc-from .dc-icon { animation: none; }
-    .dcr-wait::after { animation: none; inset: 0; opacity: 0.6; }
 }

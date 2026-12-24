@@ -38,6 +38,8 @@ public class DeptCall {
     public static final String ANSWERED = "ANSWERED";
     public static final String CANCELED = "CANCELED";
     public static final String EXPIRED = "EXPIRED";
+    // 태블릿에서 ✕ — 답장 없이 닫음
+    public static final String CLOSED = "CLOSED";
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -92,4 +94,8 @@ public class DeptCall {
 
     @Column
     private LocalDateTime answeredAt;
+
+    // 호출창을 띄우고 있던 태블릿이 꺼진 시각(답은 아직 — 켜면 다시 뜨고 답할 수 있음). 다시 물어보면 비움.
+    @Column
+    private LocalDateTime lostAt;
 }

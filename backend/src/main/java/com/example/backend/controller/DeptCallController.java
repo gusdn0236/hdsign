@@ -50,7 +50,10 @@ import java.util.function.Supplier;
 @RequiredArgsConstructor
 public class DeptCallController {
 
-    private static final Duration CALL_TTL = Duration.ofHours(2);
+    // 답하거나 ✕ 누를 때까지 태블릿에 계속 떠 있음(2026-12-24 사용자). 30일은 기록 정리 주기와 같은 값.
+    private static final Duration CALL_TTL = Duration.ofDays(30);
+    // 예전(2시간 만료) 때 답 없이 남은 옛 호출이 한꺼번에 되살아나지 않게
+    private static final LocalDateTime KEEP_FROM = LocalDateTime.of(2026, 12, 24, 12, 50);
     private static final Duration ONLINE_WINDOW = Duration.ofSeconds(60);
     private static final Set<String> ANSWERS = Set.of("DONE", "MIN5", "MIN15", "MIN30", "NOT_YET");
 
@@ -66,6 +69,9 @@ public class DeptCallController {
 
     // 태블릿 이름 → 마지막 조회(켜져 있음 표시 + 푸시 주소)
     private final Map<String, Device> devices = new ConcurrentHashMap<>();
+
+    // 호출 id → 태블릿이 그 창을 마지막으로 띄우고 있던 시각(끊기면 '답장 없이 닫혔어요')
+    private final Map<Long, LocalDateTime> shownAt = new ConcurrentHashMap<>();
 
     // 호출 id → 물어본 화면이 마지막으로 답을 조회한 시각
     private final Map<Long, LocalDateTime> requesterSeen = new ConcurrentHashMap<>();
@@ -115,7 +121,7 @@ public class DeptCallController {
         LocalDateTime now = LocalDateTime.now();
         // 같은 지시서·부서로 아직 답 안 온 호출이 있으면 새로 안 만들고 다시 울림
         DeptCall c = callRepository.findFirstByOrderIdAndDeptKeyAndStatusOrderByIdDesc(order.getId(), deptKey, DeptCall.PENDING)
-                .filter(x -> x.getCreatedAt().isAfter(now.minus(CALL_TTL)))
+                .filter(x -> !tooOld(x))
                 .orElse(null);
         boolean again = c != null;
         if (c == null) {
@@ -134,6 +140,7 @@ public class DeptCallController {
                     .build();
         } else {
             c.setRingAt(now);
+            c.setLostAt(null);
             c.setRequester(requester);
             if (pushEndpoint != null) c.setRequesterEndpoint(pushEndpoint);
         }
@@ -154,6 +161,56 @@ public class DeptCallController {
         expireIfOld(c);
         requesterSeen.put(id, LocalDateTime.now());
         return ResponseEntity.ok(view(c, null));
+    }
+
+    // 물어본 화면이 기다리는 호출들을 한 번에 — ?ids=1,2,3 (지워진 것은 빠져서 옴)
+    @GetMapping("/api/public/dept-calls")
+    public ResponseEntity<?> list(@RequestParam List<Long> ids) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        LocalDateTime now = LocalDateTime.now();
+        for (DeptCall c : callRepository.findAllById(ids.stream().distinct().limit(50).toList())) {
+            requesterSeen.put(c.getId(), now);
+            out.add(view(c, null));
+        }
+        return ResponseEntity.ok(out);
+    }
+
+    // 태블릿 ✕ — 답장 없이 닫음. body: { by }
+    @PostMapping("/api/public/dept-calls/{id}/close")
+    public ResponseEntity<?> close(@PathVariable Long id, @RequestBody(required = false) Map<String, Object> body) {
+        DeptCall c = callRepository.findById(id).orElse(null);
+        if (c == null) return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("message", "호출을 찾을 수 없습니다."));
+        if (DeptCall.PENDING.equals(c.getStatus())) {
+            boolean told = c.getLostAt() != null; // 꺼졌을 때 이미 알렸으면 또 안 보냄
+            c.setStatus(DeptCall.CLOSED);
+            c.setAnsweredBy(body == null ? null : str(body.get("by"), 64));
+            c.setAnsweredAt(LocalDateTime.now());
+            c = callRepository.save(c);
+            shownAt.remove(id);
+            if (!told) pushToRequester(c, orderRepository.findById(c.getOrderId()).orElse(null));
+        }
+        return ResponseEntity.ok(view(c, null));
+    }
+
+    // 창을 띄우고 있던 태블릿이 60초 넘게 조용함 = 앱·화면이 꺼짐 → 물어본 쪽에 한 번 알림.
+    // 호출은 살아 있어 태블릿을 켜면 다시 뜨고, 그때 답하면 답도 간다.
+    @Scheduled(fixedDelay = 15_000)
+    public void checkLostWindows() {
+        noticeLostWindows(LocalDateTime.now().minus(ONLINE_WINDOW));
+    }
+
+    void noticeLostWindows(LocalDateTime cut) {
+        for (Map.Entry<Long, LocalDateTime> e : shownAt.entrySet()) {
+            LocalDateTime last = e.getValue();
+            if (!last.isBefore(cut) || !shownAt.remove(e.getKey(), last)) continue;
+            try {
+                if (callRepository.markLost(e.getKey(), LocalDateTime.now()) == 0) continue;
+                DeptCall c = callRepository.findById(e.getKey()).orElse(null);
+                if (c != null) pushToRequester(c, orderRepository.findWithClientById(c.getOrderId()).orElse(null));
+            } catch (Exception ex) {
+                log.warn("호출창 꺼짐 알림 실패 [{}]: {}", e.getKey(), ex.getMessage());
+            }
+        }
     }
 
     // [다시 울리기]
@@ -192,10 +249,11 @@ public class DeptCallController {
         if (name.isEmpty() || name.length() > 64) return ResponseEntity.badRequest().body(Map.of("message", "tablet 이 필요합니다."));
         String ep = endpoint != null && !endpoint.isBlank() && endpoint.length() <= 500 ? endpoint.trim() : null;
         devices.put(name, new Device(ep, LocalDateTime.now()));
-        LocalDateTime after = LocalDateTime.now().minus(CALL_TTL);
+        LocalDateTime now = LocalDateTime.now();
         List<Map<String, Object>> out = new ArrayList<>();
-        for (DeptCall c : callRepository.findByStatusAndCreatedAtAfterOrderByCreatedAtAsc(DeptCall.PENDING, after)) {
+        for (DeptCall c : callRepository.findByStatusAndCreatedAtAfterOrderByCreatedAtAsc(DeptCall.PENDING, cutoff())) {
             if (!tabletsOf(c).contains(name)) continue;
+            shownAt.put(c.getId(), now);
             out.add(view(c, orderRepository.findById(c.getOrderId()).orElse(null)));
         }
         return ResponseEntity.ok(out);
@@ -290,7 +348,8 @@ public class DeptCallController {
         String ep = c.getRequesterEndpoint();
         if (ep == null || CompletionWatch.OFFICE.equals(ep) || !webPushService.isEnabled()) return;
         Map<String, Object> data = new LinkedHashMap<>();
-        data.put("title", c.getDeptLabel() + " · " + answerText(c.getAnswer()));
+        data.put("title", c.getDeptLabel() + " · "
+                + (DeptCall.ANSWERED.equals(c.getStatus()) ? answerText(c.getAnswer()) : "답장 없이 호출창이 닫혔어요"));
         data.put("body", orderText(c, order));
         data.put("url", "/m/worksheets/" + c.getOrderNumber());
         data.put("orderNumber", c.getOrderNumber());
@@ -318,8 +377,17 @@ public class DeptCallController {
         return tabletsOf(c).stream().map(devices::get).anyMatch(d -> d != null && d.lastSeen().isAfter(cut));
     }
 
+    private static LocalDateTime cutoff() {
+        LocalDateTime ttl = LocalDateTime.now().minus(CALL_TTL);
+        return ttl.isBefore(KEEP_FROM) ? KEEP_FROM : ttl;
+    }
+
+    private static boolean tooOld(DeptCall c) {
+        return !c.getCreatedAt().isAfter(cutoff());
+    }
+
     private void expireIfOld(DeptCall c) {
-        if (DeptCall.PENDING.equals(c.getStatus()) && c.getCreatedAt().isBefore(LocalDateTime.now().minus(CALL_TTL))) {
+        if (DeptCall.PENDING.equals(c.getStatus()) && tooOld(c)) {
             c.setStatus(DeptCall.EXPIRED);
             callRepository.save(c);
         }
@@ -349,6 +417,9 @@ public class DeptCallController {
         m.put("answeredBy", c.getAnsweredBy());
         m.put("createdAt", c.getCreatedAt().toString());
         m.put("ringAt", c.getRingAt().toString());
+        // 기기 시계가 틀려도 'n분 전'이 맞게 서버가 셈
+        m.put("askedSecondsAgo", Math.max(0, Duration.between(c.getRingAt(), LocalDateTime.now()).getSeconds()));
+        m.put("lostAt", c.getLostAt() == null ? null : c.getLostAt().toString());
         m.put("answeredAt", c.getAnsweredAt() == null ? null : c.getAnsweredAt().toString());
         if (order != null) {
             m.put("orderText", orderText(c, order));
