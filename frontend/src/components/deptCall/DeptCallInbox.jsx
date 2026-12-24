@@ -85,8 +85,8 @@ export default function DeptCallInbox() {
                 });
                 if (fresh) setRing((n) => n + 1);
                 list.forEach((c) => clearCallNotification(`call-${c.id}`));
-                // 방금 물어본 것부터 — 안 답한 옛 호출이 새 호출을 가리지 않게
-                setCalls([...list].sort((a, b) => String(b.ringAt).localeCompare(String(a.ringAt))));
+                // 선입선출 — 먼저 온 호출이 떠 있고, 답하면 다음 것(2026-12-24 사용자). 서버가 온 순서대로 준다.
+                setCalls(list);
             } catch { /* 다음 차례에 */ }
         };
         poll();
@@ -110,7 +110,7 @@ export default function DeptCallInbox() {
     }, [ring]); // eslint-disable-line react-hooks/exhaustive-deps
     useEffect(() => { if (!hasCall) setRing(0); }, [hasCall]);
 
-    // 보던 창이 새 호출로 바뀌는 순간 엉뚱한 데 답하지 않게 잠깐 버튼 잠금
+    // 답하자마자 다음 호출로 바뀔 때 두 번 눌러 엉뚱한 데 답하지 않게 잠깐 버튼 잠금
     const callId = calls[0]?.id;
     const [settledId, setSettledId] = useState(null);
     useEffect(() => {
@@ -177,7 +177,7 @@ export default function DeptCallInbox() {
             {call && (
                 <div className="dc-backdrop dci-screen" role="alertdialog" aria-modal="true" aria-labelledby="dci-title">
                     <div className="dc-panel is-call">
-                        <div className="dc-from" key={call.ringAt}><CallIcon name="bell" />{call.requester} 호출</div>
+                        <div className="dc-from" key={ring}><CallIcon name="bell" />{call.requester} 호출</div>
                         <div className="dc-big" id="dci-title"><span className="dci-client">{client} 작업</span> <span>혹시 다 됐나요?</span></div>
                         <div className="dc-ago">{askedAgo(call.askedSecondsAgo || 0)}</div>
                         <button type="button" className="dc-x" disabled={busy} onClick={close} aria-label="답장 없이 닫기"><CallIcon name="close" /></button>
