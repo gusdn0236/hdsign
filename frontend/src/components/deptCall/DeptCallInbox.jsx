@@ -5,11 +5,15 @@ import { getPushEndpoint, ensurePrintPushEndpoint, isPushSupported } from '../..
 import { answerDeptCall, askedAgo, clearCallNotification, closeDeptCall, fetchInbox, playDingDong, unlockDingAudio } from '../../utils/deptCall.js';
 import CallIcon from './CallIcon.jsx';
 import WorksheetPicture from './WorksheetPicture.jsx';
+import dingDongUrl from '../../assets/dingdong.mp3';
 import './DeptCall.css';
 
 const BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8080';
 const POLL_MS = 5000;
 const SECOND_DING_MS = 2000;
+
+// 일회용(2026-12-24) — 화면 꺼졌을 때 알림음을 태블릿 설정에서 띵동으로 바꾸려고 받는 버튼. 한 번 누르면 그 태블릿에선 사라짐. 다 받으면 지워도 됨.
+const DING_SAVED_KEY = 'hdsign_ding_downloaded';
 
 const MINUTES = [['MIN5', 5], ['MIN15', 15], ['MIN30', 30]];
 
@@ -28,6 +32,7 @@ export default function DeptCallInbox() {
     const [busy, setBusy] = useState(false);
     const [err, setErr] = useState('');
     const [notifPerm, setNotifPerm] = useState(() => (isPushSupported() ? Notification.permission : 'unsupported'));
+    const [dingSaved, setDingSaved] = useState(() => localStorage.getItem(DING_SAVED_KEY) === '1');
     const ringSeen = useRef(new Map()); // id → ringAt (다시 울리기 감지)
 
     // 담당이 바뀔 수 있으니(목록에서 설정) 가끔 다시 읽음
@@ -174,6 +179,19 @@ export default function DeptCallInbox() {
                 >
                     <CallIcon name="bell" />호출 알림 켜기
                 </button>
+            )}
+            {!dingSaved && notifPerm !== 'default' && !call && (
+                <a
+                    className="dci-perm"
+                    href={dingDongUrl}
+                    download="띵동.mp3"
+                    onClick={() => {
+                        localStorage.setItem(DING_SAVED_KEY, '1');
+                        setTimeout(() => setDingSaved(true), 500); // 다운로드가 시작된 뒤 버튼 제거
+                    }}
+                >
+                    <CallIcon name="bell" />띵동 소리 다운로드
+                </a>
             )}
             {call && (
                 <div className="dc-backdrop dci-screen" role="alertdialog" aria-modal="true" aria-labelledby="dci-title">
