@@ -2761,7 +2761,7 @@ def _create_qr_only_order(client_id: int,
 
 # ── 작업 완료 알림 ──────────────────────────────────────────────────────────
 # 직원이 휴대폰 [작업완료]·QR 로 완료하면 → 몇 초 안에 오른쪽 위 팝업(카톡처럼 잠깐) + 워처 창 '작업 완료' 목록에 쌓기.
-# 누르면 홈페이지 작업현황에서 그 지시서로 바로 이동. 백엔드 /worker-completions/recent 를 가볍게 물어봄.
+# 누르면 지시서 미리보기 → [진행상황 보기]로 홈페이지 작업현황의 그 지시서로 이동. 백엔드 /worker-completions/recent 를 가볍게 물어봄.
 # v2(2026-12-15): 완료 + 완료취소 기록(worker_completion_events) — 번호가 새로 시작해서 기준점 파일도 새로
 _COMPLETION_STATE_FILE = WATCH_DIR / "state" / "completion_event_alert.json"
 _COMPLETION_POLL_SEC = 5
@@ -9898,16 +9898,12 @@ class App(tk.Tk):
                     self._toasts.show(
                         d["worker"], d["company"], lambda d=d: self._open_done(d),
                         f"'{depts}' 완료 — {d['company']}",
-                        kind="watch", sticky=True,
-                        on_preview=(lambda d=d: self._open_preview(d.get("orderNumber"), d.get("company") or ""))
-                        if d.get("orderNumber") else None)
+                        kind="watch", sticky=True)
                     continue
                 self._toasts.show(
                     d["worker"], d["company"], lambda d=d: self._open_done(d),
                     f"'{d['company']}' 완료 취소했습니다" if undo else None,
-                    kind="undo" if undo else "done",
-                    on_preview=(lambda d=d: self._open_preview(d.get("orderNumber"), d.get("company") or ""))
-                    if d.get("orderNumber") else None)
+                    kind="undo" if undo else "done")
 
     # ── 인쇄 요청 ──
 
@@ -10089,7 +10085,8 @@ class App(tk.Tk):
         except Exception:
             pass
 
-    def _open_preview(self, order_number: str | None, company: str = "", rid=None):
+    def _open_preview(self, order_number: str | None, company: str = "", rid=None, done: dict | None = None):
+        """done: 작업 완료 건에서 열었을 때 — [진행상황 보기] 버튼이 붙고, 같은 건을 또 눌러도 접지 않는다."""
         if not order_number:
             return
         w = self._preview_win
@@ -10098,8 +10095,11 @@ class App(tk.Tk):
                 same = w.winfo_exists() and w._order == order_number
             except Exception:
                 same = False
+            if same and done is not None and w._done:
+                self._raise_preview(w)
+                return
             self._close_preview()
-            if same:
+            if same and done is None:
                 return  # 같은 걸 또 누르면 접기
         F = "맑은 고딕"
         bw, bh = _PREVIEW_BOX
@@ -10107,8 +10107,12 @@ class App(tk.Tk):
         w.title(f"미리보기 — {company or order_number}")
         w.configure(bg="#18181b")
         w.resizable(False, False)
-        w.transient(self)
+        # 워처가 최소화돼 있으면 transient 창은 같이 숨어 버림 → 그땐 혼자 뜨는 창으로(팝업 눌렀을 때)
+        shown = self.state() in ("normal", "zoomed")
+        if shown:
+            w.transient(self)
         w._order = order_number
+        w._done = done is not None
         w._rid = rid
         w._hd_not_dialog = True  # 업데이트를 막는 '열린 대화창'으로 안 봄
         try:
@@ -10142,6 +10146,15 @@ class App(tk.Tk):
                 self._close_preview()
                 self._start_print(rid)
             pr.bind("<Button-1>", _go)
+        if done is not None:
+            st = tk.Label(bar, text="진행상황 보기 ›", bg=self.BLUE, fg="white", font=(F, 9, "bold"),
+                          padx=14, pady=5, cursor="hand2")
+            st.pack(side="right", padx=(0, 8))
+
+            def _status(_e=None, d=done):
+                self._close_preview()
+                self._go_work_status(d)
+            st.bind("<Button-1>", _status)
 
         w.bind("<Escape>", lambda _e: self._close_preview())
         w.protocol("WM_DELETE_WINDOW", self._close_preview)
@@ -10153,10 +10166,16 @@ class App(tk.Tk):
             if x + ww > self.winfo_screenwidth():
                 x = max(0, self.winfo_rootx() - ww - 16)
             y = max(0, self.winfo_rooty())
+            if not shown:  # 최소화 중엔 워처 자리가 화면 밖 → 화면 가운데
+                x = max(0, (self.winfo_screenwidth() - ww) // 2)
+                y = max(0, (self.winfo_screenheight() - wh) // 2)
             w.geometry(f"+{x}+{y}")
         except Exception:
             pass
         self._preview_win = w
+        if done is not None:
+            w.update_idletasks()  # 자리 잡고 나서 앞으로(안 그러면 위치가 풀림)
+            self._raise_preview(w)
         token = uuid.uuid4().hex
         w._token = token
 
@@ -10168,6 +10187,16 @@ class App(tk.Tk):
                 ui_log(f"미리보기 실패({order_number}): {e}")
                 _ui_queue.put(("preview_ready", token, None, str(e)))
         threading.Thread(target=_run, daemon=True).start()
+
+    @staticmethod
+    def _raise_preview(w):
+        """다른 창에 가려지지 않게 맨 앞으로(계속 맨 위에 붙어 있진 않음)."""
+        try:
+            w.attributes("-topmost", True)
+            w.lift()
+            w.after(300, lambda: w.winfo_exists() and w.attributes("-topmost", False))
+        except Exception:
+            pass
 
     def _on_preview_ready(self, token, pil, err):
         w = self._preview_win
@@ -10304,9 +10333,16 @@ class App(tk.Tk):
         self._refresh_done()
 
     def _open_done(self, d: dict):
+        """완료 건 누름 → 지시서 미리보기(그 안의 [진행상황 보기]로 홈페이지). 사용자 2026-12-24"""
         d["seen"] = True
         self._save_done()
         self._refresh_done()
+        if d.get("orderNumber"):
+            self._open_preview(d["orderNumber"], d.get("company") or "", done=d)
+        else:
+            self._go_work_status(d)  # 지시서 번호가 없으면 보여줄 그림이 없음
+
+    def _go_work_status(self, d: dict):
         try:
             open_work_status(d.get("orderId"))
         except Exception as e:
@@ -10374,7 +10410,7 @@ class App(tk.Tk):
         is_print = self._list_tab == "print"
         rows = print_rows if is_print else done_rows
         self._list_hint.config(text=("현장·휴대폰 인쇄 요청이 여기 떠요"
-                                     if is_print else "누르면 홈페이지 작업현황에서 그 지시서를 바로 보여줘요."))
+                                     if is_print else "누르면 지시서 미리보기가 열려요."))
         if rows:
             self._done_clear_btn.pack(side="right", pady=(4, 0))
         else:
@@ -10488,11 +10524,6 @@ class App(tk.Tk):
         go = tk.Label(right, text="보기 ›", bg=base_bg, fg=self.BLUE if not seen else self.MUTED,
                       font=(F, 9, "bold"), cursor="hand2")
         go.pack(side="right", padx=(0, 6))
-        pv = None
-        if d.get("orderNumber"):
-            pv = tk.Label(right, text="미리보기", bg=base_bg, fg=self.BLUE if not seen else self.MUTED,
-                          font=(F, 9, "bold"), cursor="hand2")
-            pv.pack(side="right", padx=(0, 8))
 
         col = tk.Frame(row, bg=base_bg)
         col.pack(side="left", fill="x", expand=True)
@@ -10515,7 +10546,7 @@ class App(tk.Tk):
         sep = tk.Frame(self._done_list, bg="#f4f4f5", height=1)
         sep.pack(fill="x")
 
-        paint = [row, av, right, close, go, col, line1, nm, tm, ms] + ([pv] if pv else [])
+        paint = [row, av, right, close, go, col, line1, nm, tm, ms]
 
         def set_bg(c):
             for w in paint:
@@ -10527,10 +10558,8 @@ class App(tk.Tk):
         for w in paint + [bar] + ([tag] if tag else []):
             w.bind("<Enter>", lambda _e: set_bg(hover_bg), add="+")
             w.bind("<Leave>", lambda _e: set_bg(base_bg), add="+")
-            if w is not close and w is not pv:
+            if w is not close:
                 w.bind("<Button-1>", lambda _e, d=d: self._open_done(d))
-        if pv is not None:
-            pv.bind("<Button-1>", lambda _e, d=d: self._open_preview(d.get("orderNumber"), d.get("company") or ""))
 
     def _render_print_record_row(self, d: dict, today: str):
         """인쇄 기록 — '누가(어느 PC) 인쇄했는지'. [다시 인쇄] 는 이 PC 에서 바로 1장 더."""
