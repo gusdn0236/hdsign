@@ -1123,9 +1123,10 @@ def new_fill(body: dict, progress) -> dict:
         # 거래처는 OCR 로 확인 안 함(사용자 2026-11-24: OCR 이 한 글자씩 틀림 — '건화'→'건하'). 사업자번호로 딱 1건만
         # 골랐고, 저장 뒤 이지폼 목록에서 사업자번호가 같은지로 확인한다.
         # 줄 입력 — 첫 줄은 이미 있음, 다음 줄은 마지막 줄 비고 Enter 로
-        _fill_new(_Form(main, form), target, progress)
-        progress("입력한 명세서를 다시 읽어 확인하는 중")
-        after = _strip_tail([norm_row(r) for r in _read_all(form)])
+        with b.base_cells(form):
+            _fill_new(_Form(main, form), target, progress)
+            progress("입력한 명세서를 다시 읽어 확인하는 중")
+            after = _strip_tail([norm_row(r) for r in _read_all(form)])
         if after != target:
             bad = next((i for i in range(max(len(after), len(target)))
                         if i >= len(after) or i >= len(target) or after[i] != target[i]), 0)
@@ -1137,7 +1138,8 @@ def new_fill(body: dict, progress) -> dict:
         if due:
             if date != due:
                 raise Stop(f"발행일이 납기({due})가 아니라 {date or '빈칸'}이라 저장 안 했어요(새 명세서는 버렸어요).")
-            md = b._digits(_Form(main, form).month_day(0))
+            with b.base_cells(form):
+                md = b._digits(_Form(main, form).month_day(0))
             if md and not md.endswith(due[5:7] + due[8:10]) and not md.endswith(str(int(due[5:7])) + due[8:10]):
                 raise Stop(f"첫 줄 월일({md})이 납기({due})와 달라서 저장 안 했어요(새 명세서는 버렸어요).")
         progress("이지폼에 저장하는 중")
@@ -1362,7 +1364,8 @@ def manual_fill(body: dict, progress) -> dict:
             continue
         m, form = found[0]
         main = m["hwnd"]
-        first = _read_all(form)[:1]
+        with b.base_cells(form):
+            first = _read_all(form)[:1]
         if first and any(first[0].get(c) for c in COLS):
             note = "이미 내용이 있는 명세서예요. 이지폼에서 [새로작성]을 눌러주세요."
             continue
@@ -1376,9 +1379,10 @@ def manual_fill(body: dict, progress) -> dict:
     tag = ("주식회사", "#2563eb") if m["biz"] == "corp" else ("개인", "#d97706")
     _lock_on()  # 칸 채우기·저장 동안 화면 가림 + 입력 잠금
     try:
-        _fill_new(_Form(main, form), target, progress)
-        progress("입력한 명세서를 다시 읽어 확인하는 중")
-        after = _strip_tail([norm_row(r) for r in _read_all(form)])
+        with b.base_cells(form):
+            _fill_new(_Form(main, form), target, progress)
+            progress("입력한 명세서를 다시 읽어 확인하는 중")
+            after = _strip_tail([norm_row(r) for r in _read_all(form)])
         if after != target:
             bad = next((i for i in range(max(len(after), len(target)))
                         if i >= len(after) or i >= len(target) or after[i] != target[i]), 0)

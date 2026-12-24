@@ -21,6 +21,7 @@
 """
 from __future__ import annotations
 
+import contextlib
 import csv
 import io
 import logging
@@ -767,6 +768,19 @@ _PULL_COLS = ("item_code", "item", "spec", "qty", "unit_price", "remark")
 _FIT_COLS = ("item_code", "item", "spec", "qty", "unit_price")
 _FIT_TTL = 120
 _FIT: dict = {}  # 표 → (모양, 잰 때, {열: x})
+_BASE_GRIDS: set = set()  # 재지 않고 기준 위치를 쓰는 표(새로작성 중)
+
+
+@contextlib.contextmanager
+def base_cells(form):
+    """새로작성 중인 명세서는 칸을 재지 않고 기준 위치(EF_CELLS) 그대로 — 2026-12-22 재기를 넣은 뒤 새로작성
+    자동입력이 안 된다는 신고(2026-12-24). 새 명세서는 넣은 뒤 다시 읽어 홈페이지와 같을 때만 저장하므로 원래 방식으로 둔다."""
+    grid = next(iter(_kids(form, "TAdvStringGrid")), None)
+    _BASE_GRIDS.add(grid)
+    try:
+        yield
+    finally:
+        _BASE_GRIDS.discard(grid)
 
 
 def _editor_span(grid, x: int, y: int, timeout: float):
@@ -798,6 +812,7 @@ def _fit_cols(grid, base: list) -> "dict | None":
         if not span:
             if end is None:
                 return None
+            logging.warning("이지폼 칸 위치 재기 실패 — %s 칸, 앞 칸 끝 %s, 누른 곳 %s, 잰 칸 %s", col, end, (x, y), out)
             raise Stop("이지폼 표의 칸 위치를 못 재서 멈췄어요. 명세서를 다시 열고 해주세요.")
         out[col] = (span[0] + span[1]) // 2
         end = span[1]
@@ -809,6 +824,8 @@ def grid_cells(grid, force: bool = False) -> list:
     """화면에 보이는 10줄 칸 좌표(표 왼위 기준) [[(x, y) × EF_COLS] × 10] — 가로 위치는 실제 칸에 맞춤."""
     ref = ef.EF_GRID_REF
     base = [[(c[0] - ref[0], c[1] - ref[1]) for c in r] for r in ef.EF_CELLS]
+    if grid in _BASE_GRIDS:
+        return base
     l, t, r, b = _rect(grid)
     shape = (r - l, b - t, bool(_u.GetWindowLongW(grid, -16) & 0x00200000))  # WS_VSCROLL — 줄이 늘어 스크롤바가 생기면 다시 잼
     old = _FIT.get(grid)
@@ -838,7 +855,7 @@ def shifted_row(rows: list) -> int:
 def _read_checked(grid, read) -> list:
     """read() 로 표를 읽고, 칸이 밀린 표시가 있으면 위치를 다시 재서 한 번 더. 그래도면 멈춤(틀린 값을 올리지 않게)."""
     rows = read()
-    if shifted_row(rows):
+    if grid not in _BASE_GRIDS and shifted_row(rows):
         logging.warning("이지폼 읽기 — %d번째 줄 수량=단가, 칸 위치를 다시 재고 한 번 더 읽음", shifted_row(rows))
         _FIT.clear()
         rows = read()

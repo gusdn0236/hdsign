@@ -93,4 +93,22 @@ g = Grid(CASES["아주 좁은 수량"], ROWS)
 g.install()
 p.ctypes = type("C", (), {"windll": type("D", (), {"user32": b._u})})  # 스크롤도 가짜 표로
 check("쓰기 쪽 읽기", got(p._read_all(0))[:len(ROWS)] == ROWS)
+# 새로작성 — 칸을 재지 않고 기준 위치로: 수량·단가 칸에 편집칸이 안 떠도 멈추지 않고, 수량=단가인 줄도 그대로 읽는다
+same = [("갈바", "품목", "H:1", "5000", "5000")]
+Grid(NORMAL, same).install()
+with b.base_cells(0):
+    check("새로작성: 수량=단가 줄 안 멈춤", got(p._read_all(0))[:1] == same)
+g = Grid(NORMAL, [])
+g.install()
+real_click = g.click
+b._click = lambda _g, w, x, y: real_click(_g, w, x, y) if x < 270 else setattr(g, "cell", None)
+g.rows = [("", "", "", "", "")]
+try:
+    p._read_all(0)
+    check("재기는 멈춤(비교용)", False)
+except b.Stop:
+    check("재기는 멈춤(비교용)", True)
+with b.base_cells(0):
+    check("새로작성: 칸이 안 떠도 빈 표로 읽음", not any(any(r) for r in got(p._read_all(0))))
+check("끝나면 다시 재기", not b._BASE_GRIDS)
 raise SystemExit(bad)
