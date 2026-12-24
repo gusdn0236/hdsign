@@ -10,6 +10,7 @@ import com.example.backend.entity.WorkerCompletionEvent;
 import com.example.backend.entity.DeptCall;
 import com.example.backend.repository.DeptCallRepository;
 import com.example.backend.service.CompletionWatchNotifier;
+import com.example.backend.service.QrScanFeed;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -63,6 +64,8 @@ public class PublicWorksheetController {
     private final WorkerCompletionEventRepository workerCompletionEventRepository;
     private final CompletionWatchNotifier completionWatchNotifier;
     private final DeptCallRepository deptCallRepository;
+    private final QrScanFeed qrScanFeed;
+    private final DeptCallController deptCallController;
     private final S3Client s3Client;
 
     @Value("${r2.bucket}")
@@ -451,13 +454,18 @@ public class PublicWorksheetController {
         }
         Order order = orderRepository.findByOrderNumber(orderNumber).orElse(null);
         if (order == null || order.getDeletedAt() != null) {
+            qrScanFeed.record(worker, QrScanFeed.NOT_FOUND, orderNumber, null);
             return ResponseEntity.status(HttpStatus.NOT_FOUND)
                     .body(Map.of("message", "해당 작업지시서를 찾을 수 없습니다."));
         }
         if (order.getStatus() == Order.OrderStatus.COMPLETED) {
+            qrScanFeed.record(worker, QrScanFeed.CLOSED, orderNumber, order);
+            deptCallController.answerByQr(order, worker);
             return ResponseEntity.badRequest()
                     .body(Map.of("message", "이미 마감된 작업입니다."));
         }
+        // QR 로 찍었으면 이 부서로 온 호출에도 '다 됐어요'
+        String qrTold = deptCallController.answerByQr(order, worker);
         // (order, worker) 기준 멱등 — 같은 직원이 또 누르면 무시. 다른 직원의 row 는 그대로.
         var existing = workerCompletionRepository.findByOrder_IdAndWorker(order.getId(), worker);
         if (existing.isEmpty()) {
@@ -474,9 +482,11 @@ public class PublicWorksheetController {
                     ? deptCallRepository.findById(n.longValue())
                             .filter(c -> c.getOrderId().equals(order.getId()))
                             .map(DeptCall::getRequesterEndpoint).orElse(null)
-                    : null;
+                    : qrTold;
             completionWatchNotifier.onCompleted(order, worker, eventId, skipEndpoint);
         }
+        // QR 기계로 찍었으면 같은 부서 책상 태블릿에 "완료 처리됐어요" 창(2026-12-24 사용자)
+        qrScanFeed.record(worker, existing.isEmpty() ? QrScanFeed.DONE : QrScanFeed.AGAIN, orderNumber, order);
         return ResponseEntity.ok(Map.of(
                 "orderNumber", orderNumber,
                 "worker", worker

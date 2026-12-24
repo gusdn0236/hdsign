@@ -297,6 +297,26 @@ public class DeptCallController {
         return ResponseEntity.ok(view(c, null));
     }
 
+    /**
+     * QR 기계로 찍음 = 그 부서로 온 같은 지시서 호출에 '다 됐어요'(2026-12-24 사용자) — 태블릿을 또 누르지 않게.
+     * @return 답이 간 휴대폰 주소(완료 알림까지 보내면 두 번 울려서 뺄 때 씀), 없으면 null
+     */
+    String answerByQr(Order order, String machine) {
+        if (machine == null || !machine.startsWith("QR")) return null;
+        String told = null;
+        try {
+            for (DeptCall c : callRepository.findByOrderIdAndStatus(order.getId(), DeptCall.PENDING)) {
+                if (tooOld(c) || c.getMatchNames() == null
+                        || Arrays.stream(c.getMatchNames().split(",")).map(String::trim).noneMatch(machine::equals)) continue;
+                answer(c.getId(), Map.of("answer", "DONE", "by", machine));
+                if (c.getRequesterEndpoint() != null) told = c.getRequesterEndpoint();
+            }
+        } catch (Exception e) {
+            log.warn("QR → 호출 자동 답 실패 [{}] {}: {}", order.getOrderNumber(), machine, e.getMessage()); // 완료 처리는 계속
+        }
+        return told;
+    }
+
     // ── 내부 ─────────────────────────────────────────────────────────
 
     private void autoWatch(DeptCall c) {

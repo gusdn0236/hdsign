@@ -1,6 +1,6 @@
 // 작업현황 진행도(부서 점) 계산 — 관리자 작업현황(WorkBuilding)과 모바일 [진행상황 보기]가 같이 쓴다.
 // 부서 순서는 층 순서(5→4→3→1층), 맨 오른쪽은 배송팀.
-import { SLOT_TO_WORKERS, QR_MACHINES, DEPT_TABLETS, qrMachineOf, completionMembers, completionLabel, TEST_SLOT, isTestClient } from "./workers.js";
+import { SLOT_TO_WORKERS, QR_MACHINES, DEPT_TABLETS, qrMachineOf, completionMembers, completionLabel, TEST_SLOT, TEST_QR, isTestClient } from "./workers.js";
 
 // slots = 워처 분배함 슬롯 라벨(data/workers.js SLOT_TO_WORKERS 키). 여러 개면 합친 부서(배송팀).
 export const DEPARTMENTS = [
@@ -100,6 +100,7 @@ export function deptMatchNames(deptKey) {
   const d = DEPARTMENTS.find((x) => x.key === deptKey);
   if (!d) return [];
   const machines = [...QR_MACHINES, ...DEPT_TABLETS].filter((m) => d.slots.includes(m.slot)).map((m) => m.name);
+  if (d.slots.includes(TEST_SLOT)) machines.push(TEST_QR);
   return Array.from(new Set([...d.members, ...machines]));
 }
 

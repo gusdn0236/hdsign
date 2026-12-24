@@ -139,7 +139,7 @@
 .dci-perm {
     position: fixed; right: 12px; bottom: 12px; z-index: 4000;
     display: flex; align-items: center; gap: 8px; min-height: 46px; padding: 0 18px;
-    border: 0; border-radius: 99px; text-decoration: none; background: var(--dc-call); color: #fff;
+    border: 0; border-radius: 99px; background: var(--dc-call); color: #fff;
     font-size: 15px; font-weight: 700; box-shadow: 0 8px 20px rgba(29, 78, 216, 0.35);
 }
 
@@ -159,6 +159,12 @@
     display: flex; align-items: center; gap: 8px; padding: 14px 20px; border-radius: 99px; white-space: nowrap;
     background: #1d4ed8; color: #fff; font-size: 16px; font-weight: 700; box-shadow: 0 10px 28px rgba(10, 20, 48, 0.35);
 }
+
+/* ── 태블릿: QR 기계로 찍은 결과(호출 창보다 위, 잠깐 떴다 닫힘) ─────────────── */
+.dc-backdrop.dcq { z-index: 5820; }
+.dcq .dc-panel.is-fail { background: #b91c1c; }
+.dcq .dc-panel.is-again { background: #475569; }
+.dcq .dcr-order b { display: block; font-size: 24px; font-weight: 800; letter-spacing: -0.02em; }
 
 /* ── 점 눌렀을 때 물어보기 / 다 되면 알림받기 ─────────────── */
 .dca-backdrop {

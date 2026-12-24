@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import WorksheetThumbnail from '../../components/common/WorksheetThumbnail.jsx';
 import { ALL_WORKERS, DEPT_TABLETS, matchesWorker, isDoneFor, isDeptTablet } from '../../data/workers.js';
 import { getStoredWorker, setStoredWorker } from '../../data/workerStorage.js';
+import DevTab, { useDevTab } from '../../components/DevTab.jsx';
 import { applyPushMode, getStoredPushMode, isPushSupported } from '../../utils/push.js';
 import { rememberAllListItems } from './pdfPrefetch.js';
 import { fetchCompletedPages, fetchCompletedPage, appendUnique } from '../../utils/completedPages.js';
@@ -187,6 +188,7 @@ export default function WorksheetList() {
         return getStoredMineOffWorker() !== w;
     });
     const [showWorkerModal, setShowWorkerModal] = useState(false);
+    const devTab = useDevTab(showWorkerModal);
     const [workerDraft, setWorkerDraft] = useState('');
     // 지시서 변경 알림 설정 — 'all' | 'mine' | 'off'.
     const [showPushModal, setShowPushModal] = useState(false);
@@ -386,8 +388,12 @@ export default function WorksheetList() {
             if (document.visibilityState === 'visible') fetchList();
         };
         document.addEventListener('visibilitychange', onVisible);
+        // 책상 태블릿 — 같은 부서 QR 기계로 찍으면 목록도 바로 갱신
+        const onQrScan = () => fetchList();
+        window.addEventListener('hd-qr-scan', onQrScan);
         return () => {
             aliveRef.current = false;
+            window.removeEventListener('hd-qr-scan', onQrScan);
             document.removeEventListener('visibilitychange', onVisible);
         };
     }, [fetchList]);
@@ -777,6 +783,8 @@ export default function WorksheetList() {
             )}
 
 
+            {devTab.open && <DevTab onClose={devTab.close} />}
+
             {showWorkerModal && (
                 <div
                     className="ws-dept-modal-backdrop"
@@ -800,7 +808,7 @@ export default function WorksheetList() {
                                     key={name}
                                     type="button"
                                     className={`ws-dept-quick-chip ${workerDraft === name ? 'active' : ''}`}
-                                    onClick={() => setWorkerDraft(name)}
+                                    onClick={() => setWorkerDraft(devTab.tap(name) ? (worker || '') : name)}
                                 >{name}</button>
                             ))}
                         </div>

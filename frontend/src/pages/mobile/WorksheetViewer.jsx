@@ -9,6 +9,7 @@ import 'react-pdf/dist/Page/TextLayer.css';
 import './WorksheetViewer.css';
 import { ALL_WORKERS, DEPT_TABLETS, completedViaQr, isDeptTablet } from '../../data/workers.js';
 import { getStoredWorker, setStoredWorker } from '../../data/workerStorage.js';
+import DevTab, { useDevTab } from '../../components/DevTab.jsx';
 import CompletionConfirmModal from '../../components/common/CompletionConfirmModal.jsx';
 import PrintCopiesPicker from '../../components/common/PrintCopiesPicker.jsx';
 import ViewerProgress from './ViewerProgress.jsx';
@@ -154,6 +155,7 @@ export default function WorksheetViewer() {
     const stageTapTimerRef = useRef(null);
     const [worker, setWorker] = useState(() => getStoredWorker());
     const [showWorkerModal, setShowWorkerModal] = useState(false);
+    const devTab = useDevTab(showWorkerModal);
     const [workerDraft, setWorkerDraft] = useState('');
     const [queued, setQueued] = useState([]);
     const [compressing, setCompressing] = useState(false);
@@ -530,12 +532,14 @@ export default function WorksheetViewer() {
         const onFocus = () => fetchDetail();
         document.addEventListener('visibilitychange', onVisible);
         window.addEventListener('focus', onFocus);
+        window.addEventListener('hd-qr-scan', onFocus); // 책상 태블릿 — QR 기계로 찍힘
 
         return () => {
             alive = false;
             if (refreshTimer) clearTimeout(refreshTimer);
             document.removeEventListener('visibilitychange', onVisible);
             window.removeEventListener('focus', onFocus);
+            window.removeEventListener('hd-qr-scan', onFocus);
         };
     }, [orderNumber]);
 
@@ -1914,6 +1918,8 @@ export default function WorksheetViewer() {
                 </div>
             )}
 
+            {devTab.open && <DevTab onClose={devTab.close} />}
+
             {showWorkerModal && (
                 <div className="wsv-modal-backdrop" onClick={() => worker && setShowWorkerModal(false)}>
                     <div className="wsv-modal" onClick={(e) => e.stopPropagation()}>
@@ -1930,7 +1936,7 @@ export default function WorksheetViewer() {
                                     key={name}
                                     type="button"
                                     className={`wsv-chip ${workerDraft === name ? 'active' : ''}`}
-                                    onClick={() => setWorkerDraft(name)}
+                                    onClick={() => setWorkerDraft(devTab.tap(name) ? (worker || '') : name)}
                                 >{name}</button>
                             ))}
                         </div>

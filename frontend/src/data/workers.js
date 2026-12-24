@@ -111,6 +111,7 @@ export const QR_MACHINES = [
 // 이름은 서버 완료 기록에 그대로 남으니 한번 정하면 바꾸지 말 것.
 // 맨 뒤 '테스트부서'(2026-12-24 사용자) = 호출·완료 알림 시험용 가짜 부서. 사람 없음, 점은 테스트 거래처 지시서에만 뜬다.
 export const TEST_SLOT = '테스트부서';
+export const TEST_QR = 'QR스캐너'; // 펌웨어 SEATS 의 테스트용 기계
 
 export function isTestClient(companyName) {
   return /^테스트[A-Z]?회사\d*$/.test(String(companyName || '').replace(/\s+/g, ''));
@@ -128,6 +129,15 @@ export const DEPT_TABLETS = Object.entries(SLOT_TO_WORKERS)
 // QR 기계 또는 책상 태블릿(부서 자리) — 둘 다 '그 부서 하나'로 완료 처리.
 export function qrMachineOf(name) {
   return QR_MACHINES.find((m) => m.name === name) || DEPT_TABLETS.find((m) => m.name === name) || null;
+}
+
+// 이 책상 태블릿과 한 세트인 QR 기계 이름(2026-12-24 사용자) — 연결 설정 없이 부서(slot)가 같으면 짝.
+// 테스트부서 태블릿은 테스트용 기계와 짝. 기계 없는 부서면 null.
+export function qrMachineForTablet(name) {
+  const t = DEPT_TABLETS.find((m) => m.name === name);
+  if (!t) return null;
+  if (t.slot === TEST_SLOT) return TEST_QR;
+  return QR_MACHINES.find((m) => m.slot === t.slot)?.name || null;
 }
 
 export function isDeptTablet(name) {

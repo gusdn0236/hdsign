@@ -17,6 +17,8 @@ public interface DeptCallRepository extends JpaRepository<DeptCall, Long> {
 
     Optional<DeptCall> findFirstByOrderIdAndDeptKeyAndStatusOrderByIdDesc(Long orderId, String deptKey, String status);
 
+    List<DeptCall> findByOrderIdAndStatus(Long orderId, String status);
+
     // 그 사이 답한 것을 덮지 않게 조건부로 한 칸만 바꾼다. 바뀐 줄 수(0/1).
     @Transactional
     @Modifying
