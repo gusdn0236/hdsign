@@ -88,7 +88,7 @@
 .dci-client { overflow-wrap: anywhere; }
 .dci-screen .dc-from, .dci-screen .dc-big { padding-right: 60px; }
 /* 종은 소리(두 번)와 같이 두 번만 흔들림 */
-.dci-screen .dc-from .dc-icon { transform-origin: 50% 10%; animation: dci-bell 1s ease-in-out 0s 1, dci-bell 1s ease-in-out 5s 1; }
+.dci-screen .dc-from .dc-icon { transform-origin: 50% 10%; animation: dci-bell 1s ease-in-out 0s 1, dci-bell 1s ease-in-out 2s 1; }
 @keyframes dci-bell {
     20%, 60% { transform: rotate(-18deg); }
     40%, 80% { transform: rotate(18deg); }

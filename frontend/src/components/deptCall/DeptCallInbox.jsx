@@ -9,13 +9,13 @@ import './DeptCall.css';
 
 const BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8080';
 const POLL_MS = 5000;
-const SECOND_DING_MS = 5000;
+const SECOND_DING_MS = 2000;
 
 const MINUTES = [['MIN5', 5], ['MIN15', 15], ['MIN30', 30]];
 
 /**
  * 책상 태블릿 — 부서 호출 받기(2026-12-18 사용자). 담당이 '태블릿 도장실' 같은 부서 태블릿일 때만 동작.
- * 화면이 보이는 동안 5초마다 서버에 물어 호출이 오면 띵동 + 큰 카드. 소리는 5초 간격으로 딱 두 번, 카드는 답하거나 ✕ 누를 때까지 그대로(2026-12-24).
+ * 화면이 보이는 동안 5초마다 서버에 물어 호출이 오면 띵동 + 큰 카드. 소리는 2초 간격으로 딱 두 번, 카드는 답하거나 ✕ 누를 때까지 그대로(2026-12-24).
  * 화면 꺼짐 방지(Wake Lock)도 여기서 — 꺼지면 호출을 못 받으니까.
  */
 export default function DeptCallInbox() {
