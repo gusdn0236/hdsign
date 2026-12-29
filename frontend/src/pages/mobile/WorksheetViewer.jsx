@@ -9,6 +9,12 @@ import 'react-pdf/dist/Page/TextLayer.css';
 import './WorksheetViewer.css';
 import { ALL_WORKERS, DEPT_TABLETS, completedViaQr, isDeptTablet } from '../../data/workers.js';
 import { getStoredWorker, setStoredWorker } from '../../data/workerStorage.js';
+import { getAdminMode } from '../../data/adminWorkers.js';
+import { useAuth } from '../../context/AuthContext';
+import { fetchQuoteNote, requestQuote, saveQuoteDrawing } from '../../utils/quoteNotes.js';
+import StatementMenu from './quote/StatementMenu.jsx';
+import StatementSheet from './quote/StatementSheet.jsx';
+import QuotePad from './quote/QuotePad.jsx';
 import DevTab, { useDevTab } from '../../components/DevTab.jsx';
 import CompletionConfirmModal from '../../components/common/CompletionConfirmModal.jsx';
 import PrintCopiesPicker from '../../components/common/PrintCopiesPicker.jsx';
@@ -233,6 +239,71 @@ export default function WorksheetViewer() {
         }
     }), [showPrintToast]);
 
+    // 관리자모드(사용자 2026-12-29) — [작업완료] 대신 [명세서]: 명세서 보기 / 견적 요청 / 손글씨 견적서
+    const [adminMode] = useState(() => getAdminMode(getStoredWorker()));
+    const { token, logout } = useAuth();
+    const [note, setNote] = useState(null);
+    const [noteBusy, setNoteBusy] = useState(false);
+    const [noteToast, setNoteToast] = useState(null); // { text, error? }
+    const [adminLayer, setAdminLayer] = useState(null); // 'statement' | 'pad'
+    const pdfDocRef = useRef(null);
+    const padOpenRef = useRef(false); // 견적서를 쓰는 동안 지시서를 새로 받지 않게(그리던 종이가 바뀌면 안 됨)
+    useEffect(() => { padOpenRef.current = adminLayer === 'pad'; }, [adminLayer]);
+    const noteFailed = useCallback((err) => {
+        if (err.expired) logout();
+        setNoteToast({ text: err.message, error: true });
+        // logout 은 렌더마다 새 함수라 뺀다
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+    useEffect(() => {
+        setNote(null);
+        if (!adminMode || !token) return undefined;
+        let alive = true;
+        fetchQuoteNote(token, orderNumber).then((n) => alive && setNote(n)).catch((err) => alive && noteFailed(err));
+        return () => { alive = false; };
+    }, [adminMode, token, orderNumber, noteFailed]);
+    useEffect(() => {
+        if (!noteToast || noteToast.error) return undefined;
+        const t = setTimeout(() => setNoteToast(null), 3500);
+        return () => clearTimeout(t);
+    }, [noteToast]);
+    // 로그인 전이면 로그인부터. 열 때는 늘 최신 상태를 다시 받는다(그새 다른 사람이 쓴 견적서 위에 덮지 않게).
+    const withNote = async (action) => {
+        if (!token) {
+            navigate('/m/login', { replace: true, state: { to: `/m/worksheets/${encodeURIComponent(orderNumber)}` } });
+            return;
+        }
+        if (noteBusy) return;
+        setNoteBusy(true);
+        setNoteToast(null);
+        try {
+            await action(await fetchQuoteNote(token, orderNumber));
+        } catch (err) {
+            noteFailed(err);
+        } finally {
+            setNoteBusy(false);
+        }
+    };
+    const openStatement = () => withNote((n) => {
+        setNote(n);
+        if (n.state === 'draft' || n.state === 'done') setAdminLayer('statement');
+        else setNoteToast({ text: '아직 홈페이지에 명세서가 없어요' });
+    });
+    const toggleQuoteRequest = () => withNote(async () => {
+        const on = !note?.quoteRequested;
+        setNote(await requestQuote(token, orderNumber, on, worker));
+        setNoteToast({ text: on ? '견적을 요청했어요 · 지시서 카드에 빨간 느낌표가 떠요' : '견적 요청을 취소했어요' });
+    });
+    const openPad = () => withNote((n) => {
+        setNote(n);
+        if (pdfDocRef.current) setAdminLayer('pad');
+        else setNoteToast({ text: '지시서가 다 열린 다음에 눌러 주세요' });
+    });
+    const saveQuote = async ({ images, drawing }) => {
+        setNote(await saveQuoteDrawing(token, orderNumber, { images, drawing, by: worker }));
+        setNoteToast({ text: '견적서를 저장했어요' });
+    };
+
     const requestPdfQualityForScale = useCallback((scale) => {
         const nextScale = getPdfQualityScale(scale);
         setHighQualityRender(true);
@@ -391,7 +462,7 @@ export default function WorksheetViewer() {
         if (!photoMenuOpen) return undefined;
         const onDown = (e) => {
             const t = e.target;
-            if (t instanceof Element && t.closest('.wsv-photo-menu-wrap')) return;
+            if (t instanceof Element && t.closest('.wsv-photo-menu-wrap:not(.wsv-stmt-wrap)')) return;
             setPhotoMenuOpen(false);
             photoMenuDismissRef.current = true;
             // 지시서가 아닌 곳(상단바 등)을 눌러 닫았으면 표시가 남지 않게 잠시 뒤 풀어 준다.
@@ -500,6 +571,7 @@ export default function WorksheetViewer() {
         const canOpenFromCache = !!cachedDetail?.worksheetPdfUrl;
 
         const fetchDetail = async ({ initial = false } = {}) => {
+            if (padOpenRef.current) return;
             if (initial && !hadCachedDetail) setLoadingDetail(true);
             try {
                 const res = await fetch(
@@ -511,7 +583,7 @@ export default function WorksheetViewer() {
                     throw new Error(body.message || '지시서 정보를 가져오지 못했습니다.');
                 }
                 const data = await res.json();
-                if (!aliveCheck()) return;
+                if (!aliveCheck() || padOpenRef.current) return;
                 rememberDetail(orderNumber, data);
                 setDetail(data);
                 setDetailError('');
@@ -599,6 +671,7 @@ export default function WorksheetViewer() {
         setPageRatio(DEFAULT_PAGE_RATIO);
         setPdfReady(false);
         setPdfError('');
+        pdfDocRef.current = null;
         setPdfViewKey((key) => key + 1);
         setRenderAttempt(0);
         setPageRotation(0);
@@ -671,7 +744,9 @@ export default function WorksheetViewer() {
         return Math.max(minDpr, ideal * factor);
     }, [highQualityRender, pageRatio, pageWidth, qualityScale, renderAttempt]);
 
-    const onDocLoad = useCallback(({ numPages: n }) => {
+    const onDocLoad = useCallback((pdf) => {
+        const { numPages: n } = pdf;
+        pdfDocRef.current = pdf;
         setNumPages(n);
         setCurrentPage((page) => Math.min(Math.max(1, page), n || 1));
         setPdfError('');
@@ -969,7 +1044,7 @@ export default function WorksheetViewer() {
         }
         // 업로드 직후 작업완료 흐름 — 따로 다시 [작업완료] 누르지 않아도 한 번에 끝나도록.
         // 본인이 이미 완료했거나 직원 미설정이거나 이미 마감된(완료작업건) 건이면 묻지 않는다.
-        if (!completedByMe && !completedByQr && worker && !isArchived) {
+        if (!adminMode && !completedByMe && !completedByQr && worker && !isArchived) {
             setCompleteConfirmKind('upload');
         }
     };
@@ -1116,7 +1191,7 @@ export default function WorksheetViewer() {
     const hasProgress = !!detail && !isArchived && stepsOf(detail).length > 0;
 
     return (
-        <div className={`wsv-page${hasProgress ? ' wsv-has-progress' : ''}${kioskMode ? ' wsv-kiosk' : ''}${tabletOrient ? ' wsv-tablet' : ''}${landLayout ? ' wsv-land' : ''}`}>
+        <div className={`wsv-page${hasProgress ? ' wsv-has-progress' : ''}${kioskMode ? ' wsv-kiosk' : ''}${tabletOrient ? ' wsv-tablet' : ''}${landLayout ? ' wsv-land' : ''}${adminMode ? ' wsv-admin' : ''}`}>
             <header className={`wsv-topbar${chromeVisible ? '' : ' wsv-topbar-hidden'}`}>
                 {/* Link + onClick 조합:
                     - PWA standalone 에서 평범한 <a href> 는 외부 사파리로 빠져나가는 케이스가
@@ -1528,7 +1603,16 @@ export default function WorksheetViewer() {
                         </span>
                     </button>
                 </div>
-                {isArchived ? (
+                {adminMode ? (
+                    <StatementMenu
+                        note={note}
+                        busy={noteBusy}
+                        dismissRef={photoMenuDismissRef}
+                        onView={openStatement}
+                        onRequest={toggleQuoteRequest}
+                        onWrite={openPad}
+                    />
+                ) : isArchived ? (
                     <div className="wsv-action-btn wsv-action-completed" aria-disabled="true" title="발주관리에서 작업완료로 이동된 마감 작업입니다.">
                         <span className="wsv-action-icon" aria-hidden="true">
                             <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -1579,6 +1663,39 @@ export default function WorksheetViewer() {
                     </button>
                 )}
             </div>
+            {noteToast && (
+                <div className={`wsv-toast${noteToast.error ? ' error' : ''}`} role="status" onClick={() => setNoteToast(null)}>
+                    <div>{noteToast.text}</div>
+                    {noteToast.error && (
+                        <div style={{ marginTop: 8 }} onClick={(e) => e.stopPropagation()}>
+                            <FailCopyButton title="모바일 명세서·견적 실패" msg={`${orderNumber} · ${noteToast.text}`} />
+                            <div style={{ marginTop: 4, fontSize: 12, opacity: 0.85 }}>{FAIL_COPY_GUIDE}</div>
+                        </div>
+                    )}
+                </div>
+            )}
+            {adminLayer === 'statement' && note && (
+                <StatementSheet
+                    token={token}
+                    orderId={note.orderId}
+                    company={detail?.companyName || orderNumber}
+                    onClose={() => setAdminLayer(null)}
+                    onExpired={() => { setAdminLayer(null); noteFailed({ expired: true, message: '관리자 로그인 시간이 끝났어요.' }); }}
+                />
+            )}
+            {adminLayer === 'pad' && note && pdfDocRef.current && (
+                <QuotePad
+                    pdfDoc={pdfDocRef.current}
+                    orderNumber={orderNumber}
+                    company={detail?.companyName || orderNumber}
+                    savedDrawing={note.drawing}
+                    savedAt={note.quoteWrittenAt}
+                    startRot={extraRotation}
+                    canRotate={!tabletOrient}
+                    onSave={saveQuote}
+                    onClose={() => setAdminLayer(null)}
+                />
+            )}
             {completeError && <div className="wsv-toast error">{completeError}</div>}
             <PrintCopiesPicker
                 open={printPickerOpen}

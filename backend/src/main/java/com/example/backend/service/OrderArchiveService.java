@@ -26,6 +26,7 @@ public class OrderArchiveService {
 
     private final OrderRepository orderRepository;
     private final S3Client s3Client;
+    private final com.example.backend.repository.QuoteNoteRepository quoteNoteRepository;
 
     @Value("${r2.bucket}")
     private String bucket;
@@ -39,6 +40,7 @@ public class OrderArchiveService {
     @Transactional
     public void hardDeleteOrder(Order order) {
         purgeR2Files(order);                        // 반드시 행 삭제 전에 — 키 추출이 order/files 에서 됨
+        quoteNoteRepository.deleteByOrderId(order.getId());
         orderRepository.delete(order);
         log.info("[Purge] order {} hard-deleted — R2 files removed, row removed", order.getOrderNumber());
     }
@@ -53,16 +55,18 @@ public class OrderArchiveService {
         addKey(keys, order.getWorksheetOriginalPdfUrl());
         addKey(keys, order.getWorksheetThumbnailUrl());
         addKey(keys, order.getWorksheetObjectsUrl()); // 치수 오버레이 지오메트리 JSON(R2) — 누락 시 고아로 남던 것
-        // 명세서 참고사진(orders/{주문번호}/estimate-ref/) — DB 에 키 목록이 없으니 접두어로 찾아 지운다.
-        try {
-            String prefix = "orders/" + order.getOrderNumber() + "/estimate-ref/";
-            for (software.amazon.awssdk.services.s3.model.S3Object o : s3Client.listObjectsV2Paginator(
-                    software.amazon.awssdk.services.s3.model.ListObjectsV2Request.builder()
-                            .bucket(bucket).prefix(prefix).build()).contents()) {
-                if (!keys.contains(o.key())) keys.add(o.key());
+        // 명세서 참고사진(estimate-ref/)·손글씨 견적서(quote-note/) — 접두어로 찾아 지운다.
+        for (String folder : List.of("estimate-ref", "quote-note")) {
+            try {
+                String prefix = "orders/" + order.getOrderNumber() + "/" + folder + "/";
+                for (software.amazon.awssdk.services.s3.model.S3Object o : s3Client.listObjectsV2Paginator(
+                        software.amazon.awssdk.services.s3.model.ListObjectsV2Request.builder()
+                                .bucket(bucket).prefix(prefix).build()).contents()) {
+                    if (!keys.contains(o.key())) keys.add(o.key());
+                }
+            } catch (Exception ignored) {
+                // best-effort
             }
-        } catch (Exception ignored) {
-            // best-effort
         }
         for (String key : keys) {
             try {

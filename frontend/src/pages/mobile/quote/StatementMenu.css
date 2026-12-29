@@ -1,0 +1,18 @@
+.wsv-stmt-item { height: auto; min-height: 48px; padding-block: 8px; }
+.wsv-stmt-item span { display: grid; gap: 2px; min-width: 0; }
+.wsv-stmt-item small { font-size: 12px; font-weight: 500; color: #a1a1aa; word-break: keep-all; }
+.wsv-stmt-btn.is-open { background: #d4d4d8; }
+.wsv-stmt-btn.is-open .wsv-caret { transform: rotate(180deg); }
+.wsv-stmt-alert {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: #dc2626;
+    color: #fff;
+    font-size: 14px;
+    font-weight: 800;
+    line-height: 20px;
+    text-align: center;
+}
+/* 태블릿 가로 — 사진·명세서·목록으로를 한 줄씩 */
+.wsv-land.wsv-tablet.wsv-admin .wsv-action-back { grid-column: 1 / -1; }

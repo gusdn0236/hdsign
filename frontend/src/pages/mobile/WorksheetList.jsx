@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { FailCopyButton } from '../../components/common/FailCopy';
 import WorksheetThumbnail from '../../components/common/WorksheetThumbnail.jsx';
 import { ALL_WORKERS, DEPT_TABLETS, matchesWorker, isDoneFor, isDeptTablet } from '../../data/workers.js';
 import { getStoredWorker, setStoredWorker } from '../../data/workerStorage.js';
 import { getAdminMode, isAdminWorker, setAdminMode } from '../../data/adminWorkers.js';
+import { useAuth } from '../../context/AuthContext';
+import { cardLook, fetchCards } from '../../utils/quoteNotes.js';
 import { startAtTop } from '../../utils/startAtTop.js';
 import AdminPasscode from '../../components/adminGate/AdminGate.jsx';
 import DevTab, { useDevTab } from '../../components/DevTab.jsx';
@@ -19,6 +22,7 @@ const BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8080';
 let worksheetListSnapshot = {
     items: null,
     completedItems: null,
+    cards: {}, // 관리자모드 카드 색(주문번호 → 명세서·견적 상태)
     // 완료 목록은 30일씩 — 펼친 페이지 수/더 있음 여부도 화면 복귀 시 유지.
     donePages: 1,
     doneHasMore: false,
@@ -196,6 +200,11 @@ export default function WorksheetList() {
     const navigate = useNavigate();
     // 관리자모드 — 관리자 담당자만. 켜면 모든 지시서가 보이고 '내 지시서만 보기' 자리에 [매출분석]
     const [adminMode, setAdminModeOn] = useState(() => getAdminMode(getStoredWorker()));
+    // 관리자모드의 카드 = 발주관리 명세서 카드와 같은 색·표시. 목록을 새로 받을 때마다 같이 새로 받는다.
+    const { token, loading: authLoading, logout } = useAuth();
+    const [cards, setCards] = useState(() => worksheetListSnapshot.cards);
+    const [cardsError, setCardsError] = useState('');
+    const goLogin = () => { rememberWorksheetListView(); navigate('/m/login'); };
     const switchAdminMode = (name) => { setAdminMode(name); setAdminModeOn(!!name); };
     const [workerDraft, setWorkerDraft] = useState('');
     // 지시서 변경 알림 설정 — 'all' | 'mine' | 'off'.
@@ -375,6 +384,24 @@ export default function WorksheetList() {
         return () => io.disconnect();
     });
 
+    useEffect(() => {
+        if (!adminMode || !token) return undefined;
+        let alive = true;
+        fetchCards(token, donePages).then((next) => {
+            worksheetListSnapshot = { ...worksheetListSnapshot, cards: next };
+            if (!alive) return;
+            setCards(next);
+            setCardsError('');
+        }).catch((err) => {
+            if (!alive) return;
+            if (err.expired) logout();
+            else setCardsError(err.message);
+        });
+        return () => { alive = false; };
+        // logout 은 렌더마다 새 함수라 뺀다
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [adminMode, token, donePages, lastSyncedAt]);
+
     // 캐시버스터(_v) 가 URL 에 남아 있으면 한 번 들어온 뒤 깨끗하게 제거.
     useEffect(() => {
         if (window.location.search.includes('_v=')) {
@@ -499,7 +526,8 @@ export default function WorksheetList() {
         });
         // 같은 납기 안에서는 내가 완료 안 한 것 먼저, 완료(리본 붙은 것)는 아래로(2026-12-16 사용자).
         // 완료 여부는 사람마다 다름 — 본인 [작업완료] 또는 QR 기계로 끝난 것. 그 안 순서는 원래대로.
-        map.forEach((list, k) => {
+        // 관리자모드는 작업완료와 상관없이 원래 순서.
+        if (!adminMode) map.forEach((list, k) => {
             const undone = list.filter((it) => !isDoneFor(it.workerCompletions, myWorker));
             const done = list.filter((it) => isDoneFor(it.workerCompletions, myWorker));
             map.set(k, [...undone, ...done]);
@@ -510,7 +538,7 @@ export default function WorksheetList() {
             if (b === 'none') return -1;
             return a.localeCompare(b);
         });
-    }, [filtered, sortMode, myWorker]);
+    }, [filtered, sortMode, myWorker, adminMode]);
 
     // 뷰어로 진입 시 좌·우 스와이프 네비게이션에 쓸 형제 orderNumber 배열.
     // 현재 화면에 보이는 그룹 순서대로 평탄화 — 사용자가 보는 순서 그대로 다음/이전.
@@ -728,6 +756,19 @@ export default function WorksheetList() {
                 </div>
             </div>
 
+            {adminMode && !authLoading && !token && (
+                <div className="ws-admin-note">
+                    <span>로그인하면 명세서 상태와 견적 요청이 보여요.</span>
+                    <button type="button" className="ws-dept-chip-btn ws-admin-btn" onClick={goLogin}>관리자 로그인</button>
+                </div>
+            )}
+            {adminMode && token && cardsError && (
+                <div className="ws-admin-note" role="alert">
+                    <span>명세서 상태를 불러오지 못했어요. {cardsError}</span>
+                    <FailCopyButton title="모바일 명세서 상태 불러오기 실패" msg={cardsError} />
+                </div>
+            )}
+
             {loading && <div className="ws-empty">불러오는 중…</div>}
             {!loading && error && <div className="ws-empty error">{error}</div>}
             {!loading && !error && filtered.length === 0 && (
@@ -765,29 +806,46 @@ export default function WorksheetList() {
                         <div className="ws-grid">
                             {list.map((it) => {
                                 const completedByMe = isDoneFor(it.workerCompletions, myWorker);
+                                const look = adminMode ? cardLook(token ? cards[it.orderNumber] : null) : null;
                                 return (
                                     <Link
                                         key={it.orderNumber}
                                         to={`/m/worksheets/${encodeURIComponent(it.orderNumber)}`}
                                         state={{ siblings: siblingOrderNumbers }}
-                                        className="ws-grid-card"
+                                        className={`ws-grid-card${look ? ` ws-stmt ws-stmt--${look.tone}` : ''}`}
                                         onPointerDown={() => {
                                             rememberWorksheetListView();
                                             preloadWorksheetViewerChunk(true);
                                         }}
                                         onClick={() => rememberWorksheetListView()}
                                     >
+                                        {look?.alert && (
+                                            <span className={`ws-stmt-mark ws-stmt-mark--alert${look.done ? ' is-beside' : ''}`} role="img" aria-label="확인필요">
+                                                <svg viewBox="0 0 24 24" aria-hidden="true">
+                                                    <path d="M12 5v9" fill="none" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" />
+                                                    <circle cx="12" cy="19" r="1.9" fill="currentColor" />
+                                                </svg>
+                                            </span>
+                                        )}
+                                        {look?.done && (
+                                            <span className="ws-stmt-mark" role="img" aria-label="명세서 완료">
+                                                <svg viewBox="0 0 24 24" aria-hidden="true">
+                                                    <path d="M6 12.5l4 4 8-9" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+                                                </svg>
+                                            </span>
+                                        )}
                                         <WorksheetThumbnail
                                             pdfUrl={it.worksheetPdfUrl}
                                             thumbnailUrl={it.worksheetThumbnailUrl}
-                                            completed={isCompletedMode || completedByMe}
+                                            completed={!adminMode && (isCompletedMode || completedByMe)}
                                             evidenceCount={it.evidenceCount || 0}
                                         />
                                         <div className="ws-thumb-meta">
                                             <div className="ws-thumb-company">
                                                 {it.companyName || '거래처 미상'}
                                             </div>
-                                            {isCompletedMode && it.deletedAt && (
+                                            {look?.text && <div className="ws-stmt-text">{look.text}</div>}
+                                            {isCompletedMode && !adminMode && it.deletedAt && (
                                                 <div className="ws-thumb-sub">
                                                     <span className="ws-thumb-completed-rel">
                                                         {formatCompletedRelative(it.deletedAt)} 완료
@@ -823,7 +881,7 @@ export default function WorksheetList() {
             {askAdmin && (
                 <AdminPasscode
                     onClose={() => setAskAdmin(false)}
-                    onOk={() => { setAskAdmin(false); switchAdminMode(myWorker); startAtTop(); }}
+                    onOk={() => { setAskAdmin(false); switchAdminMode(myWorker); if (token) startAtTop(); else goLogin(); }}
                 />
             )}
             {showWorkerModal && (

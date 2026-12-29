@@ -871,3 +871,45 @@
 .ws-land .ws-admin-menu { gap: 8px; align-self: center; justify-content: flex-end; }
 .ws-admin-btn { background: #0f766e; border-color: #0f766e; } /* 크기·모양은 옆의 담당·푸시알림 칩(.ws-dept-chip-btn)과 같다 */
 .ws-admin-btn:active { background: #115e59; }
+
+/* 관리자모드 카드 — 색·표시는 발주관리 명세서 카드(OrderAdmin.css .oc2-st-*)와 같다 */
+.ws-grid:has(.ws-stmt) { gap: 12px 10px; }
+.ws-stmt { position: relative; padding: 5px 5px 9px; border: 1px solid #e4e4e7; border-radius: 12px; background: #fff; }
+.ws-stmt--done { background: #e6f6ec; border-color: #b6e2c6; }
+.ws-stmt--draft { background: #fffbea; border-color: #f2e2b3; }
+.ws-stmt--quote { background: #fdeaea; border-color: #f2b8b8; }
+.ws-stmt-mark {
+    position: absolute;
+    top: -7px;
+    right: -5px;
+    z-index: 5;
+    display: grid;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    background: #16a34a;
+    color: #fff;
+    box-shadow: 0 0 0 2.5px #fff, 0 3px 8px rgba(0, 0, 0, 0.22);
+    pointer-events: none;
+}
+.ws-stmt-mark svg { width: 14px; height: 14px; }
+.ws-stmt-mark--alert { background: #dc2626; }
+.ws-stmt-mark--alert.is-beside { right: 25px; }
+.ws-stmt-text { font-size: 12px; font-weight: 700; line-height: 1.35; text-align: center; word-break: keep-all; color: #52525b; }
+.ws-stmt--quote .ws-stmt-text { color: #b91c1c; }
+.ws-admin-note {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 14px;
+    padding: 12px 14px;
+    border: 1px solid #e4e4e7;
+    border-radius: 12px;
+    background: #fff;
+    font-size: 14px;
+    font-weight: 600;
+    color: #3f3f46;
+}
