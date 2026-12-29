@@ -97,10 +97,16 @@
 .sa-main button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; min-height: 44px; }
 .sa-main button:focus-visible, .sa-main input:focus-visible, .sa-main tr:focus-visible, .sa-main a:focus-visible { outline: 3px solid rgba(0, 146, 151, 0.45); outline-offset: 2px; }
 .sa-main p { margin: 0; }
-.sa-main h1 { margin: 52px 0 30px; font-size: clamp(30px, 4.2vw, 48px); line-height: 1.16; letter-spacing: -0.035em; font-weight: 700; color: var(--ink); text-wrap: balance; }
+.sa-main h1 { margin: 30px 0 26px; font-size: clamp(30px, 4.2vw, 48px); line-height: 1.16; letter-spacing: -0.035em; font-weight: 700; color: var(--ink); text-wrap: balance; }
 .sa-main h1 span { color: var(--sub); }
+.sa-main h2 small { margin-left: 2px; font-size: 18px; font-weight: 500; color: var(--sub); }
 .sa-main h2 { margin: 0; font-size: 24px; line-height: 1.3; letter-spacing: -0.025em; font-weight: 700; color: var(--ink); }
 .sa-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; }
+/* 위 줄은 스크롤해도 따라온다 — 탭·돌아가기·달 바꾸기를 늘 누를 수 있게 */
+.sa-main > .sa-top { position: sticky; top: 0; z-index: 20; margin: 0 -20px; padding: 12px 20px; background: rgba(245, 245, 247, 0.94); }
+.sa-main .sa-back { min-height: 50px; padding: 0 24px 0 18px; border-radius: 30px; background: var(--ink); color: #fff; font-size: 17px; font-weight: 600; }
+.sa-main .sa-back:hover { background: #3a3a3d; }
+.sa-back span { margin-right: 4px; font-size: 22px; line-height: 1; }
 .sa-tabs { display: flex; padding: 4px; border-radius: 30px; background: #e6e6ea; }
 .sa-main .sa-tabs button { min-height: 42px; padding: 0 22px; border-radius: 30px; font-size: 16px; font-weight: 600; color: var(--sub); transition: background 0.2s, color 0.2s; }
 .sa-main .sa-tabs button[aria-selected='true'] { background: #fff; color: var(--ink); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12); }
@@ -118,12 +124,17 @@
 .sa-tile { padding: 34px 36px; border-radius: 28px; background: #fff; }
 .sa-tile + .sa-tile { margin-top: 20px; }
 .sa-two { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr); gap: 20px; align-items: start; }
-.sa-two.even { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); }
+.sa-two.half { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); margin-top: 20px; }
+.sa-two.items { grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); }
+.sa-two.one { grid-template-columns: minmax(0, 1fr); }
+.sa-two > .sa-tile { margin-top: 0; }
+.sa-under { margin-top: 20px; }
 
 /* 한눈에 */
 .sa-figs { display: flex; flex-wrap: wrap; gap: 18px 56px; padding-top: 26px; padding-bottom: 26px; }
 .sa-figs span { display: block; font-size: 15px; color: var(--sub); }
 .sa-figs b { font-size: 26px; font-weight: 700; letter-spacing: -0.03em; }
+.sa-main .sa-figs p { flex: 1 1 100%; color: var(--sub); font-size: 16px; }
 .sa-cal-row { margin-top: 20px; align-items: stretch; }
 .sa-cal-row .sa-tile { margin: 0; }
 .sa-cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)) 5em; gap: 6px; }
@@ -136,17 +147,22 @@
 .sa-main .sa-cal .d.today { box-shadow: inset 0 0 0 2px var(--ink); }
 .sa-cal .w { align-self: center; text-align: right; }
 .sa-cal b.w { font-size: 16px; font-weight: 600; color: var(--sub); white-space: nowrap; }
-.sa-main .sa-mon { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: baseline; width: 100%; padding: 9px 0; text-align: left; font-size: 16px; }
-.sa-mon small { margin-left: 6px; font-size: 14px; color: var(--sub); }
-.sa-mon b { font-size: 18px; font-weight: 600; letter-spacing: -0.02em; }
+/* 두 타일은 늘 같은 높이 — 한쪽이 길어지면 달력 칸·달 줄이 나눠 늘어난다 */
+.sa-days, .sa-months { display: flex; flex-direction: column; }
+.sa-days .sa-cal { flex: 1; grid-template-rows: auto; grid-auto-rows: minmax(74px, 1fr); }
+.sa-months h2 small { margin-left: 6px; font-size: 14px; font-weight: 400; letter-spacing: 0; color: var(--sub); }
+.sa-months .list { flex: 1; display: flex; flex-direction: column; margin-top: 14px; }
+.sa-main .sa-mon { flex: 1 1 26px; max-height: 46px; min-height: 26px; display: grid; grid-template-columns: 2.6em minmax(0, 1fr) 4.4em; gap: 10px; align-items: center; width: 100%; padding: 0; text-align: left; font-size: 15.5px; line-height: 1.2; }
+.sa-mon b { font-weight: 600; letter-spacing: -0.02em; text-align: right; white-space: nowrap; }
 .sa-mon.on > :first-child, .sa-mon.on b { font-weight: 700; }
-.sa-mon .t { position: relative; grid-column: 1 / -1; height: 10px; }
+.sa-main .sa-mon:hover > :first-child { color: #00757a; }
+.sa-mon .t { position: relative; height: 10px; }
 .sa-mon .t i { position: absolute; inset: 0 auto 0 0; border-radius: 5px; background: #c7c7cc; }
 .sa-mon.on .t i { background: var(--teal); }
 .sa-mon .t i.guess, .sa-mon.on .t i.guess { background: #c4e6e6; }
 
-.sa-main .sa-year-h { margin-top: 34px; padding-top: 28px; border-top: 1px solid #ececef; }
-.sa-main .sa-year { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin-top: 14px; }
+.sa-main .sa-year-h { margin-top: 20px; padding-top: 22px; border-top: 1px solid #ececef; }
+.sa-main .sa-year { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin-top: 10px; }
 .sa-year small { margin-left: 4px; font-size: 14px; color: var(--sub); }
 .sa-year b { font-size: 19px; font-weight: 700; letter-spacing: -0.02em; white-space: nowrap; }
 
@@ -167,13 +183,12 @@
 .sa-main a.sa-lk:hover, .sa-main button.sa-lk:hover { text-decoration: underline; text-underline-offset: 3px; }
 
 /* 막대 줄 */
-.sa-main .sa-bar { display: grid; grid-template-columns: 8.4em minmax(0, 1fr) 5em 3em; gap: 12px; align-items: center; min-height: 46px; width: 100%; padding: 0; text-align: left; font-size: 16px; }
+.sa-main .sa-bar { display: grid; grid-template-columns: 8em minmax(0, 1fr) 4.4em 2.6em; gap: 10px; align-items: center; min-height: 42px; width: 100%; padding: 0; text-align: left; font-size: 16px; }
 .sa-bar > :first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
 .sa-bar > b { text-align: right; font-weight: 600; white-space: nowrap; }
 .sa-bar > small { text-align: right; font-size: 15px; color: var(--sub); }
 .sa-bar i { display: block; height: 8px; min-width: 4px; border-radius: 4px; background: var(--teal); }
 .sa-bar i.n { background: var(--down); }
-.sa-main .sa-bar.on > :first-child { color: #00757a; font-weight: 700; }
 
 /* 표 */
 .sa-scroll { overflow-x: auto; }
@@ -189,6 +204,16 @@ p + .sa-scroll { margin-top: 18px; }
 .sa-main tr[tabindex]:hover, .sa-main tr.on { background: #f5f5f7; }
 .sa-name { display: inline-block; max-width: 13em; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; font-weight: 600; }
 
+.sa-main .sa-bills td.cut { width: 100%; max-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.sa-two .sa-bills .sa-name { max-width: 6.5em; }
+.sa-two .sa-bills td, .sa-two .sa-bills th { padding-left: 7px; padding-right: 7px; font-size: 15px; }
+.sa-main .sa-clients .bar { width: 40%; }
+.sa-clients .bar i { display: block; height: 8px; border-radius: 4px; background: var(--teal); }
+.sa-clients b { font-weight: 600; }
+
+/* 누르면 열린다는 표시 */
+.sa-row strong::after, .sa-bar > span:first-child::after, .sa-pairs strong::after, .sa-clients .sa-name::after { content: ' ›'; color: #a1a1a6; font-weight: 500; }
+
 .sa-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
 .sa-main .sa-chips button { border-radius: 24px; padding: 0 18px; font-size: 15px; font-weight: 600; background: #e6e6ea; }
 .sa-main .sa-chips button[aria-pressed='true'] { background: var(--ink); color: #fff; }
@@ -196,18 +221,13 @@ p + .sa-scroll { margin-top: 18px; }
 .sa-main input { font: inherit; width: min(320px, 100%); height: 44px; border: 1px solid var(--line); border-radius: 24px; padding: 0 20px; background: #fff; color: var(--ink); }
 .sa-main .sa-chips input { flex: 1 1 220px; max-width: 320px; margin-left: auto; }
 
-.sa-panel { padding: 34px 32px; border-radius: 28px; background: #fff; scroll-margin-top: 12px; }
-@media (min-width: 861px) { .sa-panel { position: sticky; top: 16px; } }
-.sa-panel > p { margin-top: 6px; }
-.sa-panel td, .sa-panel th { padding-left: 0; padding-right: 0; }
-.sa-panel ul { list-style: none; margin: 4px 0 0; padding: 0; }
-.sa-panel li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 5px 0; }
-.sa-panel b { font-weight: 600; }
 .sa-key { display: inline-block; width: 14px; height: 6px; border-radius: 3px; background: var(--teal); margin-right: 5px; vertical-align: middle; }
 .sa-key.p { background: var(--prev); margin-left: 12px; }
-.sa-mats { margin-top: 8px; }
-.sa-mats > div { display: grid; grid-template-columns: 8em minmax(0, 1fr) 4.4em; gap: 10px; align-items: center; font-size: 15.5px; min-height: 40px; }
-.sa-mats b { text-align: right; }
+.sa-pairs { margin-top: 10px; }
+.sa-main .sa-pairs button { display: grid; grid-template-columns: 8.6em minmax(0, 1fr) 4.4em; gap: 12px; align-items: center; width: 100%; min-height: 46px; padding: 0; text-align: left; font-size: 16px; }
+.sa-pairs strong { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sa-pairs b { font-weight: 600; text-align: right; }
+.sa-main .sa-pairs button:hover strong { color: #00757a; }
 .sa-pair { display: grid; gap: 3px; }
 .sa-pair i { height: 6px; border-radius: 3px; background: var(--teal); }
 .sa-pair i.p { background: var(--prev); }
@@ -219,7 +239,7 @@ p + .sa-scroll { margin-top: 18px; }
 .sa-main .sa-grid td { padding: 3px; border: 0; }
 .sa-main .sa-grid th:first-child, .sa-main .sa-grid td:first-child { padding-left: 0; font-weight: 600; }
 .sa-main .sa-grid td button { width: 100%; padding: 0 10px; text-align: right; border-radius: 10px; min-height: 44px; font-weight: 500; }
-.sa-main .sa-grid td button.on { box-shadow: inset 0 0 0 2px var(--ink); }
+.sa-main .sa-grid td button:hover { box-shadow: inset 0 0 0 2px var(--teal); }
 .sa-main .sa-grid tbody tr:first-child td { padding-top: 12px; }
 .sa-main .sa-grid tfoot td { padding: 16px 13px 0; font-weight: 600; color: var(--sub); }
 .sa-main .sa-grid td.sum { padding-right: 13px; }
@@ -229,7 +249,7 @@ p + .sa-scroll { margin-top: 18px; }
 .sa-foot p { flex: 1 1 420px; }
 .sa-main .sa-foot button { border-radius: 24px; padding: 0 20px; background: var(--ink); color: #fff; font-weight: 600; }
 
-@media (max-width: 860px) { .sa-two, .sa-two.even { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 860px) { .sa-two, .sa-two.half, .sa-two.items { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 700px) {
   .sa-shell { padding-top: 64px; }
   .sa-tabs { width: 100%; }
@@ -239,15 +259,22 @@ p + .sa-scroll { margin-top: 18px; }
   .sa-figs b { font-size: 22px; }
   .sa-cal { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
   .sa-cal .w { display: none; }
+  .sa-days .sa-cal { grid-auto-rows: minmax(56px, auto); }
+  .sa-main .sa-mon { flex: none; min-height: 40px; }
   .sa-main .sa-cal .d { min-height: 56px; padding: 6px 5px; border-radius: 9px; font-size: 12px; }
   .sa-cal .d b { font-size: 12px; }
-  .sa-tile, .sa-panel { padding: 26px 20px; border-radius: 24px; }
+  .sa-tile { padding: 26px 20px; border-radius: 24px; }
   .sa-main .sa-chips input { max-width: none; }
   .sa-main .sa-row { grid-template-columns: minmax(0, 1fr) auto 5em; gap: 9px 8px; }
   .sa-main .sa-bar { grid-template-columns: 7.2em minmax(0, 1fr) 4.4em 2.6em; gap: 8px; font-size: 15px; }
   .sa-main table { font-size: 15px; }
   .sa-main td, .sa-main th { padding-left: 5px; padding-right: 5px; }
   .sa-name { max-width: 6.4em; }
+  .sa-main .sa-clients .bar { display: none; }
+  .sa-main .sa-bills .sa-no { display: none; } /* 금액이 먼저 — 번호는 눌러서 열면 나온다 */
+  .sa-main .sa-bills td, .sa-main .sa-bills th { padding-left: 5px; padding-right: 5px; font-size: 14px; }
+  .sa-main .sa-bills .sa-name { max-width: 5.4em; }
+  .sa-main .sa-pairs button { grid-template-columns: 7.4em minmax(0, 1fr) 4.2em; gap: 8px; font-size: 15px; }
 }
 @media (prefers-reduced-motion: reduce) { .sa-main * { transition: none !important; } }
 
