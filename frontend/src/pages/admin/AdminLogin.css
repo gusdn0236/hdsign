@@ -20,7 +20,7 @@
 .admin-login-form { display: flex; flex-direction: column; gap: 16px; }
 .form-group { display: flex; flex-direction: column; gap: 6px; }
 .form-group label { font-size: 13px; font-weight: 600; color: #444; }
-.form-group input { padding: 11px 14px; border: 1.5px solid #e0e0e0; border-radius: 8px; font-size: 15px; outline: none; transition: border-color 0.2s; color: #222; }
+.form-group input { padding: 11px 14px; border: 1.5px solid #e0e0e0; border-radius: 8px; font-size: 16px; /* 16px 미만이면 아이폰이 누를 때 화면을 확대한다 */ outline: none; transition: border-color 0.2s; color: #222; }
 .form-group input:focus { border-color: #4a6fa5; }
 .login-error { background: #fff0f0; border: 1px solid #ffd0d0; color: #c0392b; border-radius: 8px; padding: 10px 14px; font-size: 13px; text-align: center; }
 .login-btn { margin-top: 8px; padding: 13px; background: #1a1a2e; color: #fff; border: none; border-radius: 8px; font-size: 15px; font-weight: 600; cursor: pointer; transition: background 0.2s; }

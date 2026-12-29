@@ -626,7 +626,7 @@
     padding: 0 14px;
     border: 1px solid #d4d4d8;
     border-radius: 10px;
-    font-size: 14px;
+    font-size: 16px; /* 16px 미만이면 아이폰이 누를 때 화면을 확대한다 */
     box-sizing: border-box;
     margin-bottom: 14px;
     transition: border-color 0.12s ease;
