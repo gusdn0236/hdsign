@@ -1,0 +1,29 @@
+/* 종이 견적서 사진 올리기 — 견적서 쓰기 화면과 같은 초록 작업대 색 */
+.qph { position: fixed; inset: 0; z-index: 500; display: flex; flex-direction: column; background: #eef3f1; color: #17332e; }
+.qph-top { display: flex; align-items: center; gap: 12px; padding: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 10px max(12px, env(safe-area-inset-left)); background: #1f4d45; color: #f1f6f4; }
+.qph-title { min-width: 0; display: flex; align-items: baseline; gap: 8px; font-size: 17px; }
+.qph-title b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qph-title span { flex: none; font-size: 14px; color: #b3cdc6; }
+.qph-btn { height: 48px; padding: 0 18px; border: 0; border-radius: 24px; background: #fff; color: #17332e; font: inherit; font-size: 16px; font-weight: 700; white-space: nowrap; touch-action: manipulation; }
+.qph-btn:active:not(:disabled) { background: #dce8e4; }
+.qph-btn:disabled { opacity: 0.5; }
+.qph-top .qph-btn { height: 44px; background: rgba(255, 255, 255, 0.14); color: #f1f6f4; }
+.qph-body { flex: 1; min-height: 0; overflow-y: auto; padding: 16px; display: grid; align-content: start; gap: 20px; }
+.qph-guide { margin: 18vh 0 0; text-align: center; font-size: 17px; font-weight: 600; line-height: 1.6; }
+.qph-body h3 { margin: 0 0 10px; font-size: 15px; }
+.qph-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+.qph-grid figure { margin: 0; display: grid; border-radius: 12px; overflow: hidden; background: #fff; }
+.qph-grid img { display: block; width: 100%; aspect-ratio: 3 / 4; object-fit: cover; }
+.qph-grid figure button { height: 44px; border: 0; background: #fff; color: #b91c1c; font: inherit; font-size: 15px; font-weight: 700; }
+.qph-error { display: grid; justify-items: start; gap: 8px; padding: 14px; border-radius: 12px; background: #7f1d1d; color: #fee2e2; }
+.qph-error p { margin: 0; font-weight: 600; }
+.qph-foot { display: grid; gap: 10px; padding: 12px max(16px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); background: #fff; box-shadow: 0 -4px 18px rgba(23, 51, 46, 0.12); }
+.qph-foot small { text-align: center; }
+.qph-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.qph-pick .qph-btn { background: #e0eae7; }
+.qph-send { height: 54px; border-radius: 27px; background: #1f4d45; color: #fff; font-size: 18px; }
+.qph-send:active:not(:disabled) { background: #17332e; }
+.qph-big { position: absolute; inset: 0; z-index: 2; background: #101a18; }
+.qph-big img { width: 100%; height: 100%; object-fit: contain; }
+.qph-big > .qph-btn { position: absolute; top: max(12px, env(safe-area-inset-top)); left: 12px; }
+.qph-swap { margin: -4px 0 10px; font-size: 14px; font-weight: 600; color: #b45309; }

@@ -66,6 +66,7 @@ public class PublicWorksheetController {
     private final DeptCallRepository deptCallRepository;
     private final QrScanFeed qrScanFeed;
     private final DeptCallController deptCallController;
+    private final com.example.backend.repository.QuoteNoteRepository quoteNoteRepository;
     private final S3Client s3Client;
 
     @Value("${r2.bucket}")
@@ -107,6 +108,12 @@ public class PublicWorksheetController {
             counts.put(orderId, count);
         }
         return counts;
+    }
+
+    /** 목록 새로고침 때 '견적요청 n건' 알림창용 — 지시서 번호만(금액·견적 내용은 관리자 로그인 전용). */
+    @GetMapping("/quote-asks")
+    public Map<String, Object> quoteAsks() {
+        return Map.of("orderNumbers", quoteNoteRepository.findAskedOrderNumbers(java.time.LocalDateTime.now().minusDays(30)));
     }
 
     @GetMapping("/{orderNumber}")

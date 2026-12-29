@@ -4,6 +4,7 @@
  * 썸네일·칩·명세서 상태 알약·거래처/납기·제목·번호까지. 버튼 줄은 children 으로 받는다(고르기 창은 버튼 없음).
  */
 import WorksheetThumbnail from "../../components/common/WorksheetThumbnail.jsx";
+import { quoteAttachedText } from "../../utils/quoteNotes.js";
 import "./OrderAdmin.css";
 import {
   WORKSHEET_SIZE_WARN_BYTES,
@@ -26,6 +27,7 @@ export default function OrderCardFace({
   isOrderPage = true,
   className = "",
   onClick,
+  quoteWritten = null, // 사장님 견적서가 첨부됐으면 { by }
   topLeft = null, // 왼쪽 위 칩 옆에 더 붙일 것(묶음 칩 등)
   topRight = null, // 오른쪽 위(선택 체크 등)
   thumbOverlay = null, // 썸네일 위에 더 얹을 것
@@ -187,6 +189,7 @@ export default function OrderCardFace({
             ) : null}
           </div>
         )}
+        {statementView && quoteWritten && <div className="oc2-quote-attached">{quoteAttachedText(quoteWritten.by)}</div>}
         {statementView && quoteAsk && <div className="oc2-quote-ask">{quoteAskText}</div>}
         <div className="oc2-meta">
           <span className="oc2-co">{order.clientCompanyName || "-"}</span>

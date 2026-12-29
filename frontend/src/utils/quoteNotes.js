@@ -23,10 +23,26 @@ const at = (orderNumber) => `/${encodeURIComponent(orderNumber)}`;
 /** { 주문번호: 카드상태 } — 아무 표시 없는 지시서는 빠져 있다. */
 export const fetchCards = (token, donePages = 1) => call(token, `?donePages=${donePages}`).then((r) => r.items || {});
 
-/** { 주문번호: { by } } — 지금 견적요청 중인 지시서만(발주관리 카드의 빨간 느낌표). */
-export const fetchQuoteAsks = (token) => call(token, '/asked').then((r) => r.items || {});
+/** 발주관리 카드용 — asked = 견적요청 중(빨간 느낌표), written = 견적서 첨부됨. 둘 다 { 주문번호: { by } } */
+export const fetchQuoteAsks = (token) => call(token, '/asked').then((r) => ({ asked: r.items || {}, written: r.written || {} }));
+
+/** 지금 견적요청 중인 지시서 번호 — 로그인 없이(번호만, 금액 없음). 목록 알림창용. */
+export async function fetchAskedNos() {
+    const res = await fetch(`${BASE_URL}/api/public/worksheets/quote-asks`, { cache: 'no-store' });
+    if (!res.ok) throw new Error(`서버 오류 (${res.status})`);
+    return (await res.json()).orderNumbers || [];
+}
+
+/** 이미 알린 견적요청 — 지시서를 보고 목록으로 돌아올 때마다 같은 창이 또 뜨지 않게. 새로고침하면 비운다. */
+export const toldAsks = new Set();
+
+/** 견적서는 김길수 사장님이 쓴다 — 다른 사람이 쓴 것만 이름으로. */
+export const quoteAttachedText = (by) => `${!by || by === '김길수' ? '사장님' : `${by}님`}이 견적을 첨부했어요`;
 
 export const fetchQuoteNote = (token, orderNumber) => call(token, at(orderNumber));
+
+/** PC 용 — 사진 주소만(획 좌표는 크고 PC 에선 안 쓴다). */
+export const fetchQuoteImages = (token, orderNumber) => call(token, `${at(orderNumber)}?drawing=false`);
 
 export const requestQuote = (token, orderNumber, on, by) =>
     call(token, `${at(orderNumber)}/request?on=${on}&by=${encodeURIComponent(by || '')}`, { method: 'PUT' });
@@ -39,6 +55,18 @@ export function saveQuoteDrawing(token, orderNumber, { images, drawing, by }) {
     return call(token, `${at(orderNumber)}/drawing?by=${encodeURIComponent(by || '')}`, { method: 'POST', body: form });
 }
 
+export const deleteQuoteDrawing = (token, orderNumber) => call(token, `${at(orderNumber)}/drawing`, { method: 'DELETE' });
+
+/** 찍은 견적서 올리기 — 예전 사진은 새 사진으로 바뀐다. */
+export function replaceQuotePhotos(token, orderNumber, { files, by }) {
+    const form = new FormData();
+    files.forEach((f, i) => form.append('files', f, f.name || `quote-${i + 1}.jpg`));
+    return call(token, `${at(orderNumber)}/photos?by=${encodeURIComponent(by || '')}`, { method: 'POST', body: form });
+}
+
+export const deleteQuotePhoto = (token, orderNumber, url) =>
+    call(token, `${at(orderNumber)}/photos?url=${encodeURIComponent(url)}`, { method: 'DELETE' });
+
 /** 카드 색·표시 — 발주관리 명세서 카드와 같은 뜻(초록=완료, 노랑=임시저장·연결 대기, 빨간 느낌표=견적요청). */
 export function cardLook(card) {
     if (!card) return { tone: 'none', done: false, alert: false, text: '' };
@@ -47,6 +75,6 @@ export function cardLook(card) {
     const tone = asked ? 'quote' : done ? 'done' : card.state === 'draft' || card.state === 'pending' ? 'draft' : 'none';
     let text = '';
     if (asked) text = card.quoteRequestedBy ? `${card.quoteRequestedBy}님이 견적을 요청했어요` : '견적을 요청했어요';
-    else if (card.quoteWrittenAt) text = card.quoteWrittenBy ? `${card.quoteWrittenBy}님이 견적서를 썼어요` : '견적서가 있어요';
+    else if (card.quoteWrittenAt) text = quoteAttachedText(card.quoteWrittenBy);
     return { tone, done, alert: asked, text };
 }

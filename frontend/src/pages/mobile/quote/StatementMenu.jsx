@@ -5,11 +5,12 @@ import './StatementMenu.css';
 const ICONS = {
     view: <><path d="M5 3h8l4 4v12H5z" /><path d="M8 11h6M8 14.5h6" /></>,
     ask: <><path d="M4 5h14v10H10l-4 3.5V15H4z" /><path d="M11 7.5v3.2M11 12.7v.1" /></>,
+    photo: <><path d="M4 7h3l1.5-2h5l1.5 2h3v11H4z" /><circle cx="11" cy="12.2" r="3" /></>,
     write: <><path d="M4 18l1-4L15 4l3 3L8 17z" /><path d="M13 6l3 3" /></>,
 };
 
 /** 지시서 화면 아래 [명세서] — 관리자모드에서 [작업완료] 자리(사용자 2026-12-29). note 가 null 이면 로그인 전. */
-export default function StatementMenu({ note, busy, dismissRef, onView, onRequest, onWrite }) {
+export default function StatementMenu({ note, busy, dismissRef, onView, onRequest, onWrite, onPhotos }) {
     const [open, setOpen] = useState(false);
     const wrap = useRef(null);
 
@@ -37,8 +38,11 @@ export default function StatementMenu({ note, busy, dismissRef, onView, onReques
             sub: asked && note.quoteRequestedBy ? `${note.quoteRequestedBy}님이 요청했어요` : '',
         },
         {
-            icon: 'write', label: note?.quoteWrittenAt ? '견적서 보기·고치기' : '견적서 작성하기', run: onWrite,
-            sub: note?.quoteWrittenBy ? `${note.quoteWrittenBy}님이 썼어요` : '',
+            icon: 'write', label: note?.drawing ? '견적서 수정하기' : '견적서 작성하기', run: onWrite,
+        },
+        {
+            icon: 'photo', label: note?.photos?.length ? '견적서 사진 수정하기' : '견적서 사진 올리기', run: onPhotos,
+            sub: note?.photos?.length ? `${note.photos.length}장 올라가 있어요` : '',
         },
     ];
 

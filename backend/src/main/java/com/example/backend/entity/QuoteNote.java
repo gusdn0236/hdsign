@@ -48,6 +48,10 @@ public class QuoteNote {
     @Column(name = "image_urls", columnDefinition = "TEXT")
     private String imageUrls;
 
+    /** 종이에 쓴 견적서를 찍어 올린 사진(R2) 주소 JSON 배열 — 그린 견적서와 따로. */
+    @Column(name = "photo_urls", columnDefinition = "TEXT")
+    private String photoUrls;
+
     /** 다시 열어 고칠 수 있게 남기는 획 좌표. */
     @Column(name = "drawing_json", columnDefinition = "LONGTEXT")
     private String drawingJson;

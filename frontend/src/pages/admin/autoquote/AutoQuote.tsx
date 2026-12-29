@@ -65,7 +65,7 @@ import {
 } from './data/easyformClient';
 import { copyText, isExpectedMiss, prepareFailReport } from '../../../utils/failReport';
 import { sanitizeHtml } from '../../../utils/sanitizeHtml';
-import { fetchQuoteNote, requestQuote } from '../../../utils/quoteNotes.js';
+import { fetchQuoteImages, quoteAttachedText, requestQuote } from '../../../utils/quoteNotes.js';
 import { FailCopyButton } from '../../../components/common/FailCopy';
 
 const FAIL_RE = /실패|못했어요|못 열었어요|오류|멈췄어요|안 됐어요/; // '못 찾았어요'=정상 결과(isExpectedMiss)
@@ -506,9 +506,23 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onQu
     setRefs(next);
   }, []);
   const pasteBusyRef = useRef(false); // 참고사진 불러오는 중(중복 붙여넣기 무시).
-  const [view, setView] = useState(0); // 스테이지 표시: 0=작업지시서, k=참고사진 k번째.
-  const showRef = view > 0 && view <= refs.length;
-  const refSrc = showRef ? refs[view - 1] : null;
+  // 사장님이 모바일·태블릿에서 지시서 위에 쓴 견적서(사용자 2026-12-29) — 지시서 바로 다음 장. 보기만 하고
+  // 명세서의 참고사진(refPhotos)에는 섞지 않는다(고쳐 저장하면 늘 최신본이 보이게).
+  const [quote, setQuote] = useState<{ images: string[]; by: string }>({ images: [], by: '' });
+  const quoteCountRef = useRef(0);
+  const [view, setView] = useState(0); // 스테이지 표시: 0=작업지시서, 그 뒤로 견적서들 → 참고사진들.
+  const slides = [...quote.images, ...refs];
+  const showRef = view > 0 && view <= slides.length; // 지시서가 아닌 사진을 보는 중
+  const showQuote = view > 0 && view <= quote.images.length;
+  const refSrc = showRef ? slides[view - 1] : null;
+  const refNo = view - quote.images.length; // 참고사진 몇 번째(1부터)
+  const showQuoteImages = useCallback((images: string[], by: string) => {
+    const before = quoteCountRef.current;
+    quoteCountRef.current = images.length;
+    setQuote({ images, by });
+    // 보던 참고사진이 밀리지 않게
+    if (before !== images.length) setView((v) => (v > before ? v - before + images.length : v > images.length ? 0 : v));
+  }, []);
   const [loadingImg, setLoadingImg] = useState(false); // 주문 진입 시 지시서 자동 로드 진행 중 — 빈화면에 "로딩중" 표시(붙여넣기 안내 대신).
   const [stageW, setStageW] = useState(0); // 표시 이미지 폭/높이 — 말풍선이 경계 넘치면 코너 기준 뒤집기.
   const [stageH, setStageH] = useState(0);
@@ -1078,7 +1092,7 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onQu
         const next = [...refsRef.current, pasted]; // 기존 참고사진 뒤에 추가(덮어쓰지 않음).
         setRefList(next);
         setImgSrc((prev) => prev || pasted); // 지시서가 없으면 이 사진을 지시서로도 사용(말풍선 캔버스 확보).
-        setView(next.length); // 방금 넣은 사진을 바로 띄워 보면서 작성.
+        setView(quoteCountRef.current + next.length); // 방금 넣은 사진을 바로 띄워 보면서 작성.
         setStatus(`참고사진 ${next.length}장 · 좌우 화살표로 넘겨보기 · 임시저장/이지폼 입력 때 같이 저장돼요`);
       } finally {
         pasteBusyRef.current = false;
@@ -3057,11 +3071,16 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onQu
   const quoteNo = viewOnly ? '' : order?.orderNumber || '';
   useEffect(() => {
     setQuoteAsk({ on: false, by: '' });
+    showQuoteImages([], '');
     if (!token || !quoteNo) return;
     let alive = true;
     const load = () =>
-      fetchQuoteNote(token, quoteNo)
-        .then((n) => { if (alive) setQuoteAsk({ on: !!n.quoteRequested, by: n.quoteRequestedBy || '' }); })
+      fetchQuoteImages(token, quoteNo)
+        .then((n) => {
+          if (!alive) return;
+          setQuoteAsk({ on: !!n.quoteRequested, by: n.quoteRequestedBy || '' });
+          showQuoteImages(n.images || [], n.quoteWrittenBy || '');
+        })
         .catch(() => { /* 표시만 못 함 — 누르면 그때 오류를 알린다 */ });
     void load();
     window.addEventListener('focus', load); // 그새 모바일에서 견적서를 썼거나 취소했을 수 있다
@@ -3069,7 +3088,7 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onQu
       alive = false;
       window.removeEventListener('focus', load);
     };
-  }, [token, quoteNo]);
+  }, [token, quoteNo, showQuoteImages]);
   const askQuote = () => {
     const on = !quoteAsk.on;
     cdlg(on ? '사장님께 견적작성을 요청해둘까요?' : '견적요청을 취소할까요?', [
@@ -4500,47 +4519,51 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onQu
           onMouseDown={startStageDrag}
           style={ledPlacing ? { background: '#fff' } : undefined}
         >
-          {/* 참고사진이 있으면 사진 좌·우 화살표로 [작업지시서 → 참고사진1 → 2 …] 넘김(캐러셀). */}
-          {imgSrc && refs.length > 0 && (
+          {/* 사진이 더 있으면 좌·우 화살표로 [작업지시서 → 사장님 견적 → 참고사진1 → 2 …] 넘김(캐러셀). */}
+          {imgSrc && slides.length > 0 && (
             <>
               <button
                 type="button"
                 className="aq-navarrow left"
-                title="이전 사진 (작업지시서 ↔ 참고사진)"
+                title="이전 사진"
                 onMouseDown={(e) => e.stopPropagation()}
-                onClick={() => setView((v) => (v - 1 + refs.length + 1) % (refs.length + 1))}
+                onClick={() => setView((v) => (v + slides.length) % (slides.length + 1))}
               >
                 ‹
               </button>
               <button
                 type="button"
                 className="aq-navarrow right"
-                title="다음 사진 (작업지시서 ↔ 참고사진)"
+                title="다음 사진"
                 onMouseDown={(e) => e.stopPropagation()}
-                onClick={() => setView((v) => (v + 1) % (refs.length + 1))}
+                onClick={() => setView((v) => (v + 1) % (slides.length + 1))}
               >
                 ›
               </button>
               <div className="aq-navlabel" onMouseDown={(e) => e.stopPropagation()}>
-                {showRef ? `참고사진 ${view} (${view + 1}/${refs.length + 1})` : `작업지시서 (1/${refs.length + 1})`}
+                {showQuote
+                  ? `사장님 견적${quote.images.length > 1 ? ` ${view}` : ''} (${view + 1}/${slides.length + 1})`
+                  : showRef
+                    ? `참고사진 ${refNo} (${view + 1}/${slides.length + 1})`
+                    : `작업지시서 (1/${slides.length + 1})`}
               </div>
-              {showRef && !viewOnly && (
+              {showRef && !showQuote && !viewOnly && (
                 <button
                   type="button"
                   className="aq-refdel"
                   title="이 참고사진 빼기"
                   onMouseDown={(e) => e.stopPropagation()}
                   onClick={() => {
-                    const idx = view - 1;
+                    const idx = refNo - 1;
                     cdlg(
-                      `<b>참고사진 ${view}번을 뺄까요?</b><div style="font-size:12px;color:#6b7785;margin-top:6px">임시저장/이지폼 입력을 해야 서버에서도 지워져요.</div>`,
+                      `<b>참고사진 ${refNo}번을 뺄까요?</b><div style="font-size:12px;color:#6b7785;margin-top:6px">임시저장/이지폼 입력을 해야 서버에서도 지워져요.</div>`,
                       [
                         {
                           label: '빼기',
                           fn: () => {
                             const next = refsRef.current.filter((_, i) => i !== idx);
                             setRefList(next);
-                            setView(next.length ? Math.min(idx + 1, next.length) : 0);
+                            setView(next.length ? quoteCountRef.current + Math.min(idx + 1, next.length) : 0);
                           },
                         },
                         { label: '취소', sec: true },
@@ -4712,7 +4735,7 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onQu
                 style={{ ...(ocrCursor ? { cursor: ocrCursor } : {}), visibility: showRef || ledPlacing ? 'hidden' : 'visible' }}
               />
               {/* 참고사진 보기 — 지시서 박스 안에 겹쳐 표시(보기 전용, 말풍선 없음). */}
-              {showRef && refSrc && <img className="aq-refimg" src={refSrc} alt="참고사진" draggable={false} />}
+              {showRef && refSrc && <img className="aq-refimg" src={refSrc} alt={showQuote ? '사장님 견적' : '참고사진'} draggable={false} />}
               {/* 지시서 오버레이(마스크·리더선·핀·말풍선)는 참고사진 볼 땐 숨긴다. */}
               {!showRef && (
                 <>
@@ -5049,6 +5072,12 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onQu
               />
             )}
           </div>
+          {quote.images.length > 0 && (
+            <div className="aq-quotebar">
+              <b>{quoteAttachedText(quote.by)}</b>
+              <button type="button" onClick={() => setView(showQuote ? 0 : 1)}>{showQuote ? '지시서 보기' : '견적 보기'}</button>
+            </div>
+          )}
           {/* 이지폼 → 홈페이지 버튼줄 — 헤더 한 줄에 다 넣으면 잘려서 계산기 아래 줄로(오른쪽 정렬). */}
           {!viewOnly && (
           <div className="aq-h2">

@@ -49,7 +49,7 @@ function writeJson(key, value) {
  * 지시서 위에 손으로 쓰는 견적서(사용자 2026-12-29 — 김길수 사장님이 펜·손가락으로).
  * 저장 안 한 글씨는 이 기기에 남겨 두어 앱이 꺼져도 다시 열면 이어진다.
  */
-export default function QuotePad({ pdfDoc, orderNumber, company, savedDrawing, savedAt, startRot = 0, onSave, onClose }) {
+export default function QuotePad({ pdfDoc, orderNumber, company, savedDrawing, savedAt, startRot = 0, onSave, onErase, onClose }) {
     const [start] = useState(() => {
         const draft = readJson(draftKey(orderNumber));
         const useDraft = !!draft?.pages && draft.base === (savedAt || null);
@@ -167,8 +167,8 @@ export default function QuotePad({ pdfDoc, orderNumber, company, savedDrawing, s
         setError('');
         try {
             const inked = Object.fromEntries(Object.entries(pages.current).filter(([, s]) => s.length));
-            const images = await exportPages(pdfDoc, inked);
-            await onSave({ images, drawing: { v: 1, pages: inked } });
+            if (!hasInk) await onErase(); // 다 지우고 저장 = 견적서를 없앤다
+            else await onSave({ images: await exportPages(pdfDoc, inked), drawing: { v: 1, pages: inked } });
             clearDraft();
             close();
         } catch (err) {
@@ -179,7 +179,7 @@ export default function QuotePad({ pdfDoc, orderNumber, company, savedDrawing, s
     };
 
     const turn = () => {
-        const next = (rot + 90) % 360;
+        const next = rot ? 0 : 90; // 가로 ↔ 세로 두 방향만
         setRot(next);
         engine.current?.turn(next);
     };
@@ -194,8 +194,8 @@ export default function QuotePad({ pdfDoc, orderNumber, company, savedDrawing, s
                     닫기
                 </button>
                 <div className="qpad-title"><b>{company}</b><span>견적서</span></div>
-                <button type="button" className="qpad-save" disabled={saving || !dirty || !hasInk} {...tap(save)}>
-                    {saving ? '저장 중…' : '저장'}
+                <button type="button" className="qpad-save" disabled={saving || !dirty || !(hasInk || savedDrawing)} {...tap(save)}>
+                    {saving ? '저장 중…' : hasInk || !savedDrawing ? '저장' : '견적서 지우기'}
                 </button>
             </header>
 

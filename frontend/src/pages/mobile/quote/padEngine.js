@@ -4,8 +4,8 @@
 //   글씨(ink)    : 화면 크기 캔버스. 긋는 동안은 새 토막만 덧그린다
 // 손가락 하나 = 쓰기, 두 손가락 = 확대·이동. 펜을 쓰기 시작하면 손가락(손바닥)은 이동만 한다.
 import {
-    addPoint, clipToPage, fitView, hitStroke, keepInSight, matrix, pageSize, paintStroke, paintTail,
-    pinchView, shownSize, strokeInBox, toPage,
+    Smoother, addPoint, clipToPage, fitView, hitStroke, keepInSight, matrix, pageSize, paintStroke, paintTail,
+    pinchView, polish, shownSize, strokeBox, strokeInBox, toPage,
 } from './geometry.js';
 
 const LOW_END = typeof navigator !== 'undefined' && navigator.deviceMemory > 0 && navigator.deviceMemory <= 4;
@@ -235,6 +235,30 @@ export class PadEngine {
         this.paintCost = performance.now() - began;
     };
 
+    /** 네모(지시서 좌표) 안만 다시 그린다 — 글씨가 많아도 획 하나 다듬는 값이 싸다. */
+    repaint(box) {
+        const ctx = this.ink.getContext('2d');
+        const [a, b, c, d, e, f] = matrix(this.view, this.size, this.dpr);
+        const xs = [a * box[0] + c * box[1] + e, a * box[2] + c * box[3] + e];
+        const ys = [b * box[0] + d * box[1] + f, b * box[2] + d * box[3] + f];
+        // 화면 픽셀에 딱 맞춘 네모로 — 어긋나면 걸친 다른 획에 실금이 남는다
+        const x = Math.floor(Math.min(...xs)) - 2;
+        const y = Math.floor(Math.min(...ys)) - 2;
+        const w = Math.ceil(Math.max(...xs)) + 2 - x;
+        const h = Math.ceil(Math.max(...ys)) + 2 - y;
+        const p = toPage(this.view, this.size, x / this.dpr, y / this.dpr);
+        const q = toPage(this.view, this.size, (x + w) / this.dpr, (y + h) / this.dpr);
+        const seen = [Math.min(p.x, q.x), Math.min(p.y, q.y), Math.max(p.x, q.x), Math.max(p.y, q.y)];
+        ctx.save();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.beginPath();
+        ctx.rect(x, y, w, h);
+        ctx.clip();
+        ctx.clearRect(x, y, w, h);
+        this.onPaper(ctx, () => this.strokes.forEach((s) => strokeInBox(s, seen) && paintStroke(ctx, s)));
+        ctx.restore();
+    }
+
     onPaper(ctx, draw) {
         ctx.save();
         ctx.setTransform(...matrix(this.view, this.size, this.dpr));
@@ -269,20 +293,25 @@ export class PadEngine {
             this.live.erase = true;
             this.eraseAt(pt);
         } else {
-            this.live.stroke = { c: color, w: width, p: [] };
-            addPoint(this.live.stroke, toPage(this.view, this.size, pt.x, pt.y), 0);
+            this.live.stroke = { c: color, w: width, p: [], f: [] };
+            this.live.pen = new Smoother(pt, width * this.view.k);
+            addPoint(this.live.stroke, toPage(this.view, this.size, pt.x, pt.y), 0, this.live.pen.size);
         }
     }
 
     extend(points) {
         const { live } = this;
         const ctx = this.ink.getContext('2d');
-        const step = 0.8 / this.view.k;
+        const step = 1.2 / this.view.k;
         const run = () => points.forEach((pt) => {
             live.length += Math.hypot(pt.x - live.last.x, pt.y - live.last.y);
             live.last = pt;
-            if (live.erase) this.eraseAt(pt);
-            else if (addPoint(live.stroke, toPage(this.view, this.size, pt.x, pt.y), step)) paintTail(ctx, live.stroke);
+            if (live.erase) {
+                this.eraseAt(pt);
+                return;
+            }
+            const s = live.pen.next(pt);
+            if (addPoint(live.stroke, toPage(this.view, this.size, s.x, s.y), step, live.pen.size)) paintTail(ctx, live.stroke);
         });
         if (live.erase) run();
         else this.onPaper(ctx, run);
@@ -300,9 +329,12 @@ export class PadEngine {
         const { live } = this;
         this.live = null;
         if (!live) return;
-        if (live.stroke) { // 이미 그어진 줄 위에 끝까지 한 번 더 — 전체를 다시 그리지 않는다
-            this.strokes = [...this.strokes, live.stroke];
-            this.onPaper(this.ink.getContext('2d'), () => paintStroke(this.ink.getContext('2d'), live.stroke));
+        if (live.stroke) {
+            // 보정하느라 조금 뒤따라온 만큼 — 손을 뗀 자리까지 마저 잇는다(점만 찍은 것은 점 그대로)
+            if (live.length > 2) addPoint(live.stroke, toPage(this.view, this.size, live.last.x, live.last.y), 0.6 / this.view.k, live.pen.size);
+            const raw = live.stroke;
+            this.strokes = [...this.strokes, polish(raw, 1 / this.view.k)];
+            this.repaint(strokeBox(raw));
         } else this.paint();
         if (this.strokes !== live.before) {
             this.history.push(live.before);
@@ -327,7 +359,9 @@ export class PadEngine {
     // ── 손가락·펜 ──
 
     at(e) {
-        return { x: e.clientX - this.box.left, y: e.clientY - this.box.top };
+        return {
+            x: e.clientX - this.box.left, y: e.clientY - this.box.top, t: e.timeStamp, pressure: e.pointerType === 'pen' ? e.pressure : 0,
+        };
     }
 
     block = (e) => e.preventDefault();

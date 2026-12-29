@@ -635,6 +635,17 @@
     outline: none;
     border-color: #18181b;
 }
+.ws-ask-mute {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 44px;
+    margin-bottom: 12px;
+    font-size: 15px;
+    font-weight: 600;
+    color: #3f3f46;
+}
+.ws-ask-mute input { width: 22px; height: 22px; margin: 0; accent-color: #18181b; }
 /* 푸시알림 선택지 — 흰 모달 위에 올라가므로 목록용 .ws-mine-* 를 재사용하지 않는다.
    (그 클래스는 어두운 배경 기준이라 글씨가 거의 흰색이었다.) */
 .ws-push-options {

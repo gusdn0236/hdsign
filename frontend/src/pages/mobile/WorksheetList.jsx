@@ -6,7 +6,8 @@ import { ALL_WORKERS, DEPT_TABLETS, matchesWorker, isDoneFor, isDeptTablet } fro
 import { getStoredWorker, setStoredWorker } from '../../data/workerStorage.js';
 import { getAdminMode, isAdminWorker, setAdminMode } from '../../data/adminWorkers.js';
 import { useAuth } from '../../context/AuthContext';
-import { cardLook, fetchCards } from '../../utils/quoteNotes.js';
+import { cardLook, fetchCards, toldAsks } from '../../utils/quoteNotes.js';
+import QuoteAskPopup from './quote/QuoteAskPopup.jsx';
 import { startAtTop } from '../../utils/startAtTop.js';
 import AdminPasscode from '../../components/adminGate/AdminGate.jsx';
 import DevTab, { useDevTab } from '../../components/DevTab.jsx';
@@ -301,7 +302,10 @@ export default function WorksheetList() {
     // 진행중(/worksheets) + 완료(/worksheets/completed) 를 병렬 fetch. 완료 fetch 실패는
     // 진행중 흐름을 막지 않는다(완료작업건 탭은 빈 화면 폴백).
     const fetchList = useCallback(async ({ manual = false } = {}) => {
-        if (manual) setRefreshing(true);
+        if (manual) {
+            setRefreshing(true);
+            toldAsks.clear(); // 직접 새로고침하면 남은 견적요청을 다시 알린다
+        }
         // 완료 목록(수백 KB)은 따로 — 진행중 목록이 먼저 오면 기다리지 않고 바로 보여준다
         // (사용자 2026-12-18: 저사양 태블릿·구형 폰에서 목록이 늦게 뜸). 실패해도 진행중 흐름은 계속.
         const donePromise = fetchCompletedPages(`${BASE_URL}/api/public/worksheets/completed?_=${Date.now()}`,
@@ -941,6 +945,8 @@ export default function WorksheetList() {
                     </div>
                 </div>
             )}
+
+            {!showWorkerModal && !showPushModal && !askAdmin && <QuoteAskPopup worker={worker} syncedAt={lastSyncedAt} />}
 
             {showPushModal && (
                 <div className="ws-dept-modal-backdrop" onClick={() => setShowPushModal(false)}>

@@ -11,9 +11,10 @@ import { ALL_WORKERS, DEPT_TABLETS, completedViaQr, isDeptTablet } from '../../d
 import { getStoredWorker, setStoredWorker } from '../../data/workerStorage.js';
 import { getAdminMode } from '../../data/adminWorkers.js';
 import { useAuth } from '../../context/AuthContext';
-import { fetchQuoteNote, requestQuote, saveQuoteDrawing } from '../../utils/quoteNotes.js';
+import { deleteQuoteDrawing, deleteQuotePhoto, fetchQuoteNote, replaceQuotePhotos, requestQuote, saveQuoteDrawing } from '../../utils/quoteNotes.js';
 import StatementMenu from './quote/StatementMenu.jsx';
 import StatementSheet from './quote/StatementSheet.jsx';
+import QuotePhotos from './quote/QuotePhotos.jsx';
 import QuotePad from './quote/QuotePad.jsx';
 import DevTab, { useDevTab } from '../../components/DevTab.jsx';
 import CompletionConfirmModal from '../../components/common/CompletionConfirmModal.jsx';
@@ -245,7 +246,7 @@ export default function WorksheetViewer() {
     const [note, setNote] = useState(null);
     const [noteBusy, setNoteBusy] = useState(false);
     const [noteToast, setNoteToast] = useState(null); // { text, error? }
-    const [adminLayer, setAdminLayer] = useState(null); // 'statement' | 'pad'
+    const [adminLayer, setAdminLayer] = useState(null); // 'statement' | 'pad' | 'photos'
     const pdfDocRef = useRef(null);
     const padOpenRef = useRef(false); // 견적서를 쓰거나 명세서를 보는 동안 지시서를 새로 받지 않게(보던 종이가 바뀌면 안 됨)
     useEffect(() => { padOpenRef.current = !!adminLayer; }, [adminLayer]);
@@ -299,6 +300,18 @@ export default function WorksheetViewer() {
         if (pdfDocRef.current) setAdminLayer('pad');
         else setNoteToast({ text: '지시서가 다 열린 다음에 눌러 주세요' });
     });
+    const openQuotePhotos = () => withNote((n) => {
+        setNote(n);
+        setAdminLayer('photos');
+    });
+    const uploadQuotePhotos = async (files) => {
+        setNote(await replaceQuotePhotos(token, orderNumber, { files, by: worker }));
+        setNoteToast({ text: '견적서 사진을 올렸어요' });
+    };
+    const eraseQuote = async () => {
+        setNote(await deleteQuoteDrawing(token, orderNumber));
+        setNoteToast({ text: '그린 견적서를 지웠어요' });
+    };
     const saveQuote = async ({ images, drawing }) => {
         setNote(await saveQuoteDrawing(token, orderNumber, { images, drawing, by: worker }));
         setNoteToast({ text: '견적서를 저장했어요' });
@@ -1542,13 +1555,14 @@ export default function WorksheetViewer() {
                                         <circle cx="8" cy="9" r="1.5" />
                                         <path d="M3 14l4.5-4 4 4 3-2.5 4.5 4" />
                                     </svg>
-                                    <span>사진보기</span>
+                                    <span>{adminMode ? '작업완료 사진보기' : '사진보기'}</span>
                                     {evidencePhotos.length > 0 && (
                                         <span className="wsv-photo-menu-count">
                                             {evidencePhotos.length > 99 ? '99+' : evidencePhotos.length}
                                         </span>
                                     )}
                                 </button>
+                                {!adminMode && (<>
                                 <button
                                     type="button"
                                     role="menuitem"
@@ -1577,6 +1591,7 @@ export default function WorksheetViewer() {
                                     </svg>
                                     <span>사진선택 (앨범)</span>
                                 </button>
+                                </>)}
                             </div>
                         </>
                     )}
@@ -1611,6 +1626,7 @@ export default function WorksheetViewer() {
                         onView={openStatement}
                         onRequest={toggleQuoteRequest}
                         onWrite={openPad}
+                        onPhotos={openQuotePhotos}
                     />
                 ) : isArchived ? (
                     <div className="wsv-action-btn wsv-action-completed" aria-disabled="true" title="발주관리에서 작업완료로 이동된 마감 작업입니다.">
@@ -1684,15 +1700,25 @@ export default function WorksheetViewer() {
                     onExpired={() => { setAdminLayer(null); noteFailed({ expired: true, message: '관리자 로그인 시간이 끝났어요.' }); }}
                 />
             )}
+            {adminLayer === 'photos' && note && (
+                <QuotePhotos
+                    company={detail?.companyName || orderNumber}
+                    photos={note.photos || []}
+                    onUpload={uploadQuotePhotos}
+                    onDelete={async (url) => setNote(await deleteQuotePhoto(token, orderNumber, url))}
+                    onClose={() => setAdminLayer(null)}
+                />
+            )}
             {adminLayer === 'pad' && note && pdfDocRef.current && (
                 <QuotePad
                     pdfDoc={pdfDocRef.current}
                     orderNumber={orderNumber}
                     company={detail?.companyName || orderNumber}
                     savedDrawing={note.drawing}
-                    savedAt={note.quoteWrittenAt}
+                    savedAt={note.drawing ? note.images[0] : null}
                     startRot={extraRotation}
                     onSave={saveQuote}
+                    onErase={eraseQuote}
                     onClose={() => setAdminLayer(null)}
                 />
             )}

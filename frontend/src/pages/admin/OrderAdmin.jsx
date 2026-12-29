@@ -12,7 +12,7 @@ import { ScrapPin } from "./scrap/ScrapDrawer.tsx";
 import { homeScrap } from "./scrap/scrapStore.ts";
 import "./OrderAdmin.css";
 import OrderCardFace from "./OrderCardFace.jsx";
-import { fetchQuoteAsks } from "../../utils/quoteNotes.js";
+import { fetchQuoteAsks, quoteAttachedText } from "../../utils/quoteNotes.js";
 import {
   stmtStateOf,
   DELIVERY_SHORT_LABELS,
@@ -229,8 +229,8 @@ export default function OrderAdmin({ requestType = "ORDER" }) {
   const [nameDraft, setNameDraft] = useState(loadEditorName);
   const deviceIdRef = useRef(null);
   if (!deviceIdRef.current) deviceIdRef.current = getOrCreateDeviceId();
-  // 견적요청 중인 지시서 { 주문번호: { by } } — 카드 빨간 느낌표. 목록과 같이(20초마다) 새로 받는다.
-  const [quoteAsks, setQuoteAsks] = useState({});
+  // 견적요청 중(asked — 빨간 느낌표)·견적서 첨부됨(written). 각각 { 주문번호: { by } }, 목록과 같이(20초마다) 새로 받는다.
+  const [quoteMarks, setQuoteMarks] = useState({ asked: {}, written: {} });
   // 저장 성공 시 해당 주문의 "명세서" 배지를 즉시 점등(재요청 없이 목록/모달 동기).
   // 작성자 = 이 PC 이름 — 배지에 "ㅇㅇㅇ님: 임시저장" 으로 바로 반영(서버 값과 동일).
   const markEstimateSaved = useCallback((id) => {
@@ -522,7 +522,7 @@ export default function OrderAdmin({ requestType = "ORDER" }) {
     if (!silent) setLoading(true);
     try {
       const auth = { headers: { Authorization: `Bearer ${token}` } };
-      fetchQuoteAsks(token).then(setQuoteAsks).catch(() => { /* 느낌표만 못 바꿈 — 다음 새로고침 때 다시 */ });
+      fetchQuoteAsks(token).then(setQuoteMarks).catch(() => { /* 느낌표만 못 바꿈 — 다음 새로고침 때 다시 */ });
       // 20초 자동 새로고침(silent)은 최근 30일(page 0)만 다시 받고, 스크롤로 펼쳐둔 옛날 페이지는 그대로 둔다.
       // 명세서 탭에서 1~3년치까지 내려가 있어도 폴링마다 수십 페이지를 재요청하지 않게.
       const partial = silent && trashPagesRef.current > 1;
@@ -1878,7 +1878,8 @@ export default function OrderAdmin({ requestType = "ORDER" }) {
         statementView={isStatementView}
         editingHolder={editingHolder}
         efPending={stmtState === "pending"}
-        quoteAsk={quoteAsks[order.orderNumber] || null}
+        quoteAsk={quoteMarks.asked[order.orderNumber] || null}
+        quoteWritten={quoteMarks.written[order.orderNumber] || null}
         isTrash={isTrash}
         daysLeft={daysLeft}
         isOrderPage={isOrderPage}
@@ -2807,6 +2808,11 @@ export default function OrderAdmin({ requestType = "ORDER" }) {
                 {selectedOrder.title || (selectedOrder.requestType === "QUOTE" ? "견적 문의" : "")}
               </h3>
 
+              {quoteMarks.written[selectedOrder.orderNumber] && (
+                <div className="oc2-quote-attached oc2-quote-attached--modal">
+                  {quoteAttachedText(quoteMarks.written[selectedOrder.orderNumber].by)}
+                </div>
+              )}
               {isStatementView && isEfPending(selectedOrder) && (
                 <div className="modal-eflink">
                   <span className="oc2-pill oc2-pill--draft">연결 대기중</span>
@@ -3369,11 +3375,11 @@ export default function OrderAdmin({ requestType = "ORDER" }) {
               onClose={() => setEstimateOrderId(null)}
               onOpenOrder={(id) => setEstimateOrderId(id)}
               onSaved={() => markEstimateSaved(estimateOrderId)}
-              onQuoteAsk={(no, on, by) => setQuoteAsks((prev) => {
-                const next = { ...prev };
-                if (on) next[no] = { by };
-                else delete next[no];
-                return next;
+              onQuoteAsk={(no, on, by) => setQuoteMarks((prev) => {
+                const asked = { ...prev.asked };
+                if (on) asked[no] = { by };
+                else delete asked[no];
+                return { ...prev, asked };
               })}
               onCleared={() => markEstimateCleared(estimateOrderId)}
               onEasyformUploaded={() => markEasyformDone(estimateOrderId)}

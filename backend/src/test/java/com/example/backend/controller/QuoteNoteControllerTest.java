@@ -4,6 +4,7 @@ import com.example.backend.entity.AutoQuoteEstimate;
 import com.example.backend.entity.ClientUser;
 import com.example.backend.entity.EasyformPendingLink;
 import com.example.backend.entity.Order;
+import com.example.backend.entity.QuoteNote;
 import com.example.backend.repository.*;
 import com.example.backend.security.JwtUtil;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -125,6 +126,9 @@ class QuoteNoteControllerTest {
         ResponseEntity<String> r = draw(JPG, "{\"v\":1,\"pages\":{\"1\":[]}}");
         assertThat(r.getStatusCode()).as(r.getBody()).isEqualTo(HttpStatus.OK);
         assertThat(listed().path("quoteRequested").asBoolean()).isFalse();
+        JsonNode asked = call(HttpMethod.GET, "/asked");
+        assertThat(asked.path("items").has(order.getOrderNumber())).isFalse();
+        assertThat(asked.path("written").has(order.getOrderNumber())).isTrue();
         assertThat(listed().path("quoteWrittenBy").asText()).isEqualTo("김길수");
         JsonNode one = call(HttpMethod.GET, "/" + order.getOrderNumber());
         assertThat(one.path("images")).hasSize(1);
@@ -133,6 +137,76 @@ class QuoteNoteControllerTest {
 
         assertThat(draw(JPG, "{\"v\":1,\"pages\":{}}").getStatusCode()).isEqualTo(HttpStatus.OK);
         verify(s3, times(1)).deleteObject(any(DeleteObjectRequest.class));
+    }
+
+    @Test
+    void 찍은_견적서를_올리면_요청이_풀리고_그린_견적서와_따로_남는다() throws Exception {
+        String no = "/" + order.getOrderNumber();
+        call(HttpMethod.PUT, no + "/request?on=true");
+        MultiValueMap<String, Object> form = new LinkedMultiValueMap<>();
+        form.add("files", file(JPG, "a.jpg"));
+        form.add("files", file(JPG, "b.jpg"));
+        HttpHeaders h = admin();
+        h.setContentType(MediaType.MULTIPART_FORM_DATA);
+        ResponseEntity<String> r = rest.postForEntity("/api/admin/quote-notes" + no + "/photos?by={by}",
+                new HttpEntity<>(form, h), String.class, "김길수");
+        assertThat(r.getStatusCode()).as(r.getBody()).isEqualTo(HttpStatus.OK);
+        assertThat(listed().path("quoteRequested").asBoolean()).isFalse();
+        assertThat(listed().path("quoteWrittenBy").asText()).isEqualTo("김길수");
+        assertThat(draw(JPG, "{\"v\":1,\"pages\":{}}").getStatusCode()).isEqualTo(HttpStatus.OK);
+        JsonNode one = call(HttpMethod.GET, no);
+        assertThat(one.path("photos")).hasSize(2);
+        assertThat(one.path("images")).hasSize(3);
+
+        assertThat(call(HttpMethod.GET, no + "?drawing=false").path("drawing").isNull()).isTrue();
+
+        // 다시 올리면 옛 사진 2장은 지워지고 새 사진만
+        form.remove("files");
+        form.add("files", file(JPG, "c.jpg"));
+        rest.postForEntity("/api/admin/quote-notes" + no + "/photos?by=a", new HttpEntity<>(form, h), String.class);
+        verify(s3, times(2)).deleteObject(any(DeleteObjectRequest.class));
+        one = call(HttpMethod.GET, no);
+        assertThat(one.path("photos")).hasSize(1);
+        assertThat(one.path("images")).hasSize(2);
+
+        String url = one.path("photos").get(0).asText();
+        r = rest.exchange("/api/admin/quote-notes" + no + "/photos?url={u}", HttpMethod.DELETE, new HttpEntity<>(admin()), String.class, url);
+        assertThat(json.readTree(r.getBody()).path("photos")).isEmpty();
+        verify(s3, times(3)).deleteObject(any(DeleteObjectRequest.class));
+    }
+
+    @Test
+    void 그린_견적서를_지우면_첨부됨_표시도_떼진다() throws Exception {
+        assertThat(draw(JPG, "{\"v\":1,\"pages\":{}}").getStatusCode()).isEqualTo(HttpStatus.OK);
+        JsonNode r = call(HttpMethod.DELETE, "/" + order.getOrderNumber() + "/drawing");
+        assertThat(r.path("images")).isEmpty();
+        assertThat(r.path("drawing").isNull()).isTrue();
+        assertThat(r.path("quoteWrittenAt").isNull()).isTrue();
+        verify(s3, times(1)).deleteObject(any(DeleteObjectRequest.class));
+    }
+
+    @Test
+    void 로그인하지_않으면_견적_기능은_전부_막힌다() {
+        String no = "/api/admin/quote-notes/" + order.getOrderNumber();
+        for (String p : new String[]{"/api/admin/quote-notes", "/api/admin/quote-notes/asked", no})
+            assertThat(rest.getForEntity(p, String.class).getStatusCode().is4xxClientError()).as(p).isTrue();
+        for (String p : new String[]{no + "/drawing", no + "/photos?url=x"})
+            assertThat(rest.exchange(p, HttpMethod.DELETE, null, String.class).getStatusCode().is4xxClientError()).as(p).isTrue();
+        assertThat(rest.exchange(no + "/request?on=true", HttpMethod.PUT, null, String.class).getStatusCode().is4xxClientError()).isTrue();
+    }
+
+    @Test
+    void 견적요청_알림은_로그인_없이_번호만_준다() throws Exception {
+        call(HttpMethod.PUT, "/" + order.getOrderNumber() + "/request?on=true&by=a");
+        assertThat(rest.getForObject("/api/public/worksheets/quote-asks", String.class)).contains(order.getOrderNumber());
+        call(HttpMethod.PUT, "/" + order.getOrderNumber() + "/request?on=false");
+        assertThat(rest.getForObject("/api/public/worksheets/quote-asks", String.class)).doesNotContain(order.getOrderNumber());
+    }
+
+    @Test
+    void 하나뿐인_사진을_지우면_첨부됨_표시도_떼진다() throws Exception {
+        notes.save(QuoteNote.builder().orderId(order.getId()).photoUrls("[\"x\"]").writtenBy("a").writtenAt(LocalDateTime.now()).build());
+        assertThat(call(HttpMethod.DELETE, "/" + order.getOrderNumber() + "/photos?url=x").path("quoteWrittenAt").isNull()).isTrue();
     }
 
     @Test

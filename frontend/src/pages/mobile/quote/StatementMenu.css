@@ -16,3 +16,8 @@
 }
 /* 태블릿 가로 — 사진·명세서·목록으로를 한 줄씩 */
 .wsv-land.wsv-tablet.wsv-admin .wsv-action-back { grid-column: 1 / -1; }
+/* 글자가 꺾이지 않게 버튼보다 넓게, 오른쪽 끝에 맞춤 */
+.wsv-stmt-wrap .wsv-photo-menu { left: auto; min-width: max(100%, 236px); }
+/* 메뉴가 열린 동안 쪽 넘김 버튼·안내 문구가 메뉴를 가리지 않게 */
+body:has(.wsv-photo-menu) .wsv-pager,
+body:has(.wsv-photo-menu) .wsv-toast:not(.error) { visibility: hidden; }

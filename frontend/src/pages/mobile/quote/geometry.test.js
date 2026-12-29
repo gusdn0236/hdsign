@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addPoint, fitView, hitStroke, strokeInBox, keepInSight, matrix, pageSize, pinchView, shownSize, toPage } from './geometry.js';
+import { Smoother, addPoint, fitView, hitStroke, strokeInBox, keepInSight, matrix, pageSize, pinchView, polish, shownSize, toPage } from './geometry.js';
 
 const size = pageSize(842, 595);
 const stage = { w: 390, h: 620 };
@@ -64,4 +64,43 @@ describe('strokeInBox', () => {
         expect(strokeInBox(s, [220, 0, 300, 300])).toBe(false);
         expect(strokeInBox(s, [0, 160, 300, 300])).toBe(false);
     });
+});
+
+describe('Smoother', () => {
+    const run = (points, pressure = 0) => {
+        const s = new Smoother({ ...points[0], t: 0, pressure }, 4);
+        return { s, out: points.slice(1).map((p, i) => ({ ...s.next({ ...p, t: (i + 1) * 8, pressure }), size: s.size })) };
+    };
+
+    it('천천히 쓸 때 떨림을 줄인다', () => {
+        const { out } = run(Array.from({ length: 60 }, (_, i) => ({ x: i, y: i % 2 ? 1 : -1 })));
+        expect(Math.max(...out.slice(10).map((p) => Math.abs(p.y)))).toBeLessThan(0.5);
+    });
+
+    it('빨리 그어도 손가락을 바짝 따라간다', () => {
+        const { out } = run(Array.from({ length: 40 }, (_, i) => ({ x: i * 12, y: 0 })));
+        expect(39 * 12 - out.at(-1).x).toBeLessThan(6);
+    });
+
+    it('빠르면 가늘게, 세게 누르면 굵게', () => {
+        const slow = run(Array.from({ length: 40 }, (_, i) => ({ x: i * 2, y: 0 }))).s.size;
+        const fast = run(Array.from({ length: 40 }, (_, i) => ({ x: i * 14, y: 0 }))).s.size;
+        expect(slow).toBeGreaterThan(fast + 20);
+        const hard = run(Array.from({ length: 40 }, (_, i) => ({ x: i * 4, y: 0 })), 0.8).s.size;
+        const soft = run(Array.from({ length: 40 }, (_, i) => ({ x: i * 4, y: 0 })), 0.2).s.size;
+        expect(hard).toBeGreaterThan(soft + 30);
+    });
+});
+
+it('다듬어도 처음·끝·모서리는 제자리, 많이 옮기지 않는다', () => {
+    const p = [];
+    for (let i = 0; i <= 20; i += 1) p.push(i * 4, i % 2);
+    for (let i = 1; i <= 20; i += 1) p.push(80 + (i % 2), i * 4);
+    const s = { c: '#000', w: 4, p, f: p.filter((_, i) => i % 2).map(() => 100) };
+    const d = polish(s, 1);
+    expect(d.p).toHaveLength(p.length);
+    expect(d.f).toHaveLength(p.length / 2);
+    expect([d.p[0], d.p[1], d.p[40], d.p[41], d.p.at(-2), d.p.at(-1)]).toEqual([0, 0, 80, 0, 80, 80]);
+    d.p.forEach((v, i) => expect(Math.abs(v - p[i])).toBeLessThanOrEqual(2.05));
+    expect(d.f[0]).toBeLessThan(d.f[10]);
 });
