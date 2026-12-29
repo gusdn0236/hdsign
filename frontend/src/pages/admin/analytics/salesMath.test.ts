@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { SalesInvoice, SalesMonth } from '../autoquote/annot/api';
-import { clientRows, cumulative, forecast, reason, shiftYm, split, sum } from './salesMath';
+import { calendar, clientRows, forecast, reason, shiftYm, split, sum } from './salesMath';
 
 const inv = (date: string, client: string, revenue: number): SalesInvoice => ({
   orderId: Number(date.replace(/-/g, '')), orderNumber: date, date, client, revenue, lines: [],
 });
 const month = (ym: string, today: string, invoices: SalesInvoice[]): SalesMonth => ({
-  updatedAt: '', refreshMinutes: 30, ym, today, firstYm: '2026-11', invoices, clients: [], pending: [],
+  updatedAt: '', refreshMinutes: 30, ym, today, firstYm: '2026-11', months: [], invoices, clients: [], pending: [],
 });
 
 describe('매출분석 계산', () => {
@@ -19,7 +19,6 @@ describe('매출분석 계산', () => {
       { name: '다', now: 0, before: 0, diff: 0 },
       { name: '나', now: -40, before: 0, diff: -40 },
     ]);
-    expect(cumulative(s.cur, 15).slice(-2)).toEqual([300, 260]);
   });
   it('지난 달을 보면 한 달 전체, 월말 예상 없음', () => {
     const s = split(month('2026-11', '2026-12-15', list));
@@ -28,6 +27,12 @@ describe('매출분석 계산', () => {
   it('월말 예상 = 평일 하루 평균 × 남은 평일', () => {
     const s = split(month('2026-12', '2026-12-15', list)); // 12월 평일 23일 중 11일 지남
     expect(forecast('2026-12', s)).toBeCloseTo((260 / 11) * 23);
+  });
+  it('달력 — 2026-12-01 은 화요일, 날마다 합계', () => {
+    const w = calendar('2026-12', list.filter((v) => v.date.startsWith('2026-12')));
+    expect(w.length).toBe(5);
+    expect(w[0].slice(0, 4)).toEqual([null, null, { day: 1, revenue: 0, count: 0 }, { day: 2, revenue: 300, count: 1 }]);
+    expect(w[4].slice(4)).toEqual([{ day: 31, revenue: 0, count: 0 }, null, null]);
   });
   it('해 넘어가는 달', () => expect([shiftYm('2027-01', -1), shiftYm('2026-12', 1)]).toEqual(['2026-12', '2027-01']));
   it('변한 이유 — 건수 / 건당 금액', () => {

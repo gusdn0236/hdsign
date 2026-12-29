@@ -605,7 +605,7 @@ export interface SalesInvoice {
 }
 export interface SalesClientPace {
   name: string;
-  gapDays: number | null; // 평소 명세서 간격(기록이 적으면 null)
+  gapDays: number | null; // 평소 주문 간격(지시서 기준, 기록이 적으면 null)
   lastDate: string;
   sinceDays: number;
   quiet: boolean;
@@ -622,6 +622,7 @@ export interface SalesMonth {
   ym: string; // 고른 달
   today: string;
   firstYm: string; // 기록이 시작된 달
+  months: { ym: string; revenue: number; count: number }[]; // 최근 12달, 오래된 달부터
   invoices: SalesInvoice[]; // 고른 달 + 지난달
   clients: SalesClientPace[];
   pending: SalesTodo[];

@@ -42,14 +42,20 @@ export function forecast(ym: string, s: Split): number | null {
   return done >= 3 && left > 0 ? sum(s.cur) * (1 + left / done) : null;
 }
 
-/** 1일부터 n일까지 날마다 쌓인 매출. */
-export function cumulative(a: SalesInvoice[], n: number): number[] {
-  const day = new Array<number>(n).fill(0);
-  a.forEach((v) => {
-    if (dayOf(v.date) <= n) day[dayOf(v.date) - 1] += v.revenue;
-  });
-  let t = 0;
-  return day.map((x) => (t += x));
+export interface DayCell {
+  day: number;
+  revenue: number;
+  count: number;
+}
+/** 달력 — 일요일부터 한 주씩. 달 밖의 칸은 null. */
+export function calendar(ym: string, a: SalesInvoice[]): (DayCell | null)[][] {
+  const cells: (DayCell | null)[] = new Array(new Date(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)) - 1, 1).getDay()).fill(null);
+  for (let day = 1; day <= daysIn(ym); day++) {
+    const v = a.filter((x) => dayOf(x.date) === day);
+    cells.push({ day, revenue: sum(v), count: v.length });
+  }
+  while (cells.length % 7) cells.push(null);
+  return Array.from({ length: cells.length / 7 }, (_, i) => cells.slice(i * 7, i * 7 + 7));
 }
 
 export interface ClientRow {

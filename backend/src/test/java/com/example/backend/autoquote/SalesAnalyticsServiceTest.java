@@ -14,8 +14,6 @@ import java.time.YearMonth;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** 매출분석 — 완료 명세서만, 딸린주문 제외, 작업완료 포함, 마이너스는 빼기, 챙길 일. */
 class SalesAnalyticsServiceTest {
@@ -27,15 +25,20 @@ class SalesAnalyticsServiceTest {
     void db() {
         j = new JdbcTemplate(new DriverManagerDataSource("jdbc:h2:mem:sa" + System.nanoTime() + ";DB_CLOSE_DELAY=-1", "sa", ""));
         j.execute("CREATE TABLE client_users (id BIGINT PRIMARY KEY, company_name VARCHAR(100))");
-        j.execute("CREATE TABLE orders (id BIGINT PRIMARY KEY, order_number VARCHAR(40), client_id BIGINT, deleted_at TIMESTAMP, request_type VARCHAR(20) DEFAULT 'ORDER')");
+        j.execute("CREATE TABLE orders (id BIGINT PRIMARY KEY, order_number VARCHAR(40), client_id BIGINT, deleted_at TIMESTAMP, request_type VARCHAR(20) DEFAULT 'ORDER', created_at TIMESTAMP)");
         j.execute("CREATE TABLE autoquote_estimate (id BIGINT AUTO_INCREMENT PRIMARY KEY, order_id BIGINT, grid_json CLOB, easyform_uploaded_at TIMESTAMP)");
         j.execute("CREATE TABLE easyform_pending_link (id BIGINT PRIMARY KEY, order_numbers VARCHAR(500), ef_client VARCHAR(200), created_at TIMESTAMP)");
-        j.update("INSERT INTO client_users VALUES (1,'오디'),(2,'나라광고')");
+        j.update("INSERT INTO client_users VALUES (1,'오디'),(2,'나라광고'),(3,'옛거래처')");
     }
 
     private void order(long id, int client, LocalDate done) {
         j.update("INSERT INTO orders(id,order_number,client_id,deleted_at) VALUES (?,?,?,?)", id, "주문-" + id, client,
                 done == null ? null : Timestamp.valueOf(done.atStartOfDay()));
+    }
+
+    private void ordered(long id, int client, int daysAgo) {
+        order(id, client, null);
+        j.update("UPDATE orders SET created_at=? WHERE id=?", Timestamp.valueOf(today.minusDays(daysAgo).atStartOfDay()), id);
     }
 
     private void estimate(long orderId, String json, boolean complete) {
@@ -94,6 +97,9 @@ class SalesAnalyticsServiceTest {
             estimate(k + 1, doc("1000", now.minusMonths(k).atDay(1), row("아크릴", "A", "1", "1000")), true);
         }
         assertEquals(2, view(null).invoices().size());
+        order(9, 1, null);
+        estimate(9, doc("5000", today.plusDays(1), row("아크릴", "A", "1", "5000")), true); // 아직 안 온 발행일
+        assertEquals(List.of(1000L, 1000L, 1000L), view(null).months().stream().map(t -> t.revenue()).toList());
         MonthView old = view(now.minusMonths(2).toString());
         assertEquals(1, old.invoices().size());
         assertEquals(now.minusMonths(2).toString(), old.firstYm());
@@ -106,14 +112,18 @@ class SalesAnalyticsServiceTest {
         j.update("INSERT INTO easyform_pending_link VALUES (1,'3','오디',CURRENT_TIMESTAMP)");
         int[] ago = {40, 37, 34, 31};
         for (int k = 0; k < 4; k++) {
-            order(20 + k, 2, null);
-            estimate(20 + k, doc("1000", today.minusDays(ago[k]), row("아크릴", "A", "1", "1000")), true);
+            ordered(20 + k, 2, ago[k]); // 3일마다 오다가 31일째 없음
+            ordered(30 + k, 1, ago[k]);
+            ordered(40 + k, 3, ago[k] + 100); // 이미 떠난 곳
         }
+        estimate(20, doc("1000", today, row("아크릴", "A", "1", "1000")), true); // 늦게 끊은 명세서는 주문이 아니다
+        ordered(50, 1, 2); // 명세서는 없어도 지시서는 왔다 → 뜸한 게 아님
         MonthView v = view(null);
         assertEquals(1, v.pending().size());
-        assertEquals(1, v.clients().size());
-        assertTrue(v.clients().get(0).quiet());
-        assertEquals(3, v.clients().get(0).gapDays());
-        assertFalse(v.clients().get(0).sinceDays() < 31);
+        assertEquals(List.of("나라광고"),
+                v.clients().stream().filter(c -> c.quiet()).map(c -> c.name()).toList());
+        var quiet = v.clients().stream().filter(c -> c.quiet()).findFirst().orElseThrow();
+        assertEquals(3, quiet.gapDays());
+        assertEquals(31, quiet.sinceDays());
     }
 }

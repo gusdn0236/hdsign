@@ -36,8 +36,10 @@ public class SalesAnalyticsService {
 
     /** 자동으로 다시 모으는 주기(분). */
     public static final int REFRESH_MINUTES = 30;
-    /** 주문이 뜸해짐 = 마지막 명세서가 이 날수 이상 지났고, 평소 간격의 2.5배도 넘음. */
+    /** 주문이 뜸해짐 = 마지막 지시서가 이 날수 이상 지났고, 평소 간격의 2.5배도 넘음. */
     static final int QUIET_MIN_DAYS = 14;
+    /** 이보다 오래 끊긴 곳은 이미 떠난 곳으로 보고 '연락해 볼 거래처'에 안 띄운다. */
+    static final int QUIET_MAX_DAYS = 90;
 
     private static final Pattern NUM = Pattern.compile("-?\\d[\\d,]*(?:\\.\\d+)?");
     private static final Pattern P_YMD = Pattern.compile("(\\d{4})\\D+(\\d{1,2})\\D+(\\d{1,2})");
@@ -50,7 +52,8 @@ public class SalesAnalyticsService {
         this.jdbc = jdbc;
     }
 
-    private record Snapshot(LocalDateTime at, List<Invoice> invoices, List<Todo> pending) {
+    private record Snapshot(LocalDateTime at, List<Invoice> invoices, Map<String, TreeSet<LocalDate>> orderDays,
+                            List<Todo> pending) {
     }
 
     /** 고른 달의 화면 데이터. ym 이 없거나 이상하면 이번 달. */
@@ -65,7 +68,8 @@ public class SalesAnalyticsService {
     }
 
     private synchronized Snapshot rebuild() {
-        Snapshot built = new Snapshot(LocalDateTime.now().withNano(0), loadInvoices(), loadPending());
+        Snapshot built = new Snapshot(LocalDateTime.now().withNano(0), loadInvoices(), loadOrderDays(),
+                loadPending());
         cache.set(built);
         return built;
     }
@@ -170,19 +174,44 @@ public class SalesAnalyticsService {
         String prev = ym.minusMonths(1).toString();
         List<Invoice> two = s.invoices().stream()
                 .filter(v -> v.date().startsWith(cur) || v.date().startsWith(prev)).toList();
-        return new MonthView(s.at().toString(), REFRESH_MINUTES, cur, today.toString(), first.toString(), two,
-                clients(s.invoices(), today), s.pending());
+        return new MonthView(s.at().toString(), REFRESH_MINUTES, cur, today.toString(), first.toString(),
+                months(s.invoices(), first, today), two,
+                clients(s.orderDays(), today), s.pending());
     }
 
-    /** 거래처별 평소 간격·마지막 명세서(전체 기간, 오늘까지). */
-    private static List<ClientPace> clients(List<Invoice> all, LocalDate today) {
-        Map<String, TreeSet<LocalDate>> days = new TreeMap<>();
+    /** 최근 12달 월별 매출(오래된 달부터, 없는 달은 0). 발행일이 오늘 뒤인 것은 아직 안 센다. */
+    private static List<MonthTotal> months(List<Invoice> all, YearMonth first, LocalDate today) {
+        YearMonth now = YearMonth.from(today);
+        YearMonth from = first.isBefore(now.minusMonths(11)) ? now.minusMonths(11) : first;
+        Map<String, long[]> sums = new TreeMap<>();
+        for (YearMonth m = from; !m.isAfter(now); m = m.plusMonths(1)) {
+            sums.put(m.toString(), new long[2]);
+        }
         for (Invoice v : all) {
-            LocalDate d = LocalDate.parse(v.date());
-            if (!d.isAfter(today)) {
-                days.computeIfAbsent(v.client(), k -> new TreeSet<>()).add(d);
+            long[] t = sums.get(v.date().substring(0, 7));
+            if (t != null && v.date().compareTo(today.toString()) <= 0) {
+                t[0] += v.revenue();
+                t[1]++;
             }
         }
+        return sums.entrySet().stream().map(e -> new MonthTotal(e.getKey(), e.getValue()[0], (int) e.getValue()[1]))
+                .toList();
+    }
+
+    /** 거래처별 지시서가 들어온 날들. 명세서는 늦게 끊는 일이 있어 '주문이 뜸한지'는 지시서로 본다. */
+    private Map<String, TreeSet<LocalDate>> loadOrderDays() {
+        Map<String, TreeSet<LocalDate>> days = new TreeMap<>();
+        jdbc.query("SELECT cu.company_name, o.created_at FROM orders o JOIN client_users cu ON cu.id = o.client_id "
+                        + "WHERE o.request_type = 'ORDER' AND o.created_at IS NOT NULL AND o.order_number NOT LIKE '데모-%'",
+                rs -> {
+                    days.computeIfAbsent(clientName(rs.getString(1)), k -> new TreeSet<>())
+                            .add(rs.getTimestamp(2).toLocalDateTime().toLocalDate());
+                });
+        return days;
+    }
+
+    /** 거래처별 평소 주문 간격·마지막 주문(전체 기간). */
+    private static List<ClientPace> clients(Map<String, TreeSet<LocalDate>> days, LocalDate today) {
         List<ClientPace> out = new ArrayList<>();
         days.forEach((name, set) -> {
             LocalDate[] ds = set.toArray(LocalDate[]::new);
@@ -191,10 +220,10 @@ public class SalesAnalyticsService {
                 gaps[i - 1] = ChronoUnit.DAYS.between(ds[i - 1], ds[i]);
             }
             Arrays.sort(gaps);
-            // 명세서 날짜가 4일치는 있어야 '평소 간격'이라 부를 수 있다.
+            // 주문한 날이 4일은 있어야 '평소 간격'이라 부를 수 있다.
             Integer gap = gaps.length >= 3 ? (int) gaps[gaps.length / 2] : null;
             long since = ChronoUnit.DAYS.between(set.last(), today);
-            boolean quiet = gap != null && since >= QUIET_MIN_DAYS && since > gap * 2.5;
+            boolean quiet = gap != null && since >= QUIET_MIN_DAYS && since <= QUIET_MAX_DAYS && since > gap * 2.5;
             out.add(new ClientPace(name, gap, set.last().toString(), (int) since, quiet));
         });
         return out;
@@ -234,7 +263,10 @@ public class SalesAnalyticsService {
     // ---- 응답 DTO ----
     /** invoices = 고른 달 + 지난달(발행일 순). today 기준으로 화면이 '지난달 이맘때'를 자른다. */
     public record MonthView(String updatedAt, int refreshMinutes, String ym, String today, String firstYm,
-                            List<Invoice> invoices, List<ClientPace> clients, List<Todo> pending) {
+                            List<MonthTotal> months, List<Invoice> invoices, List<ClientPace> clients, List<Todo> pending) {
+    }
+
+    public record MonthTotal(String ym, long revenue, int count) {
     }
 
     public record Invoice(Long orderId, String orderNumber, String date, String client, long revenue,
@@ -244,7 +276,7 @@ public class SalesAnalyticsService {
     public record Line(String group, String material, String form, String code, String item, long amount) {
     }
 
-    /** gapDays = 평소 명세서 간격(중간값, 기록이 적으면 null). */
+    /** gapDays = 평소 주문 간격(중간값, 기록이 적으면 null). */
     public record ClientPace(String name, Integer gapDays, String lastDate, int sinceDays, boolean quiet) {
     }
 
