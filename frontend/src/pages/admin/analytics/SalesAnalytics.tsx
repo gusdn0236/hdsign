@@ -1,5 +1,5 @@
 import { Fragment, Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { KeyboardEvent } from 'react';
+import type { KeyboardEvent, ReactNode } from 'react';
 import { useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import { useAuth } from '../../../context/AuthContext.jsx';
 import { salesMonth } from '../autoquote/annot/api';
@@ -115,6 +115,28 @@ function useKept<T>(name: string, first: T): [T, (v: T) => void] {
   return [value, set];
 }
 
+/** 위 줄 — 스크롤하다 화면 위에 걸리면 색이 짙어져 아래 내용과 구분된다 */
+function TopBar({ children }: { children: ReactNode }) {
+  const mark = useRef<HTMLDivElement>(null); // 원래 자리
+  const [stuck, setStuck] = useState(false);
+  useEffect(() => {
+    const check = () => setStuck((mark.current?.getBoundingClientRect().top ?? 0) < -1);
+    check();
+    window.addEventListener('scroll', check, { passive: true });
+    window.addEventListener('resize', check);
+    return () => {
+      window.removeEventListener('scroll', check);
+      window.removeEventListener('resize', check);
+    };
+  }, []);
+  return (
+    <>
+      <div ref={mark} />
+      <div className={'sa-top' + (stuck ? ' stuck' : '')}>{children}</div>
+    </>
+  );
+}
+
 function Main() {
   const { token } = useAuth();
   const navigate = useNavigate();
@@ -218,7 +240,7 @@ function Main() {
 
   return (
     <div className="sa-main" ref={root}>
-      <div className="sa-top">
+      <TopBar>
         {detail ? (
           <button type="button" className="sa-back" onClick={back}>
             <span aria-hidden="true">‹</span> {view.from}{euro(view.from ?? '')} 돌아가기
@@ -243,7 +265,7 @@ function Main() {
             </button>
           </div>
         )}
-      </div>
+      </TopBar>
 
       <div className={'sa-body' + (busy && shown !== data.ym ? ' busy' : '')} key={detail ? nameOf(detail) : tab}>
         {detail?.kind === 'client' && <ClientDetail {...props} name={detail.name} />}
