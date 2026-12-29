@@ -100,14 +100,15 @@ public class SalesAnalyticsService {
     /**
      * 홈페이지 명세서(autoquote_estimate) 중 <b>이지폼 입력까지 끝난(완료) 것만</b> — 임시저장은 아직 매출 아님.
      * 날짜 = 이지폼 발행일(easyformSync.efKey) → 없으면 이지폼 입력 날짜. 거래처 = 주문의 거래처(거래처관리 정식명).
-     * 합친 명세서의 '딸린 주문'(sharedWith 포인터)은 대표 주문 1장만 센다. 휴지통 주문은 뺀다.
+     * 합친 명세서의 '딸린 주문'(sharedWith 포인터)은 대표 주문 1장만 센다.
+     * orders.deleted_at 은 삭제가 아니라 [작업완료] 표시라서 거르면 안 된다(끝난 일 매출이 통째로 빠짐).
      */
     private List<Inv> load() {
         List<Inv> out = new ArrayList<>();
         jdbc.query("SELECT e.order_id, o.order_number, e.grid_json, e.easyform_uploaded_at, cu.company_name "
                         + "FROM autoquote_estimate e JOIN orders o ON o.id = e.order_id "
                         + "LEFT JOIN client_users cu ON cu.id = o.client_id "
-                        + "WHERE e.easyform_uploaded_at IS NOT NULL AND o.deleted_at IS NULL",
+                        + "WHERE e.easyform_uploaded_at IS NOT NULL",
                 rs -> {
                     JsonNode doc;
                     try {

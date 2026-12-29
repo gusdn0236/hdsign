@@ -308,7 +308,7 @@ export default function SalesAnalytics() {
 
       <div className="sa-foot">
         매출 = 명세서 합계(VAT 제외) · 홈페이지에서 작성하고 이지폼 입력까지 끝낸(완료) 명세서만 · 날짜 = 이지폼 발행일 ·
-        임시저장·휴지통 주문은 빠져요
+        임시저장·연결 대기중은 빠져요
       </div>
 
       {picked && clientDetails[picked] && <ClientModal detail={clientDetails[picked]} onClose={() => setPicked(null)} />}

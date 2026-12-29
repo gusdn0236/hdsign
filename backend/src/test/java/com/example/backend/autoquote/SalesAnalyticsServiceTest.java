@@ -9,7 +9,7 @@ import java.time.LocalDate;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-/** 매출분석 — 홈페이지 완료 명세서만, 임시저장·딸린주문·휴지통 제외, 발행일 기준 집계. */
+/** 매출분석 — 홈페이지 완료 명세서만, 임시저장·딸린주문 제외, 작업완료(deleted_at) 포함, 발행일 기준 집계. */
 class SalesAnalyticsServiceTest {
 
     @Test
@@ -37,20 +37,20 @@ class SalesAnalyticsServiceTest {
         // 딸린 주문 — 제외
         j.update("INSERT INTO autoquote_estimate(order_id,grid_json,easyform_uploaded_at) VALUES (13,?,CURRENT_TIMESTAMP)",
                 "{\"sharedWith\":10}");
-        // 휴지통 주문 — 제외
+        // 작업완료로 넘어간 주문(deleted_at 있음) — 포함
         j.update("INSERT INTO autoquote_estimate(order_id,grid_json,easyform_uploaded_at) VALUES (14,?,CURRENT_TIMESTAMP)",
                 grid + "}");
 
         SalesAnalyticsService.SalesAnalytics a = new SalesAnalyticsService(j).rebuild();
-        assertEquals(2, a.summary().invoices());
-        assertEquals(160000, a.summary().totalRevenue());
-        assertEquals(160000, a.thisMonth().revenue());
-        assertEquals(160000, a.thisMonth().todayRevenue());
+        assertEquals(3, a.summary().invoices());
+        assertEquals(260000, a.summary().totalRevenue());
+        assertEquals(260000, a.thisMonth().revenue());
+        assertEquals(260000, a.thisMonth().todayRevenue());
         assertEquals(today, a.daily().get(a.daily().size() - 1).key());
         assertEquals(60, a.daily().size());
         assertEquals("오디", a.topClients().get(0).name());
         assertEquals("아크릴", a.topItems().get(0).name());
-        assertEquals(2, a.recent().size());
+        assertEquals(3, a.recent().size());
         assertEquals(2, a.materials().size());
     }
 }
