@@ -44,11 +44,6 @@ export default function SalesAnalytics(mobile: Mobile = {}) {
   const [unlocked, setUnlocked] = useState(() => sessionStorage.getItem('sa-unlocked') === '1');
   return (
     <div className={'sa-shell' + (mobile.onExit ? ' sa-phone' : '')}>
-      {mobile.onExit && (
-        <button type="button" className="sa-exit" onClick={mobile.onExit}>
-          ‹ 작업 지시서
-        </button>
-      )}
       {unlocked || mobile.onExit ? <Main {...mobile} /> : <Gate onOpen={() => setUnlocked(true)} />}
     </div>
   );
@@ -148,7 +143,7 @@ function TopBar({ children }: { children: ReactNode }) {
   );
 }
 
-function Main({ onExpired, onWorksheet }: Mobile) {
+function Main({ onExit, onExpired, onWorksheet }: Mobile) {
   const { token } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
@@ -232,15 +227,23 @@ function Main({ onExpired, onWorksheet }: Mobile) {
   }, [data]);
 
   const s = useMemo(() => (data ? split(data) : null), [data]);
+  const exit = onExit && (
+    <button type="button" className="sa-exit" onClick={onExit}>
+      ‹ 작업 지시서
+    </button>
+  );
   if (!data || !s) {
     return (
-      <div className="sa-main sa-load">
-        {failed ? '매출분석을 불러오지 못했어요.' : '매출 데이터를 모으는 중…'}
-        {failed && (
-          <button type="button" className="sa-lk" onClick={() => load()}>
-            다시 불러오기
-          </button>
-        )}
+      <div className="sa-main">
+        {exit}
+        <div className="sa-load">
+          {failed ? '매출분석을 불러오지 못했어요.' : '매출 데이터를 모으는 중…'}
+          {failed && (
+            <button type="button" className="sa-lk" onClick={() => load()}>
+              다시 불러오기
+            </button>
+          )}
+        </div>
       </div>
     );
   }
@@ -267,6 +270,7 @@ function Main({ onExpired, onWorksheet }: Mobile) {
         tapped.current = (e.target as Element).closest('button');
       }}
     >
+      {!detail && exit /* 뒤로 가는 버튼은 한 번에 하나만(사용자 2026-12-29) — 상세에서는 돌아가기만 */}
       <TopBar>
         {detail ? (
           <button type="button" className="sa-back" onClick={back}>

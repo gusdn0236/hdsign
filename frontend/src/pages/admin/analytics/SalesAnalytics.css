@@ -310,7 +310,7 @@ p + .sa-scroll { margin-top: 18px; }
 
 /* 휴대폰 관리자모드(/m/analytics) */
 .sa-shell.sa-phone { padding-top: calc(10px + env(safe-area-inset-top)); padding-bottom: calc(60px + env(safe-area-inset-bottom)); }
-.sa-exit { min-height: 44px; padding: 0 12px 0 0; border: 0; background: none; color: #00757a; font: inherit; font-weight: 600; cursor: pointer; }
+.sa-main .sa-exit { display: block; padding: 0 12px 0 0; color: #00757a; font-size: 17px; font-weight: 600; }
 .sa-phone .sa-main > .sa-top { top: env(safe-area-inset-top); }
 .sa-phone .sa-main > .sa-top.stuck { clip-path: inset(-60px -100vmax 0); }
 .sa-phone .sa-main h1 { margin-top: 20px; }
