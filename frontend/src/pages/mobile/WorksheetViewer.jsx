@@ -9,7 +9,6 @@ import 'react-pdf/dist/Page/TextLayer.css';
 import './WorksheetViewer.css';
 import { ALL_WORKERS, DEPT_TABLETS, completedViaQr, isDeptTablet } from '../../data/workers.js';
 import { getStoredWorker, setStoredWorker } from '../../data/workerStorage.js';
-import { useAdminGate } from '../../components/adminGate/AdminGate.jsx';
 import DevTab, { useDevTab } from '../../components/DevTab.jsx';
 import CompletionConfirmModal from '../../components/common/CompletionConfirmModal.jsx';
 import PrintCopiesPicker from '../../components/common/PrintCopiesPicker.jsx';
@@ -160,7 +159,6 @@ export default function WorksheetViewer() {
     const [worker, setWorker] = useState(() => getStoredWorker());
     const [showWorkerModal, setShowWorkerModal] = useState(false);
     const devTab = useDevTab(showWorkerModal);
-    const adminGate = useAdminGate();
     const [workerDraft, setWorkerDraft] = useState('');
     const [queued, setQueued] = useState([]);
     const [compressing, setCompressing] = useState(false);
@@ -1090,11 +1088,9 @@ export default function WorksheetViewer() {
     const submitWorker = () => {
         const v = (workerDraft || '').trim();
         if (!v) return;
-        adminGate.ask(v, () => {
-            setWorker(v);
-            setStoredWorker(v);
-            setShowWorkerModal(false);
-        });
+        setWorker(v);
+        setStoredWorker(v);
+        setShowWorkerModal(false);
     };
     const openChangeWorker = () => {
         setWorkerDraft(worker || '');
@@ -1927,7 +1923,6 @@ export default function WorksheetViewer() {
 
             {devTab.open && <DevTab onClose={devTab.close} />}
 
-            {adminGate.modal}
             {showWorkerModal && (
                 <div className="wsv-modal-backdrop" onClick={() => worker && setShowWorkerModal(false)}>
                     <div className="wsv-modal" onClick={(e) => e.stopPropagation()}>

@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { ALL_WORKERS } from '../../data/workers.js';
 import { getStoredWorker, setStoredWorker } from '../../data/workerStorage.js';
-import { useAdminGate } from '../../components/adminGate/AdminGate.jsx';
 import CompletionConfirmModal from '../../components/common/CompletionConfirmModal.jsx';
 import { compressImage } from '../../utils/compressImage.js';
 import './EvidenceQuickCapture.css';
@@ -16,7 +15,6 @@ export default function EvidenceQuickCapture() {
 
     const [worker, setWorker] = useState(() => getStoredWorker());
     const [showWorkerPicker, setShowWorkerPicker] = useState(false);
-    const adminGate = useAdminGate();
 
     const [summary, setSummary] = useState(null);
     const [summaryError, setSummaryError] = useState('');
@@ -108,11 +106,9 @@ export default function EvidenceQuickCapture() {
     };
 
     const submitWorker = (name) => {
-        adminGate.ask(name, () => {
-            setWorker(name);
-            setStoredWorker(name);
-            setShowWorkerPicker(false);
-        });
+        setWorker(name);
+        setStoredWorker(name);
+        setShowWorkerPicker(false);
     };
 
     const handleConfirmComplete = async () => {
@@ -241,8 +237,6 @@ export default function EvidenceQuickCapture() {
                     </div>
                 </div>
             )}
-
-            {adminGate.modal}
 
             <CompletionConfirmModal
                 open={showCompleteConfirm}

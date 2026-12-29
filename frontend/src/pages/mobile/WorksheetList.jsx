@@ -4,7 +4,7 @@ import WorksheetThumbnail from '../../components/common/WorksheetThumbnail.jsx';
 import { ALL_WORKERS, DEPT_TABLETS, matchesWorker, isDoneFor, isDeptTablet } from '../../data/workers.js';
 import { getStoredWorker, setStoredWorker } from '../../data/workerStorage.js';
 import { getAdminMode, isAdminWorker, setAdminMode } from '../../data/adminWorkers.js';
-import { useAdminGate } from '../../components/adminGate/AdminGate.jsx';
+import AdminPasscode from '../../components/adminGate/AdminGate.jsx';
 import DevTab, { useDevTab } from '../../components/DevTab.jsx';
 import { applyPushMode, getStoredPushMode, isPushSupported } from '../../utils/push.js';
 import { rememberAllListItems } from './pdfPrefetch.js';
@@ -191,11 +191,11 @@ export default function WorksheetList() {
     });
     const [showWorkerModal, setShowWorkerModal] = useState(false);
     const devTab = useDevTab(showWorkerModal);
-    const adminGate = useAdminGate();
+    const [askAdmin, setAskAdmin] = useState(false); // 관리자 칸을 켜는 중 — 비밀번호 묻기
     const navigate = useNavigate();
     // 관리자모드 — 관리자 담당자만. 켜면 모든 지시서가 보이고 '내 지시서만 보기' 자리에 [매출분석]
     const [adminMode, setAdminModeOn] = useState(() => getAdminMode(getStoredWorker()));
-    const switchAdminMode = (on) => { setAdminMode(on); setAdminModeOn(on); };
+    const switchAdminMode = (name) => { setAdminMode(name); setAdminModeOn(!!name); };
     const [workerDraft, setWorkerDraft] = useState('');
     // 지시서 변경 알림 설정 — 'all' | 'mine' | 'off'.
     const [showPushModal, setShowPushModal] = useState(false);
@@ -252,16 +252,14 @@ export default function WorksheetList() {
     const submitWorker = () => {
         const v = workerDraft.trim();
         if (!v) return;
-        adminGate.ask(v, () => {
-            setWorker(v);
-            setStoredWorker(v);
-            // 직원이 바뀌었거나 새로 설정된 시점 — mineOnly off 마커는 그 직원 한정이라 초기화하고
-            // mineOnly 자동 ON 으로 복귀("담당자가 선택되었다면 항상 체크" 정책).
-            setStoredMineOffWorker('');
-            setMineOnly(true);
-            setShowWorkerModal(false);
-            setAdminModeOn(getAdminMode(v));
-        });
+        setWorker(v);
+        setStoredWorker(v);
+        // 직원이 바뀌었거나 새로 설정된 시점 — mineOnly off 마커는 그 직원 한정이라 초기화하고
+        // mineOnly 자동 ON 으로 복귀("담당자가 선택되었다면 항상 체크" 정책).
+        setStoredMineOffWorker('');
+        setMineOnly(true);
+        setShowWorkerModal(false);
+        setAdminModeOn(getAdminMode(v));
     };
 
     const handlePushModeChange = async (mode) => {
@@ -586,7 +584,7 @@ export default function WorksheetList() {
                                 type="checkbox"
                                 className="ws-mine-checkbox"
                                 checked={adminMode}
-                                onChange={(e) => (e.target.checked ? adminGate.ask(myWorker, () => switchAdminMode(true)) : switchAdminMode(false))}
+                                onChange={(e) => (e.target.checked ? setAskAdmin(true) : switchAdminMode(''))}
                             />
                         </label>
                     )}
@@ -616,13 +614,16 @@ export default function WorksheetList() {
 
                 <div className="ws-personal-row">
                     {adminMode ? (
-                        <button
-                            type="button"
-                            className="ws-sales-btn"
-                            onClick={() => { rememberWorksheetListView(); navigate('/m/analytics'); }}
-                        >
-                            매출분석
-                        </button>
+                        // 관리자 버튼 줄 — 새 버튼은 여기에 같은 모양으로 이어 붙인다(넘치면 다음 줄로)
+                        <div className="ws-admin-menu">
+                            <button
+                                type="button"
+                                className="ws-dept-chip-btn ws-admin-btn"
+                                onClick={() => { rememberWorksheetListView(); navigate('/m/analytics'); }}
+                            >
+                                매출분석
+                            </button>
+                        </div>
                     ) : (
                     <label className="ws-mine-toggle">
                         <input
@@ -818,7 +819,12 @@ export default function WorksheetList() {
 
             {devTab.open && <DevTab onClose={devTab.close} />}
 
-            {adminGate.modal}
+            {askAdmin && (
+                <AdminPasscode
+                    onClose={() => setAskAdmin(false)}
+                    onOk={() => { setAskAdmin(false); switchAdminMode(myWorker); }}
+                />
+            )}
             {showWorkerModal && (
                 <div
                     className="ws-dept-modal-backdrop"

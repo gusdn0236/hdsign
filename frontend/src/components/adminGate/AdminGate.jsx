@@ -1,38 +1,10 @@
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ADMIN_PASSCODE, isAdminVerified, isAdminWorker, setAdminMode, setAdminVerified } from '../../data/adminWorkers.js';
+import { ADMIN_PASSCODE } from '../../data/adminWorkers.js';
 import './AdminGate.css';
 
-/** 관리자 담당자면 비밀번호를 먼저 묻는다. ask(이름, 통과하면 할 일) + 화면에 {modal} 을 그려 둘 것. */
-export function useAdminGate() {
-    const [asking, setAsking] = useState(null); // { name, run }
-    const ask = (name, run) => {
-        if (!isAdminWorker(name)) {
-            // 다른 담당자로 바꾸면 관리자 자격도 내려놓는다 — 다시 고르면 비밀번호부터
-            setAdminVerified('');
-            setAdminMode(false);
-            run();
-        } else if (isAdminVerified(name)) {
-            run();
-        } else {
-            setAsking({ name, run });
-        }
-    };
-    const modal = asking && (
-        <Passcode
-            name={asking.name}
-            onClose={() => setAsking(null)}
-            onOk={() => {
-                setAdminVerified(asking.name);
-                setAsking(null);
-                asking.run();
-            }}
-        />
-    );
-    return { ask, modal };
-}
-
-function Passcode({ name, onOk, onClose }) {
+/** 관리자모드를 켤 때 묻는 비밀번호 창. */
+export default function AdminPasscode({ onOk, onClose }) {
     const [value, setValue] = useState('');
     const [wrong, setWrong] = useState(false);
     const check = (v) => {
@@ -54,7 +26,7 @@ function Passcode({ name, onOk, onClose }) {
                 onSubmit={(e) => { e.preventDefault(); check(value); }}
             >
                 <h2 id="agate-title">비밀번호</h2>
-                <p>{name} 담당자는 비밀번호를 눌러야 해요.</p>
+                <p>관리자모드를 켜려면 비밀번호를 눌러 주세요.</p>
                 <input
                     type="password"
                     inputMode="numeric"

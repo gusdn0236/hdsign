@@ -863,7 +863,11 @@
 /* 관리자모드(2026-12-29) */
 .ws-list-title-row { flex-wrap: wrap; }
 .ws-title-actions { flex-wrap: wrap; margin-left: auto; justify-content: flex-end; }
+/* 키 작은 폰에서도 담당 설정 창의 [저장]까지 내려갈 수 있게 */
+.ws-dept-modal { max-height: calc(100dvh - 32px); overflow-y: auto; box-sizing: border-box; }
 .ws-admin-tag { font-size: 14px; font-weight: 700; color: #5eead4; white-space: nowrap; }
 .ws-admin-check { gap: 7px; height: 36px; padding: 0 6px; }
-.ws-sales-btn { height: 48px; padding: 0 18px; border: none; border-radius: 12px; background: #009297; color: #fff; font-size: 16px; font-weight: 800; cursor: pointer; }
-.ws-sales-btn:active { background: #00757a; }
+.ws-admin-menu { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; align-self: start; }
+.ws-land .ws-admin-menu { gap: 8px; align-self: center; justify-content: flex-end; }
+.ws-admin-btn { background: #0f766e; border-color: #0f766e; } /* 크기·모양은 옆의 담당·푸시알림 칩(.ws-dept-chip-btn)과 같다 */
+.ws-admin-btn:active { background: #115e59; }

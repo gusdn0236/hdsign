@@ -9,6 +9,8 @@
 //     일부 인앱 환경에서도 살아남는다. 읽을 때 localStorage → cookie 순으로 fallback,
 //     cookie 에서 회수되면 localStorage 를 즉시 다시 채워 자가복구.
 
+import { setAdminMode } from './adminWorkers.js';
+
 export const WORKER_KEY = 'hdsign_uploader_worker';
 
 const COOKIE_MAX_AGE_SEC = 60 * 60 * 24 * 365; // 1년
@@ -62,6 +64,7 @@ export function getStoredWorker() {
 
 export function setStoredWorker(value) {
     const v = (value || '').trim();
+    if (v !== getStoredWorker()) setAdminMode(''); // 담당이 바뀌면 관리자모드는 끈다 — 다시 켤 때 비밀번호부터
     try {
         if (v) localStorage.setItem(WORKER_KEY, v);
         else localStorage.removeItem(WORKER_KEY);
