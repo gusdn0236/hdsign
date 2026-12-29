@@ -12,6 +12,7 @@ import { ScrapPin } from "./scrap/ScrapDrawer.tsx";
 import { homeScrap } from "./scrap/scrapStore.ts";
 import "./OrderAdmin.css";
 import OrderCardFace from "./OrderCardFace.jsx";
+import { fetchQuoteAsks } from "../../utils/quoteNotes.js";
 import {
   stmtStateOf,
   DELIVERY_SHORT_LABELS,
@@ -228,12 +229,14 @@ export default function OrderAdmin({ requestType = "ORDER" }) {
   const [nameDraft, setNameDraft] = useState(loadEditorName);
   const deviceIdRef = useRef(null);
   if (!deviceIdRef.current) deviceIdRef.current = getOrCreateDeviceId();
+  // 견적요청 중인 지시서 { 주문번호: { by } } — 카드 빨간 느낌표. 목록과 같이(20초마다) 새로 받는다.
+  const [quoteAsks, setQuoteAsks] = useState({});
   // 저장 성공 시 해당 주문의 "명세서" 배지를 즉시 점등(재요청 없이 목록/모달 동기).
   // 작성자 = 이 PC 이름 — 배지에 "ㅇㅇㅇ님: 임시저장" 으로 바로 반영(서버 값과 동일).
-  const markEstimateSaved = useCallback((id, review = false) => {
+  const markEstimateSaved = useCallback((id) => {
     const patch = (o) =>
       o.id === id
-        ? { ...o, hasEstimate: true, estimateEditorName: editorName || o.estimateEditorName, ...(review ? { estimateReviewRequested: true } : {}) }
+        ? { ...o, hasEstimate: true, estimateEditorName: editorName || o.estimateEditorName }
         : o;
     setOrders((prev) => prev.map(patch));
     setTrashOrders((prev) => prev.map(patch));
@@ -519,6 +522,7 @@ export default function OrderAdmin({ requestType = "ORDER" }) {
     if (!silent) setLoading(true);
     try {
       const auth = { headers: { Authorization: `Bearer ${token}` } };
+      fetchQuoteAsks(token).then(setQuoteAsks).catch(() => { /* 느낌표만 못 바꿈 — 다음 새로고침 때 다시 */ });
       // 20초 자동 새로고침(silent)은 최근 30일(page 0)만 다시 받고, 스크롤로 펼쳐둔 옛날 페이지는 그대로 둔다.
       // 명세서 탭에서 1~3년치까지 내려가 있어도 폴링마다 수십 페이지를 재요청하지 않게.
       const partial = silent && trashPagesRef.current > 1;
@@ -1874,6 +1878,7 @@ export default function OrderAdmin({ requestType = "ORDER" }) {
         statementView={isStatementView}
         editingHolder={editingHolder}
         efPending={stmtState === "pending"}
+        quoteAsk={quoteAsks[order.orderNumber] || null}
         isTrash={isTrash}
         daysLeft={daysLeft}
         isOrderPage={isOrderPage}
@@ -2822,7 +2827,7 @@ export default function OrderAdmin({ requestType = "ORDER" }) {
                           <circle cx="8" cy="8" r="8" fill="currentColor" />
                           <path d="M4.6 8.2l2.2 2.2 4.6-4.8" fill="none" stroke="#fff" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
                         </svg>
-                        {selectedOrder.estimateReviewRequested ? "명세서 완료&확인필요" : "명세서 완료"}{author ? ` · ${author}` : ""}
+                        명세서 완료{author ? ` · ${author}` : ""}
                       </span>
                     ) : selectedOrder.hasEstimate ? (
                       <span className="oc2-pill oc2-pill--draft" title="명세서 임시저장됨 (아직 이지폼 미입력)">
@@ -2830,7 +2835,7 @@ export default function OrderAdmin({ requestType = "ORDER" }) {
                           <circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" strokeWidth="2" />
                           <path d="M8 1.5a6.5 6.5 0 0 1 0 13z" fill="currentColor" />
                         </svg>
-                        {selectedOrder.estimateReviewRequested ? "임시저장&확인필요" : "임시저장"}{author ? ` · ${author}` : ""}
+                        임시저장{author ? ` · ${author}` : ""}
                       </span>
                     ) : null}
                   </div>
@@ -3363,12 +3368,13 @@ export default function OrderAdmin({ requestType = "ORDER" }) {
               orderId={estimateOrderId}
               onClose={() => setEstimateOrderId(null)}
               onOpenOrder={(id) => setEstimateOrderId(id)}
-              onSaved={(review) => markEstimateSaved(estimateOrderId, review)}
-              onReview={(on) => {
-                const patch = (o) => (o.id === estimateOrderId ? { ...o, estimateReviewRequested: on } : o);
-                setOrders((prev) => prev.map(patch));
-                setTrashOrders((prev) => prev.map(patch));
-              }}
+              onSaved={() => markEstimateSaved(estimateOrderId)}
+              onQuoteAsk={(no, on, by) => setQuoteAsks((prev) => {
+                const next = { ...prev };
+                if (on) next[no] = { by };
+                else delete next[no];
+                return next;
+              })}
               onCleared={() => markEstimateCleared(estimateOrderId)}
               onEasyformUploaded={() => markEasyformDone(estimateOrderId)}
             />

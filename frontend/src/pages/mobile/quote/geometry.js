@@ -1,6 +1,6 @@
 // 손글씨 견적서의 좌표 계산 — 획은 항상 '지시서 위 좌표'(긴 변 = 1400)로만 저장한다.
 // 화면에 그리기·손가락 위치 읽기·사진으로 저장하기가 모두 같은 view 하나를 쓰므로 확대해도 위치가 어긋나지 않는다.
-//   view = { k: 단위당 화면 px, tx, ty: 보이는 지시서 왼쪽 위 화면 px, rot: 0 | 90(시계방향) }
+//   view = { k: 단위당 화면 px, tx, ty: 보이는 지시서 왼쪽 위 화면 px, rot: 0 | 90 | 180 | 270(시계방향) }
 
 export const LONG_SIDE = 1400;
 export const MAX_ZOOM = 10;
@@ -12,12 +12,12 @@ export function pageSize(width, height) {
 
 /** 회전까지 적용해 화면에 보이는 크기(px). */
 export function shownSize(size, view) {
-    return view.rot ? { w: size.h * view.k, h: size.w * view.k } : { w: size.w * view.k, h: size.h * view.k };
+    return view.rot % 180 ? { w: size.h * view.k, h: size.w * view.k } : { w: size.w * view.k, h: size.h * view.k };
 }
 
 export function fitView(stage, size, rot, pad = 8) {
-    const w = rot ? size.h : size.w;
-    const h = rot ? size.w : size.h;
+    const w = rot % 180 ? size.h : size.w;
+    const h = rot % 180 ? size.w : size.h;
     const k = Math.max(0.01, Math.min((stage.w - pad * 2) / w, (stage.h - pad * 2) / h));
     return { k, rot, tx: (stage.w - w * k) / 2, ty: (stage.h - h * k) / 2 };
 }
@@ -25,15 +25,21 @@ export function fitView(stage, size, rot, pad = 8) {
 export function toPage(view, size, sx, sy) {
     const x = (sx - view.tx) / view.k;
     const y = (sy - view.ty) / view.k;
-    return view.rot ? { x: y, y: size.h - x } : { x, y };
+    if (view.rot === 90) return { x: y, y: size.h - x };
+    if (view.rot === 180) return { x: size.w - x, y: size.h - y };
+    if (view.rot === 270) return { x: size.w - y, y: x };
+    return { x, y };
 }
 
 /** 지시서 좌표 → 화면 px. ctx.setTransform 에 그대로 넣는 6개 값. */
 export function matrix(view, size, dpr = 1) {
     const k = view.k * dpr;
-    return view.rot
-        ? [0, k, -k, 0, (view.tx + size.h * view.k) * dpr, view.ty * dpr]
-        : [k, 0, 0, k, view.tx * dpr, view.ty * dpr];
+    const x = view.tx * dpr;
+    const y = view.ty * dpr;
+    if (view.rot === 90) return [0, k, -k, 0, x + size.h * k, y];
+    if (view.rot === 180) return [-k, 0, 0, -k, x + size.w * k, y + size.h * k];
+    if (view.rot === 270) return [0, -k, k, 0, x, y + size.w * k];
+    return [k, 0, 0, k, x, y];
 }
 
 /** 두 손가락 — 처음 잡은 지점(from)이 지금 손가락 가운데(to)에 그대로 붙어 있게. */

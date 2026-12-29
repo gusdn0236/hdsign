@@ -20,6 +20,7 @@ export default function OrderCardFace({
   statementView = false, // 명세서 탭 모양(바탕색·완료 체크·상태 알약 늘 표시)
   editingHolder = null,
   efPending = false,
+  quoteAsk = null, // 견적요청 중이면 { by } — 빨간 느낌표(사용자 2026-12-29: 느낌표는 견적요청일 때만)
   isTrash = false,
   daysLeft = null,
   isOrderPage = true,
@@ -33,7 +34,7 @@ export default function OrderCardFace({
 }) {
   const stmtState = stmtStateOf(order, { editingHolder, efPending });
   const showStmtStatus = statementView || stmtState !== "none";
-  const needsReview = (stmtState === "draft" || stmtState === "done") && !!order.estimateReviewRequested;
+  const quoteAskText = quoteAsk ? (quoteAsk.by ? `${quoteAsk.by}님이 견적을 요청했어요` : "견적을 요청했어요") : "";
   const estimateAuthor = (order.estimateEditorName || "").trim();
   const doneAt = order.easyformUploadedAt ? formatCardTime(order.easyformUploadedAt) : "";
   const dueBadge = getDueBadge(order.dueDate);
@@ -60,11 +61,11 @@ export default function OrderCardFace({
       {...rest}
     >
       {/* 카드 바탕색·완료 체크는 명세서 탭 모양에서만 */}
-      {statementView && needsReview && (
+      {statementView && quoteAsk && (
         <span
           className={`oc2-done-check oc2-review-mark${stmtState === "done" ? " oc2-review-mark--beside" : ""}`}
-          title="확인필요"
-          aria-label="확인필요"
+          title={quoteAskText}
+          aria-label={quoteAskText}
         >
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M12 5v9" fill="none" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" />
@@ -144,15 +145,15 @@ export default function OrderCardFace({
                   <circle cx="8" cy="8" r="8" fill="currentColor" />
                   <path d="M4.6 8.2l2.2 2.2 4.6-4.8" fill="none" stroke="#fff" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
                 </svg>
-                {needsReview ? "명세서 완료&확인필요" : "명세서 완료"}
+                명세서 완료
               </span>
             ) : stmtState === "draft" ? (
-              <span className="oc2-pill oc2-pill--draft" title={needsReview ? "임시저장 · 확인이 필요해요" : "명세서 임시저장됨 (아직 이지폼 미입력)"}>
+              <span className="oc2-pill oc2-pill--draft" title="명세서 임시저장됨 (아직 이지폼 미입력)">
                 <svg viewBox="0 0 16 16" aria-hidden="true">
                   <circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" strokeWidth="2" />
                   <path d="M8 1.5a6.5 6.5 0 0 1 0 13z" fill="currentColor" />
                 </svg>
-                {needsReview ? "임시저장&확인필요" : "임시저장"}
+                임시저장
               </span>
             ) : stmtState === "pending" ? (
               <span className="oc2-pill oc2-pill--draft" title="이지폼에 작성은 완료됐고, 홈페이지에 연결만 하면 돼요">
@@ -186,6 +187,7 @@ export default function OrderCardFace({
             ) : null}
           </div>
         )}
+        {statementView && quoteAsk && <div className="oc2-quote-ask">{quoteAskText}</div>}
         <div className="oc2-meta">
           <span className="oc2-co">{order.clientCompanyName || "-"}</span>
           <span className="oc2-due">

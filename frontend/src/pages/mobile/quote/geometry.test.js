@@ -8,7 +8,7 @@ const toScreen = (view, x, y) => {
     return { x: a * x + c * y + e, y: b * x + d * y + f };
 };
 
-describe.each([0, 90])('손글씨 좌표 (회전 %i)', (rot) => {
+describe.each([0, 90, 180, 270])('손글씨 좌표 (회전 %i)', (rot) => {
     const fit = fitView(stage, size, rot);
 
     it('확대·이동한 뒤에도 손가락 자리와 그려지는 자리가 같다', () => {

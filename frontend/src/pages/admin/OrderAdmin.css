@@ -3923,11 +3923,13 @@ html:has(.order-admin-page)::-webkit-scrollbar-thumb:hover {
   width: 14px;
   height: 14px;
 }
-/* [확인요청] — 완료 체크와 같은 크기의 빨간 느낌표(사용자 2026-11-26) */
+/* [견적요청] — 완료 체크와 같은 크기의 빨간 느낌표(사용자 2026-11-26) */
 .oc2-review-mark {
   background: #dc2626;
   box-shadow: 0 0 0 2.5px #fff, 0 3px 8px rgba(220, 38, 38, 0.35);
 }
+/* 'ㅇㅇㅇ님이 견적을 요청했어요' */
+.oc2-quote-ask { font-size: 12.5px; font-weight: 700; color: #b91c1c; word-break: keep-all; }
 /* 작성완료 카드 — 초록 체크 바로 왼쪽에 나란히 */
 .oc2-review-mark--beside {
   right: 22px;

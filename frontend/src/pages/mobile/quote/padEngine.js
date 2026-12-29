@@ -26,9 +26,10 @@ function swapIn(holder, canvas) {
 }
 
 export class PadEngine {
-    /** onChange(strokes) = 획이 바뀜, onView(k) = 확대·이동이 멈춤, onPen() = 펜을 처음 씀, onError(err) */
-    constructor({ stage, paper, detail, ink, onChange, onView, onPen, onError }) {
-        Object.assign(this, { stage, paper, detail, ink, onChange, onView, onPen, onError });
+    /** readOnly = 쓰기 없이 보기만(손가락 하나도 이동).
+     *  onChange(strokes) = 획이 바뀜, onView(k) = 확대·이동이 멈춤, onPen() = 펜을 처음 씀, onError(err) */
+    constructor({ stage, paper, detail, ink, onChange, onView, onPen, onError, readOnly = false }) {
+        Object.assign(this, { stage, paper, detail, ink, onChange, onView, onPen, onError, readOnly });
         this.tool = { color: '#111827', width: 6, erase: false };
         this.strokes = [];
         this.history = [];
@@ -341,6 +342,11 @@ export class PadEngine {
         }
         try { this.stage.setPointerCapture(e.pointerId); } catch { /* 이미 뗀 손가락 */ }
         const pt = this.at(e);
+        if (this.readOnly) {
+            this.fingers.set(e.pointerId, pt);
+            this.grab();
+            return;
+        }
         if (e.pointerType !== 'touch') {
             if (e.pointerType === 'pen' && !this.penSeen) {
                 this.penSeen = true;

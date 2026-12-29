@@ -48,7 +48,7 @@ public class QuoteNoteController {
     private static final ObjectMapper OM = new ObjectMapper();
 
     private static final String CARD_SQL =
-            "SELECT o.id, o.order_number, e.id AS est_id, e.easyform_uploaded_at, e.review_requested, "
+            "SELECT o.id, o.order_number, e.id AS est_id, e.easyform_uploaded_at, "
                     + "q.requested, q.requested_by, q.written_by, q.written_at "
                     + "FROM orders o LEFT JOIN autoquote_estimate e ON e.order_id = o.id "
                     + "LEFT JOIN quote_note q ON q.order_id = o.id ";
@@ -78,6 +78,18 @@ public class QuoteNoteController {
                 items.put(rs.getString("order_number"), c);
             }
         }, Timestamp.valueOf(from));
+        return ResponseEntity.ok(Map.of("items", items));
+    }
+
+    /** 지금 견적요청 중인 지시서만 — 발주관리 카드의 빨간 느낌표(20초마다 불리므로 가볍게). */
+    @GetMapping("/asked")
+    public ResponseEntity<?> asked() {
+        Map<String, Object> items = new LinkedHashMap<>();
+        jdbcTemplate.query("SELECT o.order_number, q.requested_by FROM quote_note q JOIN orders o ON o.id = q.order_id "
+                + "WHERE q.requested = TRUE", rs -> {
+            String by = rs.getString("requested_by");
+            items.put(rs.getString("order_number"), Map.of("by", by == null ? "" : by));
+        });
         return ResponseEntity.ok(Map.of("items", items));
     }
 
@@ -182,7 +194,6 @@ public class QuoteNoteController {
         Map<String, Object> c = new LinkedHashMap<>();
         c.put("orderId", rs.getLong("id"));
         c.put("state", state);
-        c.put("review", rs.getBoolean("review_requested") && (state.equals("done") || state.equals("draft")));
         c.put("quoteRequested", rs.getBoolean("requested"));
         c.put("quoteRequestedBy", rs.getString("requested_by"));
         c.put("quoteWrittenBy", rs.getString("written_by"));

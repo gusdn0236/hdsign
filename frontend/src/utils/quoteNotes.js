@@ -23,6 +23,9 @@ const at = (orderNumber) => `/${encodeURIComponent(orderNumber)}`;
 /** { 주문번호: 카드상태 } — 아무 표시 없는 지시서는 빠져 있다. */
 export const fetchCards = (token, donePages = 1) => call(token, `?donePages=${donePages}`).then((r) => r.items || {});
 
+/** { 주문번호: { by } } — 지금 견적요청 중인 지시서만(발주관리 카드의 빨간 느낌표). */
+export const fetchQuoteAsks = (token) => call(token, '/asked').then((r) => r.items || {});
+
 export const fetchQuoteNote = (token, orderNumber) => call(token, at(orderNumber));
 
 export const requestQuote = (token, orderNumber, on, by) =>
@@ -36,7 +39,7 @@ export function saveQuoteDrawing(token, orderNumber, { images, drawing, by }) {
     return call(token, `${at(orderNumber)}/drawing?by=${encodeURIComponent(by || '')}`, { method: 'POST', body: form });
 }
 
-/** 카드 색·표시 — 발주관리 명세서 카드와 같은 뜻(초록=완료, 노랑=임시저장·연결 대기, 빨간 느낌표=확인요청). */
+/** 카드 색·표시 — 발주관리 명세서 카드와 같은 뜻(초록=완료, 노랑=임시저장·연결 대기, 빨간 느낌표=견적요청). */
 export function cardLook(card) {
     if (!card) return { tone: 'none', done: false, alert: false, text: '' };
     const done = card.state === 'done';
@@ -45,5 +48,5 @@ export function cardLook(card) {
     let text = '';
     if (asked) text = card.quoteRequestedBy ? `${card.quoteRequestedBy}님이 견적을 요청했어요` : '견적을 요청했어요';
     else if (card.quoteWrittenAt) text = card.quoteWrittenBy ? `${card.quoteWrittenBy}님이 견적서를 썼어요` : '견적서가 있어요';
-    return { tone, done, alert: asked || !!card.review, text };
+    return { tone, done, alert: asked, text };
 }

@@ -24,7 +24,7 @@ it('매출분석에서 연 명세서는 보기 전용 — 고치기·저장 버�
   expect(text).toContain('간판');
   expect(document.querySelectorAll('.aq-tbl input, .aq-tbl [draggable=true]').length).toBe(0);
   expect(text).toContain('공유하기');
-  for (const w of ['임시저장', '확인요청', '이지폼 새로 작성', '이지폼에 적용하기', '계산기', '글자AI']) expect(text).not.toContain(w);
+  for (const w of ['임시저장', '확인요청', '견적요청', '이지폼 새로 작성', '이지폼에 적용하기', '계산기', '글자AI']) expect(text).not.toContain(w);
   await act(async () => root.unmount());
   expect(calls.filter((m) => m !== 'GET')).toEqual([]);
 });

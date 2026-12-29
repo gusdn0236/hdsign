@@ -4,6 +4,7 @@ import CompletionConfirmModal from '../../../components/common/CompletionConfirm
 import { FAIL_COPY_GUIDE } from '../../../utils/failReport';
 import { useBackClose } from '../../../hooks/useBackClose.js';
 import { PadEngine, exportPages } from './padEngine.js';
+import { tap } from './tap.js';
 import './QuotePad.css';
 
 const COLORS = [
@@ -11,6 +12,25 @@ const COLORS = [
     { value: '#dc2626', name: '빨강' },
     { value: '#1d4ed8', name: '파랑' },
 ];
+const LINE = { fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round' };
+
+/** 펜꽂이에 꽂힌 마커 — 고른 펜이 쑥 올라온다(CSS). */
+const Marker = ({ color }) => (
+    <svg viewBox="0 0 40 92" aria-hidden="true">
+        <path d="M20 2c2 0 3 1.6 3.4 4L26 19H14l2.6-13C17 3.6 18 2 20 2z" fill={color} />
+        <path d="M13 18h14l4 13H9z" fill="#dfe5e3" />
+        <path d="M8 31h24v61H8z" fill={color} />
+        <path d="M12 31h4v61h-4z" fill="#fff" opacity="0.28" />
+        <path d="M8 40h24v3H8z" fill="#fff" opacity="0.5" />
+    </svg>
+);
+const Eraser = () => (
+    <svg viewBox="0 0 40 92" aria-hidden="true">
+        <path d="M8 31V12a7 7 0 0 1 7-7h10a7 7 0 0 1 7 7v19z" fill="#f2a097" />
+        <path d="M8 28h24v64H8z" fill="#3f5d57" />
+        <path d="M8 36h24v4H8zM8 44h24v4H8z" fill="#fff" opacity="0.75" />
+    </svg>
+);
 const WIDTH = { min: 2, max: 24, start: 6 };
 const TOOL_KEY = 'hdsign_quote_pen';
 const draftKey = (no) => `hdsign_quote_draft_${no}`;
@@ -29,7 +49,7 @@ function writeJson(key, value) {
  * 지시서 위에 손으로 쓰는 견적서(사용자 2026-12-29 — 김길수 사장님이 펜·손가락으로).
  * 저장 안 한 글씨는 이 기기에 남겨 두어 앱이 꺼져도 다시 열면 이어진다.
  */
-export default function QuotePad({ pdfDoc, orderNumber, company, savedDrawing, savedAt, startRot = 0, canRotate, onSave, onClose }) {
+export default function QuotePad({ pdfDoc, orderNumber, company, savedDrawing, savedAt, startRot = 0, onSave, onClose }) {
     const [start] = useState(() => {
         const draft = readJson(draftKey(orderNumber));
         const useDraft = !!draft?.pages && draft.base === (savedAt || null);
@@ -53,7 +73,6 @@ export default function QuotePad({ pdfDoc, orderNumber, company, savedDrawing, s
     const [erase, setErase] = useState(false);
     const [pageNo, setPageNo] = useState(1);
     const [rot, setRot] = useState(startRot);
-    const [wide, setWide] = useState(false);
     const [ready, setReady] = useState(false);
     const [k, setK] = useState(0.3);
     const [canUndo, setCanUndo] = useState(false);
@@ -122,9 +141,6 @@ export default function QuotePad({ pdfDoc, orderNumber, company, savedDrawing, s
         pdfDoc.getPage(pageNo).then((page) => {
             const e = engine.current;
             if (!alive || !e) return;
-            const vp = page.getViewport({ scale: 1 });
-            const isWide = vp.width > vp.height;
-            setWide(isWide);
             e.onChange = (strokes) => {
                 pages.current = { ...pages.current, [pageNo]: strokes };
                 setDirty(true);
@@ -133,7 +149,7 @@ export default function QuotePad({ pdfDoc, orderNumber, company, savedDrawing, s
                 clearTimeout(draftTimer.current);
                 draftTimer.current = setTimeout(() => { draftTimer.current = 0; saveDraft.current(); }, 700);
             };
-            e.open(page, pages.current[pageNo] || [], isWide ? rotNow.current : 0);
+            e.open(page, pages.current[pageNo] || [], rotNow.current);
             setReady(true);
         }).catch(() => alive && setError('지시서를 불러오지 못했어요. 닫았다가 다시 열어 주세요.'));
         return () => { alive = false; };
@@ -163,19 +179,22 @@ export default function QuotePad({ pdfDoc, orderNumber, company, savedDrawing, s
     };
 
     const turn = () => {
-        const next = rot ? 0 : 90;
+        const next = (rot + 90) % 360;
         setRot(next);
         engine.current?.turn(next);
     };
 
-    const dot = Math.max(2, Math.min(40, pen.width * k));
+    const inkWidth = Math.max(1.5, Math.min(26, pen.width * k)); // 지금 배율에서 실제로 그어지는 굵기
 
     return (
         <div className="qpad" role="dialog" aria-modal="true" aria-label="견적서 쓰기">
             <header className="qpad-top">
-                <button type="button" className="qpad-btn" disabled={saving} onClick={() => (dirty ? setAsking(true) : close())}>닫기</button>
+                <button type="button" className="qpad-close" disabled={saving} {...tap(() => (dirty ? setAsking(true) : close()))}>
+                    <svg viewBox="0 0 24 24" {...LINE} aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+                    닫기
+                </button>
                 <div className="qpad-title"><b>{company}</b><span>견적서</span></div>
-                <button type="button" className="qpad-btn qpad-save" disabled={saving || !dirty || !hasInk} onClick={save}>
+                <button type="button" className="qpad-save" disabled={saving || !dirty || !hasInk} {...tap(save)}>
                     {saving ? '저장 중…' : '저장'}
                 </button>
             </header>
@@ -192,50 +211,63 @@ export default function QuotePad({ pdfDoc, orderNumber, company, savedDrawing, s
                     <p>{error}{dirty && ' 쓴 글씨는 이 기기에 남아 있어요.'}</p>
                     <FailCopyButton title="모바일 견적서 저장 실패" msg={`${orderNumber} · ${error}`} />
                     <small>{FAIL_COPY_GUIDE}</small>
-                    <button type="button" className="qpad-btn" onClick={() => setError('')}>계속 쓰기</button>
+                    <button type="button" className="qpad-back" {...tap(() => setError(''))}>계속 쓰기</button>
                 </div>
             )}
 
-            <footer className="qpad-tools">
-                {(pdfDoc.numPages > 1 || (canRotate && wide)) && (
-                    <div className="qpad-row qpad-row--page">
-                        {pdfDoc.numPages > 1 && (
-                            <>
-                                <button type="button" className="qpad-btn" disabled={pageNo <= 1} onClick={() => setPageNo(pageNo - 1)}>이전 쪽</button>
-                                <span className="qpad-page">{pageNo} / {pdfDoc.numPages}</span>
-                                <button type="button" className="qpad-btn" disabled={pageNo >= pdfDoc.numPages} onClick={() => setPageNo(pageNo + 1)}>다음 쪽</button>
-                            </>
-                        )}
-                        {canRotate && wide && (
-                            <button type="button" className="qpad-btn" aria-pressed={!!rot} onClick={turn}>지시서 돌리기</button>
-                        )}
+            <footer className="qpad-dock">
+                {pdfDoc.numPages > 1 && (
+                    <div className="qpad-pages">
+                        <button type="button" aria-label="이전 쪽" disabled={pageNo <= 1} {...tap(() => setPageNo(pageNo - 1))}>
+                            <svg viewBox="0 0 24 24" {...LINE} aria-hidden="true"><path d="M14 6l-6 6 6 6" /></svg>
+                        </button>
+                        <span>{pageNo} / {pdfDoc.numPages}</span>
+                        <button type="button" aria-label="다음 쪽" disabled={pageNo >= pdfDoc.numPages} {...tap(() => setPageNo(pageNo + 1))}>
+                            <svg viewBox="0 0 24 24" {...LINE} aria-hidden="true"><path d="M10 6l6 6-6 6" /></svg>
+                        </button>
                     </div>
                 )}
-                <div className="qpad-row">
+                <div className="qpad-pens">
                     {COLORS.map((c) => (
                         <button
                             key={c.value}
                             type="button"
-                            className="qpad-color"
-                            style={{ '--c': c.value }}
+                            className="qpad-pen"
                             aria-label={c.name}
                             aria-pressed={!erase && pen.color === c.value}
-                            onClick={() => { setPen({ ...pen, color: c.value }); setErase(false); }}
-                        />
+                            {...tap(() => { setPen({ ...pen, color: c.value }); setErase(false); })}
+                        >
+                            <Marker color={c.value} />
+                        </button>
                     ))}
-                    <button type="button" className="qpad-btn" aria-pressed={erase} onClick={() => setErase(!erase)}>지우개</button>
-                    <button type="button" className="qpad-btn" disabled={!canUndo} onClick={() => engine.current?.undo()}>되돌리기</button>
+                    <button type="button" className="qpad-pen" aria-label="지우개" aria-pressed={erase} {...tap(() => setErase(!erase))}>
+                        <Eraser />
+                    </button>
                 </div>
-                <label className="qpad-row qpad-width">
-                    <span>굵기</span>
-                    <input
-                        type="range"
-                        min={WIDTH.min}
-                        max={WIDTH.max}
-                        value={pen.width}
-                        onChange={(e) => { setPen({ ...pen, width: Number(e.target.value) }); setErase(false); }}
-                    />
-                    <span className="qpad-dot" aria-hidden="true"><i style={{ width: dot, height: dot, background: pen.color }} /></span>
+                <div className="qpad-acts">
+                    <button type="button" className="qpad-act" disabled={!canUndo} {...tap(() => engine.current?.undo())}>
+                        <svg viewBox="0 0 24 24" {...LINE} aria-hidden="true"><path d="M8 5L4 9l4 4" /><path d="M4 9h10a5.5 5.5 0 0 1 0 11h-4" /></svg>
+                        되돌리기
+                    </button>
+                    <button type="button" className="qpad-act" {...tap(turn)}>
+                        <svg viewBox="0 0 24 24" {...LINE} aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.5-5.8" /><path d="M20 3v4.500h-4.5" /></svg>
+                        회전
+                    </button>
+                </div>
+                <label className="qpad-width">
+                    <span className="qpad-sr">굵기</span>
+                    <span className="qpad-slide">
+                        <input
+                            type="range"
+                            min={WIDTH.min}
+                            max={WIDTH.max}
+                            value={pen.width}
+                            onChange={(e) => { setPen({ ...pen, width: Number(e.target.value) }); setErase(false); }}
+                        />
+                    </span>
+                    <svg className="qpad-sample" viewBox="0 0 84 40" aria-hidden="true">
+                        <path d="M16 24c8-14 15-14 21-4s13 9 31-5" fill="none" stroke={pen.color} strokeWidth={inkWidth} strokeLinecap="round" />
+                    </svg>
                 </label>
             </footer>
 

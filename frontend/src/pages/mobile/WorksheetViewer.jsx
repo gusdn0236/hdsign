@@ -247,8 +247,8 @@ export default function WorksheetViewer() {
     const [noteToast, setNoteToast] = useState(null); // { text, error? }
     const [adminLayer, setAdminLayer] = useState(null); // 'statement' | 'pad'
     const pdfDocRef = useRef(null);
-    const padOpenRef = useRef(false); // 견적서를 쓰는 동안 지시서를 새로 받지 않게(그리던 종이가 바뀌면 안 됨)
-    useEffect(() => { padOpenRef.current = adminLayer === 'pad'; }, [adminLayer]);
+    const padOpenRef = useRef(false); // 견적서를 쓰거나 명세서를 보는 동안 지시서를 새로 받지 않게(보던 종이가 바뀌면 안 됨)
+    useEffect(() => { padOpenRef.current = !!adminLayer; }, [adminLayer]);
     const noteFailed = useCallback((err) => {
         if (err.expired) logout();
         setNoteToast({ text: err.message, error: true });
@@ -1678,6 +1678,7 @@ export default function WorksheetViewer() {
                 <StatementSheet
                     token={token}
                     orderId={note.orderId}
+                    pdfDoc={pdfDocRef.current}
                     company={detail?.companyName || orderNumber}
                     onClose={() => setAdminLayer(null)}
                     onExpired={() => { setAdminLayer(null); noteFailed({ expired: true, message: '관리자 로그인 시간이 끝났어요.' }); }}
@@ -1691,7 +1692,6 @@ export default function WorksheetViewer() {
                     savedDrawing={note.drawing}
                     savedAt={note.quoteWrittenAt}
                     startRot={extraRotation}
-                    canRotate={!tabletOrient}
                     onSave={saveQuote}
                     onClose={() => setAdminLayer(null)}
                 />

@@ -28,7 +28,6 @@ import {
   getEstimate,
   putEstimate,
   putEstimateOnLeave,
-  setEstimateReview,
   uploadEstimateRefPhoto,
   deleteEstimate,
   markEasyformUploaded,
@@ -66,6 +65,7 @@ import {
 } from './data/easyformClient';
 import { copyText, isExpectedMiss, prepareFailReport } from '../../../utils/failReport';
 import { sanitizeHtml } from '../../../utils/sanitizeHtml';
+import { fetchQuoteNote, requestQuote } from '../../../utils/quoteNotes.js';
 import { FailCopyButton } from '../../../components/common/FailCopy';
 
 const FAIL_RE = /실패|못했어요|못 열었어요|오류|멈췄어요|안 됐어요/; // '못 찾았어요'=정상 결과(isExpectedMiss)
@@ -454,9 +454,9 @@ interface AutoQuoteProps {
   /** 모달 닫기(상단 ✕). 주어지면 닫기 버튼 노출. */
   onClose?: () => void;
   /** 저장 성공 시 호출 — 부모가 주문 목록의 명세서 배지를 즉시 갱신. */
-  onSaved?: (review?: boolean) => void;
-  /** [확인요청] 붙였다 뗐을 때 — 부모가 카드 느낌표를 바로 맞춤 */
-  onReview?: (on: boolean) => void;
+  onSaved?: () => void;
+  /** [견적요청] 했거나 취소했을 때 — 부모가 카드 느낌표를 바로 맞춤 */
+  onQuoteAsk?: (orderNumber: string, on: boolean, by: string) => void;
   /** 명세서를 비워 임시저장을 해제했을 때 호출 — 부모가 '임시저장' 배지를 즉시 제거. */
   onCleared?: () => void;
   /** 이지폼 입력(확정) 시 호출 — 부모가 목록 카드의 '명세서작성완료' 배지를 즉시 점등(작업중·작업완료 양쪽). */
@@ -472,7 +472,7 @@ interface AutoQuoteProps {
   onWorksheet?: (orderNumber: string) => void;
 }
 
-export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onReview, onCleared, onEasyformUploaded, onOpenOrder, efPreview, viewOnly = false, onWorksheet }: AutoQuoteProps = {}) {
+export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onQuoteAsk, onCleared, onEasyformUploaded, onOpenOrder, efPreview, viewOnly = false, onWorksheet }: AutoQuoteProps = {}) {
   const efPreviewRef = useRef(efPreview);
   efPreviewRef.current = efPreview;
   const { token } = useAuth();
@@ -3020,7 +3020,7 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onRe
     cleanSigRef.current = sigNow();
     const refPhotos = refsRef.current.filter((u) => !u.startsWith('data:')); // 아직 안 올린 사진은 못 보냄
     putEstimateOnLeave(token, order.id, { grid, total, savedFrom: 'autoquote', refPhotos, autoSaved: true });
-    onSaved?.(false); // 카드에 '임시저장' 라벨(화면이 아직 살아 있으면)
+    onSaved?.(); // 카드에 '임시저장' 라벨(화면이 아직 살아 있으면)
   };
   useEffect(() => {
     const onHide = () => leaveSaveRef.current();
@@ -3050,25 +3050,50 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onRe
     );
   };
 
-  // [확인요청] 붙였다 떼기(사용자 2026-11-26) — 명세서가 아직 없으면 임시저장하면서 붙인다.
-  const reviewOn = !!order?.estimateReviewRequested;
-  const toggleReview = async () => {
-    if (!order) return;
-    if (!reviewOn && !order.hasEstimate) {
-      await save(true);
-      return;
-    }
+  // [견적요청](사용자 2026-12-29, [확인요청] 대신) — 명세서 탭과 모바일·태블릿 관리자모드 카드에 빨간 느낌표,
+  // 'ㅇㅇㅇ님이 견적을 요청했어요'가 뜬다. 모바일의 [견적 요청하기]와 같은 기록이라 어느 쪽에서든 켜고 끈다.
+  const [quoteAsk, setQuoteAsk] = useState<{ on: boolean; by: string }>({ on: false, by: '' });
+  const [quoteBusy, setQuoteBusy] = useState(false);
+  const quoteNo = viewOnly ? '' : order?.orderNumber || '';
+  useEffect(() => {
+    setQuoteAsk({ on: false, by: '' });
+    if (!token || !quoteNo) return;
+    let alive = true;
+    const load = () =>
+      fetchQuoteNote(token, quoteNo)
+        .then((n) => { if (alive) setQuoteAsk({ on: !!n.quoteRequested, by: n.quoteRequestedBy || '' }); })
+        .catch(() => { /* 표시만 못 함 — 누르면 그때 오류를 알린다 */ });
+    void load();
+    window.addEventListener('focus', load); // 그새 모바일에서 견적서를 썼거나 취소했을 수 있다
+    return () => {
+      alive = false;
+      window.removeEventListener('focus', load);
+    };
+  }, [token, quoteNo]);
+  const askQuote = () => {
+    const on = !quoteAsk.on;
+    cdlg(on ? '사장님께 견적작성을 요청해둘까요?' : '견적요청을 취소할까요?', [
+      { label: '예', fn: () => void setQuoteRequest(on) },
+      { label: '아니오', sec: true },
+    ]);
+  };
+  const setQuoteRequest = async (on: boolean) => {
+    if (!quoteNo || quoteBusy) return;
+    let me = '';
+    try { me = (localStorage.getItem('hdsign_statement_editor_name') || '').trim(); } catch { /* 이름 없이 */ }
+    setQuoteBusy(true);
     try {
-      await setEstimateReview(token, order.id, !reviewOn);
-      setOrder((o) => (o ? { ...o, estimateReviewRequested: !reviewOn } : o));
-      onReview?.(!reviewOn);
-      if (!reviewOn) cdlg('확인요청 스티커를 붙여놓았어요.', [{ label: '확인' }]);
-      else setStatus('확인요청 스티커를 뗐어요');
+      const n = await requestQuote(token, quoteNo, on, me);
+      setQuoteAsk({ on: !!n.quoteRequested, by: n.quoteRequestedBy || '' });
+      onQuoteAsk?.(quoteNo, !!n.quoteRequested, n.quoteRequestedBy || '');
+      setStatus(on ? '견적을 요청했어요 — 카드에 빨간 느낌표가 떠요' : '견적요청을 취소했어요');
     } catch (e) {
-      cdlg(escH((e as Error).message), [{ label: '확인', sec: true }]);
+      efFail(on ? '견적요청을 못 했어요' : '견적요청을 취소하지 못했어요', (e as Error).message, '', [{ label: '닫기', sec: true }]);
+    } finally {
+      setQuoteBusy(false);
     }
   };
-  const save = async (review = false) => {
+  const save = async () => {
     if (!order) {
       cdlg('주문 컨텍스트가 없습니다. 주문 상세에서 “명세서작성”으로 들어오세요.', [{ label: '확인', sec: true }]);
       return;
@@ -3105,13 +3130,12 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onRe
         cdlg('참고사진 업로드에 실패해 저장하지 않았어요. 잠시 후 다시 임시저장해 주세요.', [{ label: '확인', sec: true }]);
         return;
       }
-      await putEstimate(token, order.id, { grid, total, savedFrom: 'autoquote', refPhotos }, review);
+      await putEstimate(token, order.id, { grid, total, savedFrom: 'autoquote', refPhotos });
       markCleanSoon();
       setOrder((o) => (o ? { ...o, hasEstimate: true } : o));
-      onSaved?.(review);
-      if (review) setOrder((o) => (o ? { ...o, estimateReviewRequested: true } : o));
+      onSaved?.();
       cdlg(
-        (review ? '확인요청 스티커를 붙여놓았어요.' : '임시저장됐어요. 주문 카드에 “임시저장” 라벨이 둘러집니다.') +
+        '임시저장됐어요. 주문 카드가 노란색으로 바뀌어요.' +
           (refPhotos.length ? `<br><span style="font-size:12px;color:#6b7785">참고사진 ${refPhotos.length}장도 같이 저장했어요.</span>` : ''),
         [{ label: '확인' }],
       );
@@ -5344,17 +5368,17 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onRe
             {!viewOnly && (
             <>
             <button
-              className={'aq-btn ef aq-btn-review' + (reviewOn ? ' on' : '')}
-              onClick={() => void toggleReview()}
-              disabled={saving || !order}
-              aria-pressed={reviewOn}
+              className={'aq-btn ef aq-btn-review' + (quoteAsk.on ? ' on' : '')}
+              onClick={askQuote}
+              disabled={quoteBusy || !order}
+              aria-pressed={quoteAsk.on}
               title={
-                reviewOn
-                  ? '누르면 확인요청(카드 빨간 느낌표)을 떼요'
-                  : '카드에 빨간 느낌표(확인필요)를 붙여요 — 다른 사람에게 확인을 부탁할 때. 다시 누르면 떼요'
+                quoteAsk.on
+                  ? `${quoteAsk.by ? `${quoteAsk.by}님이 요청했어요. ` : ''}누르면 견적요청을 취소해요`
+                  : '사장님께 견적작성을 요청해요 — 카드에 빨간 느낌표가 떠요. 다시 누르면 취소할 수 있어요'
               }
             >
-              {reviewOn ? '❗ 확인요청 중' : '확인요청'}
+              {quoteAsk.on ? '❗ 견적요청 중' : '견적요청'}
             </button>
             <button className="aq-btn ef" onClick={() => void save()} disabled={saving || !order}>
               {saving ? '임시저장 중…' : '임시저장'}

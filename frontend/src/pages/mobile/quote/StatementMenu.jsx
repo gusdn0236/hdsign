@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { tap } from './tap.js';
 import './StatementMenu.css';
 
 const ICONS = {
@@ -24,11 +25,6 @@ export default function StatementMenu({ note, busy, dismissRef, onView, onReques
         return () => document.removeEventListener('pointerdown', onDown, true);
     }, [open, dismissRef]);
 
-    // 아이폰 홈 화면 앱에서 click 이 안 오는 경우가 있어 손을 떼는 순간 바로 처리(뷰어의 다른 버튼과 같음)
-    const tap = (action) => ({
-        onClick: action,
-        onTouchEnd: (e) => { e.preventDefault(); action(); },
-    });
     const noStatement = !!note && (note.state === 'none' || note.state === 'pending');
     const asked = !!note?.quoteRequested;
     const items = [

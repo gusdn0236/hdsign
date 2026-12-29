@@ -820,7 +820,7 @@ export default function WorksheetList() {
                                         onClick={() => rememberWorksheetListView()}
                                     >
                                         {look?.alert && (
-                                            <span className={`ws-stmt-mark ws-stmt-mark--alert${look.done ? ' is-beside' : ''}`} role="img" aria-label="확인필요">
+                                            <span className={`ws-stmt-mark ws-stmt-mark--alert${look.done ? ' is-beside' : ''}`} role="img" aria-label="견적 요청됨">
                                                 <svg viewBox="0 0 24 24" aria-hidden="true">
                                                     <path d="M12 5v9" fill="none" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" />
                                                     <circle cx="12" cy="19" r="1.9" fill="currentColor" />

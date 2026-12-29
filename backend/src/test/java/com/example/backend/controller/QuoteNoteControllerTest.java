@@ -101,9 +101,8 @@ class QuoteNoteControllerTest {
         assertThat(listed().path("state").asText()).isEqualTo("pending");
         pendings.deleteAll();
         AutoQuoteEstimate e = estimates.save(AutoQuoteEstimate.builder().orderId(order.getId()).gridJson("{}")
-                .savedAt(LocalDateTime.now()).reviewRequested(true).build());
+                .savedAt(LocalDateTime.now()).build());
         assertThat(listed().path("state").asText()).isEqualTo("draft");
-        assertThat(listed().path("review").asBoolean()).isTrue();
         e.setEasyformUploadedAt(LocalDateTime.now());
         estimates.save(e);
         assertThat(listed().path("state").asText()).isEqualTo("done");
@@ -114,7 +113,9 @@ class QuoteNoteControllerTest {
         String url = "/" + order.getOrderNumber() + "/request?by=tester&on=";
         assertThat(call(HttpMethod.PUT, url + "true").path("quoteRequested").asBoolean()).isTrue();
         assertThat(listed().path("quoteRequestedBy").asText()).isEqualTo("tester");
+        assertThat(call(HttpMethod.GET, "/asked").path("items").path(order.getOrderNumber()).path("by").asText()).isEqualTo("tester");
         call(HttpMethod.PUT, url + "false");
+        assertThat(call(HttpMethod.GET, "/asked").path("items").has(order.getOrderNumber())).isFalse();
         assertThat(listed().isMissingNode()).isTrue();
     }
 
