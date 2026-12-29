@@ -18,7 +18,8 @@ const DPR_CAP = 2.5; // 렌더 선명도 상한(화면 캔버스라 2.5 면 충�
 const PAD = 16; // fit 시 페이지 둘레 여백(px)
 const BG = '#1a1d24'; // 페이지 바깥 영역 색(pv-wrap 과 동일)
 
-export default function PdfViewer({ url, onPageSize }) {
+// minDpr: 일반 모니터에서도 이만큼은 촘촘히 그린다(축소 상태의 작은 글씨가 뭉개지지 않게). 보이는 창만 그려 가볍다.
+export default function PdfViewer({ url, onPageSize, minDpr = 1 }) {
     // 첫 페이지 크기(pt)를 1회 부모에 알린다 — 새 창 뷰어가 창을 그 비율에 맞게 키울 때 쓴다.
     const onPageSizeRef = useRef(onPageSize);
     onPageSizeRef.current = onPageSize;
@@ -56,7 +57,7 @@ export default function PdfViewer({ url, onPageSize }) {
         const canvas = canvasRef.current;
         if (!page || !stage || !canvas) return;
 
-        const dpr = Math.min(window.devicePixelRatio || 1, DPR_CAP);
+        const dpr = Math.max(minDpr, Math.min(window.devicePixelRatio || 1, DPR_CAP));
         const cw = stage.clientWidth;
         const ch = stage.clientHeight;
         if (cw <= 0 || ch <= 0) return;
@@ -128,7 +129,7 @@ export default function PdfViewer({ url, onPageSize }) {
             readyRef.current = true;
             setReady(true);
         }
-    }, []);
+    }, [minDpr]);
 
     // 렌더 직렬화 — 그리는 중 들어온 요청은 dirty 로 모았다 끝나고 한 번 더.
     const runDraw = useCallback(async () => {

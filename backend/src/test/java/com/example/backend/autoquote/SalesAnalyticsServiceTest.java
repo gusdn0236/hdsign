@@ -108,6 +108,17 @@ class SalesAnalyticsServiceTest {
     }
 
     @Test
+    void siteNameIsTheFirstWrittenLine() {
+        order(1, 1, null);
+        order(2, 1, null);
+        estimate(1, doc("1000", today, row("", "", "", ""), row("", "강남 카페", "", ""), row("아크릴", "A", "1", "1000")), true);
+        estimate(2, doc("1000", today, row("아크릴", "B", "1", "1000")), true); // 현장명을 안 적은 명세서
+        List<Invoice> v = view(null).invoices();
+        assertEquals(List.of("강남 카페", "B"), v.stream().map(Invoice::site).toList());
+        assertEquals(1, v.get(0).lines().size()); // 현장명 줄은 품목이 아니다
+    }
+
+    @Test
     void totalsByYearNewestFirst() {
         order(1, 1, null);
         order(2, 1, null);

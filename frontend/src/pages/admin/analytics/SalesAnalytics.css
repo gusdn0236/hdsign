@@ -205,7 +205,12 @@ p + .sa-scroll { margin-top: 18px; }
 .sa-name { display: inline-block; max-width: 13em; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; font-weight: 600; }
 
 .sa-main .sa-bills td.cut { width: 100%; max-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.sa-site { display: inline-block; max-width: 17em; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; color: #00757a; font-weight: 600; }
+.sa-narrow { display: none; }
 .sa-two .sa-bills .sa-name { max-width: 6.5em; }
+/* 반쪽 칸에서는 현장명을 품목 위에 얹는다 */
+.sa-main .sa-two .sa-scol { display: none; }
+.sa-two .sa-narrow { display: block; max-width: none; }
 .sa-two .sa-bills td, .sa-two .sa-bills th { padding-left: 7px; padding-right: 7px; font-size: 15px; }
 .sa-main .sa-clients .bar { width: 40%; }
 .sa-clients .bar i { display: block; height: 8px; border-radius: 4px; background: var(--teal); }
@@ -271,14 +276,16 @@ p + .sa-scroll { margin-top: 18px; }
   .sa-main td, .sa-main th { padding-left: 5px; padding-right: 5px; }
   .sa-name { max-width: 6.4em; }
   .sa-main .sa-clients .bar { display: none; }
-  .sa-main .sa-bills .sa-no { display: none; } /* 금액이 먼저 — 번호는 눌러서 열면 나온다 */
+  /* 폭이 좁아 현장명은 품목 위에 얹고, 주문번호는 눌러서 열면 나온다 */
+  .sa-main .sa-bills .sa-wide { display: none; }
+  .sa-main .sa-bills .sa-narrow { display: block; max-width: none; }
   .sa-main .sa-bills td, .sa-main .sa-bills th { padding-left: 5px; padding-right: 5px; font-size: 14px; }
   .sa-main .sa-bills .sa-name { max-width: 5.4em; }
   .sa-main .sa-pairs button { grid-template-columns: 7.4em minmax(0, 1fr) 4.2em; gap: 8px; font-size: 15px; }
 }
 @media (prefers-reduced-motion: reduce) { .sa-main * { transition: none !important; } }
 
-.sa-no { color: #00757a; font-weight: 600; }
+.sa-ono { color: var(--sub); }
 
 /* 명세서 1장 보기 — 왼쪽 지시서, 오른쪽 명세서 */
 .sa-view { position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column; background: #f5f5f7; outline: none; }
@@ -290,9 +297,9 @@ p + .sa-scroll { margin-top: 18px; }
 .sa-main .sa-view .nav button { width: 44px; border-radius: 50%; font-size: 24px; line-height: 1; padding-bottom: 4px; color: var(--ink); }
 .sa-main .sa-view .nav button:hover:enabled { background: #e6e6ea; }
 .sa-main .sa-view .nav button:disabled { opacity: 0.25; cursor: default; }
-.sa-view-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; padding: 4px 24px 24px; }
+.sa-view-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) clamp(500px, 34vw, 680px); gap: 16px; padding: 4px 16px 16px; }
 .sa-view section { border-radius: 24px; background: #fff; min-height: 0; }
-.sa-view .sheet { display: flex; flex-direction: column; padding: 16px; }
+.sa-view .sheet { display: flex; flex-direction: column; padding: 10px; }
 .sa-view .sheet .sa-chips { margin-bottom: 12px; }
 .sa-view .ws { position: relative; flex: 1; min-height: 0; overflow: hidden; border-radius: 12px; }
 .sa-view .bill { padding: 28px 24px; overflow-y: auto; }
@@ -310,3 +317,6 @@ p + .sa-scroll { margin-top: 18px; }
   .sa-view-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: 44vh auto; align-content: start; overflow-y: auto; gap: 12px; padding: 0 14px 20px; }
   .sa-view .bill { min-height: max-content; padding: 22px 18px; overflow: visible; }
 }
+
+.sa-main .sa-view .pv-btn { min-height: 36px; background: rgba(255, 255, 255, 0.12); color: #fff; border: 1px solid rgba(255, 255, 255, 0.16); font-size: 14px; }
+.sa-main .sa-view .pv-btn:hover:enabled { background: rgba(255, 255, 255, 0.22); }

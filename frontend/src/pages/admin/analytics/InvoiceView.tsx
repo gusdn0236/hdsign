@@ -1,9 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
+import type { ComponentType } from 'react';
+import PdfViewerJs from '../../../components/common/PdfViewer.jsx';
 import { getEstimate, getOrder } from '../autoquote/annot/api';
 import type { OrderContext, SalesInvoice } from '../autoquote/annot/api';
 import FitWorksheet from '../scrap/FitWorksheet';
 import { ZoomBox } from '../scrap/ScrapViewer';
 import '../scrap/Scrap.css';
+
+const PdfViewer = PdfViewerJs as unknown as ComponentType<{ url: string; minDpr?: number }>;
 
 type Row = Record<string, unknown>;
 interface Doc {
@@ -38,6 +42,7 @@ export default function InvoiceView({ token, list, at, onMove, onClose }: {
   const [sheet, setSheet] = useState(v.orderId); // 왼쪽에 보여줄 지시서
   const [order, setOrder] = useState<OrderContext | null>(null);
   const box = useRef<HTMLDivElement>(null);
+  const [wide] = useState(() => window.matchMedia('(min-width: 861px)').matches); // 뷰어의 끌기는 마우스용이라 휴대폰은 맞춤 그림
 
   useEffect(() => {
     let alive = true;
@@ -113,14 +118,19 @@ export default function InvoiceView({ token, list, at, onMove, onClose }: {
             </div>
           )}
           <div className="ws">
-            <ZoomBox resetKey={String(sheet)}>
-              <FitWorksheet
-                key={order ? `o${order.id}` : 'wait'} // 작은 그림 → PDF 로 바뀔 때 새로 붙여야 크기를 다시 잰다
-                pdfUrl={order?.worksheetPdfUrl}
-                thumbUrl={order?.worksheetThumbnailUrl ?? (sheet === v.orderId ? v.thumb : null)}
-                title="지시서 그림이 없어요"
-              />
-            </ZoomBox>
+            {order?.worksheetPdfUrl && wide ? (
+              // 발주관리의 크게 보기와 같은 뷰어 — 보이는 부분만 그때그때 그려 가볍고, 확대해도 선명하다
+              <PdfViewer key={order.worksheetPdfUrl} url={order.worksheetPdfUrl} minDpr={2} />
+            ) : (
+              <ZoomBox resetKey={String(sheet)}>
+                <FitWorksheet
+                  key={order ? `o${order.id}` : 'wait'} // 작은 그림 → PDF 로 바뀔 때 새로 붙여야 크기를 다시 잰다
+                  pdfUrl={order?.worksheetPdfUrl}
+                  thumbUrl={order?.worksheetThumbnailUrl ?? (sheet === v.orderId ? v.thumb : null)}
+                  title="지시서 그림이 없어요"
+                />
+              </ZoomBox>
+            )}
           </div>
         </section>
         <section className="bill">

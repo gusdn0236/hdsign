@@ -602,6 +602,7 @@ export interface SalesInvoice {
   client: string;
   revenue: number;
   thumb: string | null; // 지시서 작은 그림
+  site?: string; // 현장명 = 명세서 맨 첫 줄
   lines: SalesLine[];
 }
 export interface SalesClientPace {

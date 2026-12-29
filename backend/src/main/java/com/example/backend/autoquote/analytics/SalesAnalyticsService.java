@@ -141,7 +141,7 @@ public class SalesAnalyticsService {
         if (revenue == 0) {
             return null;
         }
-        return new Invoice(id, no, d.toString(), clientName(client), revenue, thumb, lines);
+        return new Invoice(id, no, d.toString(), clientName(client), revenue, thumb, site(doc.path("grid")), lines);
     }
 
     /** 줄 금액 = 공급가액. 없으면 단가×수량(빈 수량·0 은 1 — 명세서 화면과 같은 규칙). 마이너스 수량은 그대로 뺀다. */
@@ -153,6 +153,19 @@ public class SalesAnalyticsService {
         Double price = number(g.path("단가"));
         Double qty = number(g.path("수량"));
         return price == null ? 0 : Math.round(price * (qty == null || qty == 0 ? 1 : qty));
+    }
+
+    /** 현장명 — 명세서 맨 첫 줄에 적는 관례(사용자 2026-12-29). 빈 줄은 건너뛴다. */
+    private static String site(JsonNode grid) {
+        for (JsonNode g : grid) {
+            for (String k : List.of("품목", "품목코드", "규격")) {
+                String t = g.path(k).asText("").trim();
+                if (!t.isEmpty()) {
+                    return t;
+                }
+            }
+        }
+        return "";
     }
 
     /** [아니오, 연결만 해놓기]로 두고 아직 [연결하기]를 안 누른 이지폼 명세서. */
@@ -286,7 +299,7 @@ public class SalesAnalyticsService {
     public record YearTotal(int year, long revenue) {
     }
 
-    public record Invoice(Long orderId, String orderNumber, String date, String client, long revenue, String thumb,
+    public record Invoice(Long orderId, String orderNumber, String date, String client, long revenue, String thumb, String site,
                           List<Line> lines) {
     }
 

@@ -554,9 +554,10 @@ function Bills({ list, go, of, noClient, cap = 10 }: {
             <tr>
               <th>발행일</th>
               {!noClient && <th className="l">거래처</th>}
-              <th className="l sa-no">주문번호</th>
+              <th className="l sa-wide sa-scol">현장명</th>
               <th className="l">품목</th>
               <th>{of ? '이 품목 금액' : '금액'}</th>
+              <th className="sa-wide">주문번호</th>
             </tr>
           </thead>
           <tbody>
@@ -576,12 +577,16 @@ function Bills({ list, go, of, noClient, cap = 10 }: {
                       <span className="sa-name">{v.client}</span>
                     </td>
                   )}
-                  <td className="l sa-no">{no(v.orderNumber)}</td>
+                  <td className="l sa-wide sa-scol">
+                    <span className="sa-site" title={v.site}>{v.site || '-'}</span>
+                  </td>
                   <td className="l cut" title={name}>
+                    <span className="sa-site sa-narrow">{v.site}</span>
                     {name}
                     {lines.length > 1 && ` 외 ${lines.length - 1}줄`}
                   </td>
                   <td>{full(of ? lines.reduce((a, l) => a + l.amount, 0) : v.revenue)}</td>
+                  <td className="sa-wide sa-ono">{no(v.orderNumber)}</td>
                 </tr>
               );
             })}
@@ -926,7 +931,7 @@ function Invoices({ data, s, go, query, setQuery }: { data: SalesMonth; s: Split
   const [typed, setTyped] = useState(query); // 한글 조합이 끊기지 않게 글자는 여기서 받고, 방문 기록에는 뒤따라 적는다
   const q = typed.trim().toLowerCase();
   const list = s.cur
-    .filter((v) => !q || [v.client, v.orderNumber, `${monthName(data.ym)} ${Number(v.date.slice(8))}일`, ...v.lines.flatMap((l) => [l.code, l.item, lineLabel(l)])].join('\n').toLowerCase().includes(q))
+    .filter((v) => !q || [v.client, v.site, v.orderNumber, `${monthName(data.ym)} ${Number(v.date.slice(8))}일`, ...v.lines.flatMap((l) => [l.code, l.item, lineLabel(l)])].join('\n').toLowerCase().includes(q))
     .reverse();
   return (
     <>
@@ -941,7 +946,7 @@ function Invoices({ data, s, go, query, setQuery }: { data: SalesMonth; s: Split
             setTyped(e.target.value);
             setQuery(e.target.value);
           }}
-          placeholder="거래처, 품목, 날짜, 주문번호 찾기"
+          placeholder="거래처, 현장명, 품목, 주문번호 찾기"
           aria-label="명세서 찾기"
         />
         <p className="sa-gap">
