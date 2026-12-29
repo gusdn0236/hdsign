@@ -108,6 +108,20 @@ class SalesAnalyticsServiceTest {
     }
 
     @Test
+    void totalsByYearNewestFirst() {
+        order(1, 1, null);
+        order(2, 1, null);
+        order(3, 1, null);
+        order(4, 1, null);
+        estimate(1, doc("1000", today, row("아크릴", "A", "1", "1000")), true);
+        estimate(2, doc("2000", today.minusYears(1), row("아크릴", "A", "1", "2000")), true);
+        estimate(3, doc("-500", today.minusYears(1), row("", "할인", "-1", "500")), true);
+        estimate(4, doc("9000", today.plusDays(1), row("아크릴", "A", "1", "9000")), true); // 아직 안 온 발행일
+        assertEquals(List.of(new SalesAnalyticsService.YearTotal(today.getYear(), 1000),
+                new SalesAnalyticsService.YearTotal(today.getYear() - 1, 1500)), view(null).years());
+    }
+
+    @Test
     void findsPendingAndQuietClients() {
         j.update("INSERT INTO easyform_pending_link VALUES (1,'3','오디',CURRENT_TIMESTAMP)");
         int[] ago = {40, 37, 34, 31};

@@ -4,7 +4,7 @@ import { useAuth } from '../../../context/AuthContext.jsx';
 import { salesMonth } from '../autoquote/annot/api';
 import type { SalesInvoice, SalesLine, SalesMonth } from '../autoquote/annot/api';
 import {
-  amountBy, calendar, clientRows, forecast, lineLabel, reason, shiftYm, split, sum,
+  amountBy, calendar, clientRows, eok, forecast, lineLabel, reason, shiftYm, split, sum,
 } from './salesMath';
 import type { Split } from './salesMath';
 import './SalesAnalytics.css';
@@ -349,6 +349,20 @@ function Months({ data, guess, onMonth }: { data: SalesMonth; guess: number | nu
         ))}
       </div>
       {guess != null && <p className="sa-sub">옅은 청록은 월말 예상이에요.</p>}
+      <h2 className="sa-year-h">년도별 매출</h2>
+      {data.years.map((y) => {
+        // 기록이 해 중간부터면 한 해 전체로 오해하지 않게 적어 준다.
+        const from = data.firstYm.startsWith(String(y.year)) && !data.firstYm.endsWith('-01') ? `${monthName(data.firstYm)}부터` : '';
+        const to = nowYm.startsWith(String(y.year)) ? '오늘까지' : '';
+        return (
+          <p key={y.year} className="sa-year" title={full(y.revenue)}>
+            <span>
+              {y.year}년 {(from || to) && <small>{[from, to].filter(Boolean).join(' ')}</small>}
+            </span>
+            <b>{eok(y.revenue)}</b>
+          </p>
+        );
+      })}
     </section>
   );
 }

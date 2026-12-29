@@ -5,6 +5,13 @@ import type { SalesInvoice, SalesLine, SalesMonth } from '../autoquote/annot/api
 export const sum = (a: SalesInvoice[]): number => a.reduce((s, v) => s + v.revenue, 0);
 export const dayOf = (d: string): number => Number(d.slice(8, 10));
 
+/** 큰 금액 — '12억 3,457만원'. */
+export function eok(v: number): string {
+  const man = Math.round(Math.abs(v) / 1e4);
+  const parts = [Math.floor(man / 1e4) && `${Math.floor(man / 1e4).toLocaleString()}억`, man % 1e4 && `${(man % 1e4).toLocaleString()}만`].filter(Boolean);
+  return `${v < 0 ? '-' : ''}${parts.join(' ') || '0'}원`;
+}
+
 export function shiftYm(ym: string, by: number): string {
   const n = Number(ym.slice(0, 4)) * 12 + Number(ym.slice(5, 7)) - 1 + by;
   return `${Math.floor(n / 12)}-${String((n % 12) + 1).padStart(2, '0')}`;

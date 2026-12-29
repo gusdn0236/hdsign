@@ -178,7 +178,7 @@ public class SalesAnalyticsService {
         List<Invoice> two = s.invoices().stream()
                 .filter(v -> v.date().startsWith(cur) || v.date().startsWith(prev)).toList();
         return new MonthView(s.at().toString(), REFRESH_MINUTES, cur, today.toString(), first.toString(),
-                months(s.invoices(), first, today), two,
+                months(s.invoices(), first, today), years(s.invoices(), today), two,
                 clients(s.orderDays(), today), s.pending());
     }
 
@@ -199,6 +199,17 @@ public class SalesAnalyticsService {
         }
         return sums.entrySet().stream().map(e -> new MonthTotal(e.getKey(), e.getValue()[0], (int) e.getValue()[1]))
                 .toList();
+    }
+
+    /** 년도별 총 매출(최근 해부터). 발행일이 오늘 뒤인 것은 아직 안 센다. */
+    private static List<YearTotal> years(List<Invoice> all, LocalDate today) {
+        Map<Integer, Long> sums = new TreeMap<>(Comparator.reverseOrder());
+        for (Invoice v : all) {
+            if (v.date().compareTo(today.toString()) <= 0) {
+                sums.merge(Integer.valueOf(v.date().substring(0, 4)), v.revenue(), Long::sum);
+            }
+        }
+        return sums.entrySet().stream().map(e -> new YearTotal(e.getKey(), e.getValue())).toList();
     }
 
     /** 거래처별 지시서가 들어온 날들. 명세서는 늦게 끊는 일이 있어 '주문이 뜸한지'는 지시서로 본다. */
@@ -266,10 +277,13 @@ public class SalesAnalyticsService {
     // ---- 응답 DTO ----
     /** invoices = 고른 달 + 지난달(발행일 순). today 기준으로 화면이 '지난달 이맘때'를 자른다. */
     public record MonthView(String updatedAt, int refreshMinutes, String ym, String today, String firstYm,
-                            List<MonthTotal> months, List<Invoice> invoices, List<ClientPace> clients, List<Todo> pending) {
+                            List<MonthTotal> months, List<YearTotal> years, List<Invoice> invoices, List<ClientPace> clients, List<Todo> pending) {
     }
 
     public record MonthTotal(String ym, long revenue, int count) {
+    }
+
+    public record YearTotal(int year, long revenue) {
     }
 
     public record Invoice(Long orderId, String orderNumber, String date, String client, long revenue, String thumb,

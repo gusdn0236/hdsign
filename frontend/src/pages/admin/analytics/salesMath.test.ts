@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { SalesInvoice, SalesMonth } from '../autoquote/annot/api';
-import { calendar, clientRows, forecast, reason, shiftYm, split, sum } from './salesMath';
+import { calendar, clientRows, eok, forecast, reason, shiftYm, split, sum } from './salesMath';
 
 const inv = (date: string, client: string, revenue: number): SalesInvoice => ({
   orderId: Number(date.replace(/-/g, '')), orderNumber: date, date, client, revenue, thumb: null, lines: [],
 });
 const month = (ym: string, today: string, invoices: SalesInvoice[]): SalesMonth => ({
-  updatedAt: '', refreshMinutes: 30, ym, today, firstYm: '2026-11', months: [], invoices, clients: [], pending: [],
+  updatedAt: '', refreshMinutes: 30, ym, today, firstYm: '2026-11', months: [], years: [], invoices, clients: [], pending: [],
 });
 
 describe('매출분석 계산', () => {
@@ -34,6 +34,7 @@ describe('매출분석 계산', () => {
     expect(w[0].slice(0, 4)).toEqual([null, null, { day: 1, revenue: 0, count: 0 }, { day: 2, revenue: 300, count: 1 }]);
     expect(w[4].slice(4)).toEqual([{ day: 31, revenue: 0, count: 0 }, null, null]);
   });
+  it('억 단위 금액', () => expect([eok(1_234_567_890), eok(300_000_000), eok(55_770_000), eok(99_999_999)]).toEqual(['12억 3,457만원', '3억원', '5,577만원', '1억원']));
   it('해 넘어가는 달', () => expect([shiftYm('2027-01', -1), shiftYm('2026-12', 1)]).toEqual(['2026-12', '2027-01']));
   it('변한 이유 — 건수 / 건당 금액', () => {
     const v = (n: number, each: number) => Array.from({ length: n }, () => inv('2026-12-01', '가', each));

@@ -624,6 +624,7 @@ export interface SalesMonth {
   today: string;
   firstYm: string; // 기록이 시작된 달
   months: { ym: string; revenue: number; count: number }[]; // 최근 12달, 오래된 달부터
+  years: { year: number; revenue: number }[]; // 최근 해부터
   invoices: SalesInvoice[]; // 고른 달 + 지난달
   clients: SalesClientPace[];
   pending: SalesTodo[];
