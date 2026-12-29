@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ADMIN_PASSCODE } from '../../data/adminWorkers.js';
 import './AdminGate.css';
@@ -7,6 +7,9 @@ import './AdminGate.css';
 export default function AdminPasscode({ onOk, onClose }) {
     const [value, setValue] = useState('');
     const [wrong, setWrong] = useState(false);
+    const input = useRef(null);
+    // autoFocus 대신 — 입력칸을 따라 뒤의 목록이 맨 아래로 내려가지 않게
+    useLayoutEffect(() => input.current?.focus({ preventScroll: true }), []);
     const check = (v) => {
         if (v === ADMIN_PASSCODE) {
             onOk();
@@ -31,7 +34,7 @@ export default function AdminPasscode({ onOk, onClose }) {
                     type="password"
                     inputMode="numeric"
                     autoComplete="off"
-                    autoFocus
+                    ref={input}
                     maxLength={ADMIN_PASSCODE.length}
                     value={value}
                     className={wrong ? 'wrong' : ''}

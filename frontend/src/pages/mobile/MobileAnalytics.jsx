@@ -3,6 +3,7 @@ import { Navigate, useNavigate, useNavigationType } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { getStoredWorker } from '../../data/workerStorage.js';
 import { getAdminMode } from '../../data/adminWorkers.js';
+import { startAtTop } from '../../utils/startAtTop.js';
 import AdminLogin from '../admin/AdminLogin.jsx';
 import SalesAnalytics from '../admin/analytics/SalesAnalytics.tsx';
 
@@ -14,7 +15,7 @@ export default function MobileAnalytics() {
     const navigate = useNavigate();
     const how = useNavigationType();
     useLayoutEffect(() => {
-        if (how !== 'POP') window.scrollTo({ top: 0, behavior: 'instant' });
+        return how === 'POP' ? undefined : startAtTop();
         // 들어온 순간과 로그인 직후에만
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [isAdmin]);

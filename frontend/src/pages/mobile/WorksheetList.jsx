@@ -4,6 +4,7 @@ import WorksheetThumbnail from '../../components/common/WorksheetThumbnail.jsx';
 import { ALL_WORKERS, DEPT_TABLETS, matchesWorker, isDoneFor, isDeptTablet } from '../../data/workers.js';
 import { getStoredWorker, setStoredWorker } from '../../data/workerStorage.js';
 import { getAdminMode, isAdminWorker, setAdminMode } from '../../data/adminWorkers.js';
+import { startAtTop } from '../../utils/startAtTop.js';
 import AdminPasscode from '../../components/adminGate/AdminGate.jsx';
 import DevTab, { useDevTab } from '../../components/DevTab.jsx';
 import { applyPushMode, getStoredPushMode, isPushSupported } from '../../utils/push.js';
@@ -822,7 +823,7 @@ export default function WorksheetList() {
             {askAdmin && (
                 <AdminPasscode
                     onClose={() => setAskAdmin(false)}
-                    onOk={() => { setAskAdmin(false); switchAdminMode(myWorker); }}
+                    onOk={() => { setAskAdmin(false); switchAdminMode(myWorker); startAtTop(); }}
                 />
             )}
             {showWorkerModal && (
