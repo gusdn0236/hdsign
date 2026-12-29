@@ -245,3 +245,36 @@ p + .sa-scroll { margin-top: 18px; }
   .sa-name { max-width: 6.4em; }
 }
 @media (prefers-reduced-motion: reduce) { .sa-main * { transition: none !important; } }
+
+.sa-no { color: #00757a; font-weight: 600; }
+
+/* 명세서 1장 보기 — 왼쪽 지시서, 오른쪽 명세서 */
+.sa-view { position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column; background: #f5f5f7; outline: none; }
+.sa-view header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 24px; }
+.sa-main .sa-view header > button, .sa-main .sa-view header > a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 20px; border-radius: 24px; background: #e6e6ea; color: var(--ink); font-size: 16px; font-weight: 600; text-decoration: none; }
+.sa-main .sa-view header > a { background: var(--ink); color: #fff; }
+.sa-view header { white-space: nowrap; }
+.sa-view .nav { display: flex; align-items: center; gap: 8px; color: var(--sub); }
+.sa-main .sa-view .nav button { width: 44px; border-radius: 50%; font-size: 24px; line-height: 1; padding-bottom: 4px; color: var(--ink); }
+.sa-main .sa-view .nav button:hover:enabled { background: #e6e6ea; }
+.sa-main .sa-view .nav button:disabled { opacity: 0.25; cursor: default; }
+.sa-view-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; padding: 4px 24px 24px; }
+.sa-view section { border-radius: 24px; background: #fff; min-height: 0; }
+.sa-view .sheet { display: flex; flex-direction: column; padding: 16px; }
+.sa-view .sheet .sa-chips { margin-bottom: 12px; }
+.sa-view .ws { position: relative; flex: 1; min-height: 0; overflow: hidden; border-radius: 12px; }
+.sa-view .bill { padding: 28px 24px; overflow-y: auto; }
+.sa-main .sa-view .total { margin: 14px 0 22px; font-size: 32px; font-weight: 700; letter-spacing: -0.035em; }
+.sa-main .sa-view table { font-size: 15px; }
+.sa-main .sa-view td, .sa-main .sa-view th { padding-left: 6px; padding-right: 6px; }
+.sa-main .sa-view td { vertical-align: top; }
+.sa-main .sa-view td.wrap { white-space: normal; min-width: 4.6em; overflow-wrap: anywhere; }
+@media (max-width: 860px) {
+  .sa-view header { padding: 10px 14px; gap: 4px; }
+  .sa-main .sa-view header > button, .sa-main .sa-view header > a { padding: 0 14px; font-size: 15px; }
+  .sa-view .nav { gap: 0; font-size: 15px; }
+  .sa-main .sa-view table { font-size: 14px; }
+  .sa-main .sa-view th:nth-child(5), .sa-main .sa-view td:nth-child(5) { display: none; }
+  .sa-view-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: 44vh auto; align-content: start; overflow-y: auto; gap: 12px; padding: 0 14px 20px; }
+  .sa-view .bill { min-height: max-content; padding: 22px 18px; overflow: visible; }
+}

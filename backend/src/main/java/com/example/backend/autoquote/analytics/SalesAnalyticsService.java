@@ -90,14 +90,16 @@ public class SalesAnalyticsService {
      */
     private List<Invoice> loadInvoices() {
         List<Invoice> out = new ArrayList<>();
-        jdbc.query("SELECT e.order_id, o.order_number, e.grid_json, e.easyform_uploaded_at, cu.company_name "
+        jdbc.query("SELECT e.order_id, o.order_number, e.grid_json, e.easyform_uploaded_at, cu.company_name, "
+                        + "o.worksheet_thumbnail_url "
                         + "FROM autoquote_estimate e JOIN orders o ON o.id = e.order_id "
                         + "LEFT JOIN client_users cu ON cu.id = o.client_id "
                         + "WHERE e.easyform_uploaded_at IS NOT NULL",
                 rs -> {
                     long id = rs.getLong(1);
                     try {
-                        Invoice v = invoice(id, rs.getString(2), rs.getString(3), rs.getTimestamp(4), rs.getString(5));
+                        Invoice v = invoice(id, rs.getString(2), rs.getString(3), rs.getTimestamp(4), rs.getString(5),
+                                rs.getString(6));
                         if (v != null) {
                             out.add(v);
                         }
@@ -110,7 +112,8 @@ public class SalesAnalyticsService {
         return out;
     }
 
-    private Invoice invoice(long id, String no, String gridJson, Timestamp uploaded, String client) throws Exception {
+    private Invoice invoice(long id, String no, String gridJson, Timestamp uploaded, String client, String thumb)
+            throws Exception {
         JsonNode doc = json.readTree(gridJson);
         if (doc == null || !doc.isObject() || doc.hasNonNull("sharedWith")) {
             return null;
@@ -138,7 +141,7 @@ public class SalesAnalyticsService {
         if (revenue == 0) {
             return null;
         }
-        return new Invoice(id, no, d.toString(), clientName(client), revenue, lines);
+        return new Invoice(id, no, d.toString(), clientName(client), revenue, thumb, lines);
     }
 
     /** 줄 금액 = 공급가액. 없으면 단가×수량(빈 수량·0 은 1 — 명세서 화면과 같은 규칙). 마이너스 수량은 그대로 뺀다. */
@@ -269,7 +272,7 @@ public class SalesAnalyticsService {
     public record MonthTotal(String ym, long revenue, int count) {
     }
 
-    public record Invoice(Long orderId, String orderNumber, String date, String client, long revenue,
+    public record Invoice(Long orderId, String orderNumber, String date, String client, long revenue, String thumb,
                           List<Line> lines) {
     }
 

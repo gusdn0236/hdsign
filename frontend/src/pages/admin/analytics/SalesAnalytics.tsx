@@ -1,6 +1,5 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
-import { Link } from 'react-router-dom';
 import { useAuth } from '../../../context/AuthContext.jsx';
 import { salesMonth } from '../autoquote/annot/api';
 import type { SalesInvoice, SalesLine, SalesMonth } from '../autoquote/annot/api';
@@ -9,6 +8,8 @@ import {
 } from './salesMath';
 import type { Split } from './salesMath';
 import './SalesAnalytics.css';
+
+const InvoiceView = lazy(() => import('./InvoiceView')); // 지시서 PDF 부품이 커서 누를 때만 받는다
 
 // 매출분석 — 홈페이지에서 이지폼 입력까지 끝낸 명세서만. 탭 = 한눈에 · 거래처 · 품목 · 명세서(사용자 2026-12-29).
 // 품목코드 표기가 제각각이라 서버(SalesItemClassifier)가 크게 묶어 준 것만 더하고, 단가 비교는 하지 않는다.
@@ -173,7 +174,7 @@ function Main() {
           <Clients data={data} s={s} picked={client} onPick={setClient} onInvoices={openInvoices} />
         )}
         {tab === '품목' && <Items data={data} s={s} start={item} onClient={openClient} />}
-        {tab === '명세서' && <Invoices data={data} s={s} query={query} setQuery={setQuery} />}
+        {tab === '명세서' && <Invoices token={token} data={data} s={s} query={query} setQuery={setQuery} />}
       </div>
 
       <div className="sa-foot">
@@ -736,8 +737,9 @@ function Items({ data, s, start, onClient }: { data: SalesMonth; s: Split; start
 const gaJosa = (w: string): string => (josa(w) === '예요.' ? '가' : '이');
 
 // ---------------- 명세서 ----------------
-function Invoices({ data, s, query, setQuery }: { data: SalesMonth; s: Split; query: string; setQuery: (q: string) => void }) {
+function Invoices({ token, data, s, query, setQuery }: { token: string | null | undefined; data: SalesMonth; s: Split; query: string; setQuery: (q: string) => void }) {
   const [all, setAll] = useState(false);
+  const [open, setOpen] = useState<{ list: SalesInvoice[]; at: number } | null>(null); // 연 순간의 목록을 붙잡아 둔다(5분 갱신에 안 밀리게)
   const q = query.trim().toLowerCase();
   const list = s.cur
     .filter((v) => !q || [v.client, v.orderNumber, `${monthName(data.ym)} ${Number(v.date.slice(8))}일`, ...v.lines.flatMap((l) => [l.code, l.item, lineLabel(l)])].join('\n').toLowerCase().includes(q))
@@ -778,15 +780,21 @@ function Invoices({ data, s, query, setQuery }: { data: SalesMonth; s: Split; qu
                 </tr>
               </thead>
               <tbody>
-                {view.map((v) => (
-                  <tr key={v.orderId}>
+                {view.map((v, i) => (
+                  <tr
+                    key={v.orderId}
+                    tabIndex={0}
+                    onClick={() => setOpen({ list, at: i })}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setOpen({ list, at: i });
+                      }
+                    }}
+                  >
                     <td>{md(v.date)}</td>
                     <td className="l">{v.client}</td>
-                    <td className="l">
-                      <Link className="sa-lk" to={`/admin/orders?order=${v.orderId}`}>
-                        {no(v.orderNumber)}
-                      </Link>
-                    </td>
+                    <td className="l sa-no">{no(v.orderNumber)}</td>
                     <td className="l">{title(v)}</td>
                     <td>{full(v.revenue)}</td>
                   </tr>
@@ -802,6 +810,11 @@ function Invoices({ data, s, query, setQuery }: { data: SalesMonth; s: Split; qu
         </>
       )}
       </section>
+      {open && (
+        <Suspense fallback={null}>
+          <InvoiceView token={token} list={open.list} at={open.at} onMove={(at) => setOpen({ ...open, at })} onClose={() => setOpen(null)} />
+        </Suspense>
+      )}
     </>
   );
 }

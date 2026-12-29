@@ -601,6 +601,7 @@ export interface SalesInvoice {
   date: string; // 2026-12-03 (이지폼 발행일)
   client: string;
   revenue: number;
+  thumb: string | null; // 지시서 작은 그림
   lines: SalesLine[];
 }
 export interface SalesClientPace {

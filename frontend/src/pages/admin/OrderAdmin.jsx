@@ -381,6 +381,19 @@ export default function OrderAdmin({ requestType = "ORDER" }) {
     setSearchParams(next, { replace: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams]);
+  // ?estimate=<id> — 매출분석의 [명세서 열어보기]가 그 주문의 명세서작성 화면을 바로 연다(다른 PC 작성 중이면 먼저 확인).
+  useEffect(() => {
+    const id = Number(searchParams.get("estimate"));
+    if (!token || !Number.isFinite(id) || id <= 0) return;
+    const next = new URLSearchParams(searchParams);
+    next.delete("estimate");
+    setSearchParams(next, { replace: true });
+    fetch(`${BASE_URL}/api/admin/orders/${id}`, { headers: { Authorization: `Bearer ${token}` } })
+      .then((r) => (r.ok ? r.json() : { id }))
+      .catch(() => ({ id }))
+      .then(openEstimate);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams, token]);
   const [statusUpdatingId, setStatusUpdatingId] = useState(null);
   const [trashingOrderId, setTrashingOrderId] = useState(null);
   const [restoringOrderId, setRestoringOrderId] = useState(null);

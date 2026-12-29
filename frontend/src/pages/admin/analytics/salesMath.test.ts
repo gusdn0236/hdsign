@@ -3,7 +3,7 @@ import type { SalesInvoice, SalesMonth } from '../autoquote/annot/api';
 import { calendar, clientRows, forecast, reason, shiftYm, split, sum } from './salesMath';
 
 const inv = (date: string, client: string, revenue: number): SalesInvoice => ({
-  orderId: Number(date.replace(/-/g, '')), orderNumber: date, date, client, revenue, lines: [],
+  orderId: Number(date.replace(/-/g, '')), orderNumber: date, date, client, revenue, thumb: null, lines: [],
 });
 const month = (ym: string, today: string, invoices: SalesInvoice[]): SalesMonth => ({
   updatedAt: '', refreshMinutes: 30, ym, today, firstYm: '2026-11', months: [], invoices, clients: [], pending: [],
