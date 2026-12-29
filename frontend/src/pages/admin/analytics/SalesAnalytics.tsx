@@ -1,559 +1,824 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { KeyboardEvent, PointerEvent, ReactNode } from 'react';
+import { Link } from 'react-router-dom';
 import { useAuth } from '../../../context/AuthContext.jsx';
-import { salesAnalytics, refreshSalesAnalytics } from '../autoquote/annot/api';
-import type { SalesAnalytics as SA, SalesPoint, NameRevenue, ClientDetail } from '../autoquote/annot/api';
+import { salesMonth } from '../autoquote/annot/api';
+import type { SalesInvoice, SalesLine, SalesMonth, SalesTodo } from '../autoquote/annot/api';
+import {
+  amountBy, clientRows, cumulative, daysIn, forecast, lineLabel, reason, shiftYm, split, sum,
+} from './salesMath';
+import type { Split } from './salesMath';
 import './SalesAnalytics.css';
 
-// 매출분석 — 홈페이지에서 이지폼 입력까지 끝낸 명세서만 모아 보여준다(2026-11-24 새로 만듦).
-// 서버가 30분마다 자동 재집계하고, 화면도 열려 있는 동안 5분마다 새 값을 받아온다.
+// 매출분석 — 홈페이지에서 이지폼 입력까지 끝낸 명세서만. 탭 = 한눈에 · 거래처 · 품목 · 명세서(사용자 2026-12-29).
+// 품목코드 표기가 제각각이라 서버(SalesItemClassifier)가 크게 묶어 준 것만 더하고, 단가 비교는 하지 않는다.
 
-// ---- 포맷 ----
 const won = (v: number): string => {
-  if (v >= 1e8) return `${(v / 1e8).toFixed(v >= 1e9 ? 0 : 1)}억`;
-  if (v >= 1e4) return `${Math.round(v / 1e4).toLocaleString()}만`;
-  return Math.round(v).toLocaleString();
+  const n = Math.round(v / 1e4);
+  return n === 0 && Math.round(v) !== 0 ? `${Math.round(v).toLocaleString()}원` : `${n.toLocaleString()}만`;
 };
-const wonFull = (v: number): string => `${Math.round(v).toLocaleString()}원`;
-const md = (d: string): string => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`; // 2026-11-04 → 11/4
-const dot = (d: string | null): string => (d ? d.replace(/-/g, '.') : '-'); // 2026-11-04 → 2026.11.04
-const ymLabel = (ym: string): string => `${ym.slice(2, 4)}.${ym.slice(5, 7)}`; // 2026-11 → 26.11
-const hhmm = (iso: string): string => iso.slice(11, 16);
-const WEEKDAY = ['일', '월', '화', '수', '목', '금', '토'];
-const weekday = (d: string): string => WEEKDAY[new Date(`${d}T00:00:00`).getDay()];
-
-const COLORS = ['#0a9396', '#4f8a5b', '#b07d3a', '#8a5a7d', '#c06a52', '#5a73a8', '#6b8e4e', '#d39a4e', '#9aa5b1'];
+const wonW = (v: number): string => (won(v).endsWith('원') ? won(v) : `${won(v)}원`);
+const full = (v: number): string => `${Math.round(v).toLocaleString()}원`;
+const signed = (v: number): string => `${v >= 0 ? '+' : '−'}${won(Math.abs(v))}`;
+const md = (d: string): string => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
+const no = (n: string): string => n.replace(/^(주문|견적)-/, '');
+const daysAgo = (d: string, today: string): number => Math.round((Date.parse(today) - Date.parse(d)) / 864e5);
+const ago = (n: number): string => (n <= 0 ? '오늘' : `${n}일째`);
 
 const SA_PASSCODE = '9512'; // 매출분석 2차 비밀번호(가림막 — 실제 보호는 admin 로그인/JWT)
-const POLL_MS = 5 * 60 * 1000; // 화면이 열려 있는 동안 서버 캐시를 다시 받아오는 주기
+const POLL_MS = 5 * 60 * 1000; // 화면이 열려 있는 동안 서버 값을 다시 받아오는 주기
 
-type ChartMode = 'day' | 'week' | 'month';
+const TABS = ['한눈에', '거래처', '품목', '명세서'] as const;
+type Tab = (typeof TABS)[number];
 
 export default function SalesAnalytics() {
-  const { token } = useAuth();
-  const [data, setData] = useState<SA | null>(null);
-  const [state, setState] = useState<'loading' | 'ok' | 'error'>('loading');
-  const [mode, setMode] = useState<ChartMode>('day');
-  const [clientScope, setClientScope] = useState<'month' | 'all'>('month');
-  const [picked, setPicked] = useState<string | null>(null);
-  const [refreshing, setRefreshing] = useState(false);
-
-  // 2차 비밀번호 잠금 — 세션 동안 1회만(세션스토리지). 실매출이라 옆사람 가림막.
+  // 2차 비밀번호 잠금 — 세션 동안 1회만. 실매출이라 옆사람 가림막.
   const [unlocked, setUnlocked] = useState(() => sessionStorage.getItem('sa-unlocked') === '1');
-  const [pw, setPw] = useState('');
-  const [pwErr, setPwErr] = useState(false);
-
-  useEffect(() => {
-    if (!unlocked) return;
-    let alive = true;
-    const load = () =>
-      salesAnalytics(token)
-        .then((d) => {
-          if (!alive || !d) return;
-          setData(d);
-          setState('ok');
-        })
-        .catch(() => alive && setState((s) => (s === 'ok' ? s : 'error')));
-    load();
-    const t = window.setInterval(load, POLL_MS);
-    return () => {
-      alive = false;
-      window.clearInterval(t);
-    };
-  }, [token, unlocked]);
-
-  const refresh = () => {
-    if (refreshing) return;
-    setRefreshing(true);
-    refreshSalesAnalytics(token)
-      .then((d) => {
-        if (d) {
-          setData(d);
-          setState('ok');
-        }
-      })
-      .catch(() => {})
-      .finally(() => setRefreshing(false));
-  };
-
-  if (!unlocked) {
-    const submit = () => {
-      if (pw === SA_PASSCODE) {
-        sessionStorage.setItem('sa-unlocked', '1');
-        setUnlocked(true);
-        setPwErr(false);
-      } else {
-        setPwErr(true);
-      }
-    };
-    return (
-      <div className="sa-shell">
-        <div className="sa-gate">
-          <div className="sa-gate-box">
-            <div className="sa-gate-ico">🔒</div>
-            <h2>매출분석 잠금</h2>
-            <p>실제 매출 데이터입니다. 2차 비밀번호를 입력하세요.</p>
-            <input
-              type="password"
-              inputMode="numeric"
-              autoFocus
-              value={pw}
-              onChange={(e) => {
-                setPw(e.target.value);
-                setPwErr(false);
-              }}
-              onKeyDown={(e) => e.key === 'Enter' && submit()}
-              placeholder="비밀번호"
-              className={pwErr ? 'err' : ''}
-            />
-            {pwErr && <div className="sa-gate-err">비밀번호가 올바르지 않습니다.</div>}
-            <button type="button" onClick={submit}>
-              확인
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  if (state !== 'ok' || !data) {
-    return (
-      <div className="sa-shell">
-        <div className="sa-load">{state === 'loading' ? '매출 데이터를 모으는 중…' : '매출분석을 불러오지 못했습니다.'}</div>
-      </div>
-    );
-  }
-
-  const { summary, thisMonth: tm, topClients, topClientsMonth, topItems, materials, recent } = data;
-  const clientDetails = data.clientDetails ?? {};
-  const openClient = (name: string) => {
-    if (clientDetails[name]) setPicked(name);
-  };
-
-  const header = (
-    <div className="sa-title">
-      <h1>매출분석</h1>
-      <span>
-        홈페이지 명세서 {summary.invoices.toLocaleString()}건
-        {summary.firstDate ? ` · ${dot(summary.firstDate)}부터` : ''}
-      </span>
-      <span className="sa-updated">
-        {hhmm(data.updatedAt)} 업데이트 · {data.refreshMinutes}분마다 자동
-      </span>
-      <button className="sa-refresh" onClick={refresh} disabled={refreshing} title="30분을 기다리지 않고 지금 다시 모으기">
-        {refreshing ? '모으는 중…' : '↻ 지금 업데이트'}
-      </button>
-    </div>
-  );
-
-  if (summary.invoices === 0) {
-    return (
-      <div className="sa-shell">
-        {header}
-        <div className="sa-empty">
-          <div className="sa-empty-ico">📭</div>
-          <b>아직 집계할 명세서가 없어요</b>
-          <p>
-            홈페이지에서 명세서를 작성하고 <b>이지폼 입력까지 끝내면</b>(카드에 완료 표시) 여기에 자동으로 쌓입니다.
-          </p>
-        </div>
-      </div>
-    );
-  }
-
-  const pill = tm.vsPrevPct;
-  const diff = tm.revenue - tm.prevSamePeriod;
-  const say =
-    tm.prevSamePeriod <= 0
-      ? '지난달 같은 기간 기록이 없어 비교는 다음 달부터 돼요.'
-      : diff >= 0
-        ? `지난달 같은 기간보다 ${won(Math.abs(diff))}원 더 많아요`
-        : `지난달 같은 기간보다 ${won(Math.abs(diff))}원 적어요`;
-
-  const clientRows = clientScope === 'month' ? topClientsMonth : topClients;
-
   return (
     <div className="sa-shell">
-      {header}
-
-      {/* 히어로 — 이번 달(1일~오늘) 매출 + 지난달 같은 기간 비교 */}
-      <div className="sa-hero">
-        <div className="sa-hero-top">
-          <span className="sa-hero-label">
-            {Number(tm.ym.slice(5, 7))}월 매출 <em className="sa-hero-range">1~{tm.throughDay}일</em>
-          </span>
-          {pill != null && (
-            <span className={'sa-hero-pill ' + (pill >= 0 ? 'up' : 'down')}>
-              {pill >= 0 ? '▲' : '▼'} {Math.abs(pill)}%
-            </span>
-          )}
-        </div>
-        <div className="sa-hero-num">{wonFull(tm.revenue)}</div>
-        <div className="sa-hero-say">
-          {say} · 명세서 {tm.invoices}건
-        </div>
-        <div className="sa-hero-yoy">
-          지난달 1~{tm.throughDay}일 {won(tm.prevSamePeriod)}원 · 지난달 전체 {won(tm.prevMonthFull)}원
-        </div>
-        <div className="sa-hero-mini">
-          <div>
-            <span>오늘</span>
-            <b>{won(tm.todayRevenue)}원</b>
-            <em>{tm.todayInvoices}건</em>
-          </div>
-          <div>
-            <span>이번 주</span>
-            <b>{won(tm.weekRevenue)}원</b>
-            <em>월요일부터</em>
-          </div>
-        </div>
-      </div>
-
-      {/* 요약 카드 — 집계 시작일부터 누적 */}
-      <div className="sa-cards">
-        <Card label="누적 매출" value={`${won(summary.totalRevenue)}원`} sub={`${dot(summary.firstDate)}~`} />
-        <Card label="완료 명세서" value={`${summary.invoices.toLocaleString()}건`} />
-        <Card label="평균 명세서 금액" value={`${won(summary.avgInvoice)}원`} />
-        <Card label="거래처 수" value={`${summary.clientCount.toLocaleString()}곳`} />
-      </div>
-
-      {/* 매출 추이 — 일별(30일)/주별/월별 */}
-      <Section
-        title="매출 추이"
-        right={
-          <div className="sa-seg">
-            {(
-              [
-                ['day', '일별'],
-                ['week', '주별'],
-                ['month', '월별'],
-              ] as [ChartMode, string][]
-            ).map(([k, l]) => (
-              <button key={k} className={mode === k ? 'on' : ''} onClick={() => setMode(k)}>
-                {l}
-              </button>
-            ))}
-          </div>
-        }
-      >
-        <TrendChart mode={mode} data={data} />
-      </Section>
-
-      <div className="sa-grid">
-        {/* 거래처 TOP */}
-        <Section
-          title="거래처 매출 TOP"
-          sub="탭하면 상세"
-          right={
-            <div className="sa-seg">
-              <button className={clientScope === 'month' ? 'on' : ''} onClick={() => setClientScope('month')}>
-                이번 달
-              </button>
-              <button className={clientScope === 'all' ? 'on' : ''} onClick={() => setClientScope('all')}>
-                전체
-              </button>
-            </div>
-          }
-        >
-          {clientRows.length === 0 ? (
-            <div className="sa-churn-none">이번 달 완료된 명세서가 아직 없어요.</div>
-          ) : (
-            <RankList
-              rows={clientRows.map((c) => ({ name: c.name, revenue: c.revenue, sub: `${c.count}건` }))}
-              onPick={openClient}
-            />
-          )}
-        </Section>
-
-        {/* 자재별 비중 */}
-        <Section title="자재별 매출 비중" sub="명세서 줄 기준 · 전체 기간">
-          {materials.length === 0 ? (
-            <div className="sa-churn-none">품목 데이터가 없어요.</div>
-          ) : (
-            <Donut data={foldOther(materials, 8)} />
-          )}
-        </Section>
-      </div>
-
-      {/* 품목 TOP */}
-      <Section title="품목 매출 TOP 15" sub="줄(수량×단가) 기준 · 전체 기간">
-        <RankList rows={topItems.map((t) => ({ name: t.name, revenue: t.revenue, sub: `${t.count}건` }))} />
-      </Section>
-
-      {/* 최근 완료 명세서 — 새로 올라온 게 제대로 잡혔는지 확인용 */}
-      <Section title="최근 완료된 명세서" sub={`최근 ${recent.length}건 · 발행일 순`}>
-        <div className="sa-recent">
-          {recent.map((r) => {
-            const has = !!clientDetails[r.client];
-            return (
-              <div
-                className={'sa-recent-row' + (has ? ' clickable' : '')}
-                key={r.orderId}
-                onClick={() => has && openClient(r.client)}
-                role={has ? 'button' : undefined}
-                tabIndex={has ? 0 : undefined}
-              >
-                <span className="sa-recent-date">
-                  {md(r.date)} <em>({weekday(r.date)})</em>
-                </span>
-                <span className="sa-recent-client" title={r.client}>
-                  {r.client}
-                </span>
-                <span className="sa-recent-no">{r.orderNumber}</span>
-                <span className="sa-recent-rev">{wonFull(r.revenue)}</span>
-              </div>
-            );
-          })}
-        </div>
-      </Section>
-
-      <div className="sa-foot">
-        매출 = 명세서 합계(VAT 제외) · 홈페이지에서 작성하고 이지폼 입력까지 끝낸(완료) 명세서만 · 날짜 = 이지폼 발행일 ·
-        임시저장·연결 대기중은 빠져요
-      </div>
-
-      {picked && clientDetails[picked] && <ClientModal detail={clientDetails[picked]} onClose={() => setPicked(null)} />}
+      {unlocked ? <Main /> : <Gate onOpen={() => setUnlocked(true)} />}
     </div>
   );
 }
 
-/** 자재 9개 넘으면 나머지를 '그 외'로 묶는다(색 9개 안에서). */
-function foldOther(rows: NameRevenue[], keep: number): NameRevenue[] {
-  if (rows.length <= keep + 1) return rows;
-  const rest = rows.slice(keep).reduce((s, r) => s + r.revenue, 0);
-  return [...rows.slice(0, keep), { name: '그 외', revenue: rest, count: 0 }];
+function Gate({ onOpen }: { onOpen: () => void }) {
+  const [pw, setPw] = useState('');
+  const [err, setErr] = useState(false);
+  const submit = () => {
+    if (pw !== SA_PASSCODE) {
+      setErr(true);
+      return;
+    }
+    sessionStorage.setItem('sa-unlocked', '1');
+    onOpen();
+  };
+  return (
+    <div className="sa-gate">
+      <div className="sa-gate-box">
+        <div className="sa-gate-ico">🔒</div>
+        <h2>매출분석 잠금</h2>
+        <p>실제 매출 데이터입니다. 2차 비밀번호를 입력하세요.</p>
+        <input
+          type="password"
+          inputMode="numeric"
+          autoFocus
+          value={pw}
+          onChange={(e) => {
+            setPw(e.target.value);
+            setErr(false);
+          }}
+          onKeyDown={(e) => e.key === 'Enter' && submit()}
+          placeholder="비밀번호"
+          className={err ? 'err' : ''}
+        />
+        {err && <div className="sa-gate-err">비밀번호가 올바르지 않습니다.</div>}
+        <button type="button" onClick={submit}>
+          확인
+        </button>
+      </div>
+    </div>
+  );
 }
 
-// 매출 추이 막대 — 일별 최근 30일 / 주별 최근 16주 / 월별 전체. 마지막(진행 중) 막대 강조.
-// 막대에 마우스를 올리면 위 읽기 줄에 그 기간 금액·건수가 뜬다(안 올리면 기간 합계).
-function TrendChart({ mode, data }: { mode: ChartMode; data: SA }) {
-  const [hover, setHover] = useState<number | null>(null);
-  const pts: SalesPoint[] =
-    mode === 'day' ? data.daily.slice(-30) : mode === 'week' ? data.weekly.slice(-16) : data.monthly;
-  const max = Math.max(...pts.map((p) => p.revenue), 1);
-  const sum = pts.reduce((s, p) => s + p.revenue, 0);
-  const cnt = pts.reduce((s, p) => s + p.invoices, 0);
-  const label = (p: SalesPoint): string =>
-    mode === 'day' ? `${md(p.key)}(${weekday(p.key)})` : mode === 'week' ? `${md(p.key)} 주` : `${ymLabel(p.key)}월`;
-  const showX = (i: number): boolean => {
-    if (mode === 'month') return pts.length <= 18 || i % 3 === 0 || i === pts.length - 1;
-    if (mode === 'week') return i % 2 === 0 || i === pts.length - 1;
-    return i % 5 === 0 || i === pts.length - 1;
+function Main() {
+  const { token } = useAuth();
+  const [ym, setYm] = useState<string | undefined>(undefined); // 없으면 이번 달
+  const [data, setData] = useState<SalesMonth | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [tab, setTab] = useState<Tab>('한눈에');
+  const [client, setClient] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
+  const seq = useRef(0); // 달을 빨리 넘길 때 늦게 온 옛 응답은 버린다
+
+  const load = (refresh = false) => {
+    const mine = ++seq.current;
+    setBusy(true);
+    salesMonth(token, ym, refresh)
+      .then((d) => {
+        if (mine !== seq.current) return;
+        setData(d);
+        setFailed(false);
+      })
+      .catch(() => mine === seq.current && setFailed(true))
+      .finally(() => mine === seq.current && setBusy(false));
   };
-  const xText = (p: SalesPoint): string => (mode === 'month' ? ymLabel(p.key) : md(p.key));
-  const h = hover != null ? pts[hover] : null;
-  const rangeName = mode === 'day' ? `최근 ${pts.length}일` : mode === 'week' ? `최근 ${pts.length}주` : '전체 기간';
-  return (
-    <>
-      <div className="sa-readout">
-        {h ? (
-          <>
-            <span>{label(h)}</span>
-            <b>{wonFull(h.revenue)}</b>
-            <em>{h.invoices}건</em>
-          </>
-        ) : (
-          <>
-            <span>{rangeName} 합계</span>
-            <b>{wonFull(sum)}</b>
-            <em>{cnt}건</em>
-          </>
+  useEffect(() => {
+    load();
+    const t = window.setInterval(() => load(), POLL_MS);
+    return () => {
+      seq.current++;
+      window.clearInterval(t);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token, ym]);
+
+  const s = useMemo(() => (data ? split(data) : null), [data]);
+  if (!data || !s) {
+    return (
+      <div className="sa-main sa-load">
+        {failed ? '매출분석을 불러오지 못했어요.' : '매출 데이터를 모으는 중…'}
+        {failed && (
+          <button type="button" className="sa-lk" onClick={() => load()}>
+            다시 불러오기
+          </button>
         )}
       </div>
-      <div className="sa-bars" onMouseLeave={() => setHover(null)}>
-        {pts.map((p, i) => (
-          <div
-            className={'sa-bar-col' + (hover === i ? ' hov' : '')}
-            key={p.key}
-            onMouseEnter={() => setHover(i)}
-            onClick={() => setHover(i)}
-            title={`${label(p)} · ${wonFull(p.revenue)} · ${p.invoices}건`}
-          >
-            <div
-              className={'sa-bar' + (i === pts.length - 1 ? ' on' : '') + (p.revenue === 0 ? ' zero' : '')}
-              style={{ height: p.revenue === 0 ? '2px' : `${Math.max(3, (p.revenue / max) * 100)}%` }}
-            />
-            <div className="sa-bar-x">{showX(i) ? xText(p) : ''}</div>
+    );
+  }
+
+  const shown = ym || data.ym;
+  const nowYm = data.today.slice(0, 7);
+  const move = (by: number) => {
+    const next = shiftYm(shown, by);
+    setYm(next === nowYm ? undefined : next);
+  };
+  const openClient = (name: string) => {
+    setClient(name);
+    setTab('거래처');
+  };
+  const openInvoices = (q: string) => {
+    setQuery(q);
+    setTab('명세서');
+  };
+  const stale = busy && shown !== data.ym;
+
+  return (
+    <div className="sa-main">
+      <div className="sa-top">
+        <div className="sa-tabs" role="tablist" aria-label="매출분석">
+          {TABS.map((t) => (
+            <button key={t} type="button" role="tab" aria-selected={t === tab} onClick={() => setTab(t)}>
+              {t}
+            </button>
+          ))}
+        </div>
+        <div className="sa-month">
+          <button type="button" aria-label="이전 달" disabled={shown <= data.firstYm} onClick={() => move(-1)}>
+            ‹
+          </button>
+          <span>{`${shown.slice(0, 4)}년 ${Number(shown.slice(5))}월`}</span>
+          <button type="button" aria-label="다음 달" disabled={shown >= nowYm} onClick={() => move(1)}>
+            ›
+          </button>
+        </div>
+      </div>
+
+      <div className={'sa-body' + (stale ? ' busy' : '')}>
+        {tab === '한눈에' && <Overview data={data} s={s} onClient={openClient} />}
+        {tab === '거래처' && (
+          <Clients data={data} s={s} picked={client} onPick={setClient} onInvoices={openInvoices} />
+        )}
+        {tab === '품목' && <Items data={data} s={s} onClient={openClient} />}
+        {tab === '명세서' && <Invoices data={data} s={s} query={query} setQuery={setQuery} />}
+      </div>
+
+      <div className="sa-foot">
+        <p>
+          이지폼 입력까지 끝낸 명세서만 세요. 매출은 부가세를 뺀 합계, 날짜는 이지폼 발행일이에요.
+          {s.future > 0 && ` 발행일이 오늘 뒤인 명세서 ${s.future}건은 그날이 되면 들어와요.`}
+        </p>
+        <span role="status">{failed ? '새로 받지 못했어요' : `${data.updatedAt.slice(11, 16)}에 모음`}</span>
+        <button type="button" disabled={busy} onClick={() => load(true)}>
+          {busy ? '모으는 중…' : '지금 업데이트'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+const monthName = (ym: string): string => `${Number(ym.slice(5))}월`;
+
+// ---------------- 한눈에 ----------------
+function Overview({ data, s, onClient }: { data: SalesMonth; s: Split; onClient: (n: string) => void }) {
+  const m = monthName(data.ym);
+  const now = sum(s.cur);
+  const before = sum(s.prev);
+  const guess = forecast(data.ym, s);
+  const rows = clientRows(s, []);
+  const ups = rows.filter((r) => r.diff > 0).sort((a, b) => b.diff - a.diff);
+  const downs = rows.filter((r) => r.diff < 0).sort((a, b) => a.diff - b.diff);
+  const same = s.isNow ? '지난달 이맘때' : '그 전달';
+  const lead = now >= before ? ups[0] : downs[0];
+  const max = Math.max(1, ...rows.map((r) => Math.abs(s.hasPrev ? r.diff : r.now)));
+  const lists = s.hasPrev ? [ups.slice(0, 3), downs.slice(0, 3)] : [rows.slice(0, 3), rows.slice(3, 6)];
+  const quiet = data.clients.filter((c) => c.quiet).sort((a, b) => b.sinceDays - a.sinceDays);
+
+  return (
+    <>
+      <h1>
+        {s.hasPrev
+          ? now === before
+            ? `${m} 매출은 ${same}와 같아요`
+            : `${m} 매출은 ${same}보다 ${wonW(Math.abs(now - before))} ${now > before ? '많아요' : '적어요'}`
+          : `${m} 매출은 ${wonW(now)}이에요`}
+      </h1>
+      <p className="sa-sub">
+        {!s.hasPrev
+          ? '지난달 기록이 없어서 비교는 다음 달부터 나와요.'
+          : lead && `가장 크게 ${now >= before ? '늘어난' : '줄어든'} 곳은 ${lead.name}${josa(lead.name)}`}
+      </p>
+      <div className="sa-two">
+        <section>
+          <div className="sa-figs">
+            <div>
+              <b>{wonW(now)}</b>
+              {m} 1일~{s.cut}일, 명세서 {s.cur.length}건
+            </div>
+            {s.hasPrev && (
+              <div>
+                <b>{wonW(before)}</b>
+                {same}
+              </div>
+            )}
+            {guess != null && (
+              <div>
+                <b>약 {wonW(guess)}</b>
+                이대로면 월말 예상
+              </div>
+            )}
           </div>
+          <CumChart ym={data.ym} s={s} />
+        </section>
+        <aside className="sa-todo">
+          <h2>지금 챙길 일</h2>
+          <Todo title="작업은 끝났는데 명세서가 없어요" n={data.unbilled.length}>
+            <li className="note">최근 30일 안에 작업완료한 지시서만 보여요.</li>
+            {data.unbilled.map((t) => (
+              <TodoRow key={t.orderNumber} t={t} text={`완료 ${ago(daysAgo(t.since, data.today))}`} />
+            ))}
+          </Todo>
+          <Todo title="이지폼 연결을 기다려요" n={data.pending.length}>
+            {data.pending.map((t) => (
+              <TodoRow key={t.orderNumber + t.since} t={t} text={ago(daysAgo(t.since, data.today))} />
+            ))}
+          </Todo>
+          <Todo title="주문이 뜸해진 거래처" n={quiet.length}>
+            {quiet.map((c) => (
+              <li key={c.name}>
+                <button type="button" className="sa-lk" onClick={() => onClient(c.name)}>
+                  {c.name}
+                </button>
+                <span>
+                  보통 {c.gapDays}일마다, 지금 {c.sinceDays}일째
+                </span>
+              </li>
+            ))}
+          </Todo>
+        </aside>
+      </div>
+      <section className="sa-sec">
+        <h2>{s.hasPrev ? '어디서 늘고 줄었나' : '거래처별 매출'}</h2>
+        <div className="sa-cols">
+          {lists.map((l, k) => (
+            <div key={k}>
+              {l.map((r) => {
+                const v = s.hasPrev ? r.diff : r.now;
+                return (
+                  <button type="button" className="sa-bar" key={r.name} onClick={() => onClient(r.name)} title={`${r.name} ${full(v)}`}>
+                    <span>{r.name}</span>
+                    <i className={v < 0 ? 'n' : ''} style={{ width: `${(Math.abs(v) / max) * 100}%` }} />
+                    <span className={s.hasPrev ? (v < 0 ? 'sa-dn' : 'sa-up') : ''}>{s.hasPrev ? signed(v) : won(v)}</span>
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+        </div>
+      </section>
+    </>
+  );
+}
+
+/** 받침 있으면 '이에요.', 없으면 '예요.' (한글이 아니면 '이에요.') */
+function josa(name: string): string {
+  const c = name.charCodeAt(name.length - 1) - 0xac00;
+  return c >= 0 && c < 11172 && c % 28 === 0 ? '예요.' : '이에요.';
+}
+
+function Todo({ title, n, children }: { title: string; n: number; children: ReactNode }) {
+  return (
+    <details>
+      <summary>
+        {title}
+        <b className={n ? '' : 'zero'}>
+          {n}
+          <small>건</small>
+        </b>
+      </summary>
+      {n > 0 && <ul>{children}</ul>}
+    </details>
+  );
+}
+
+function TodoRow({ t, text }: { t: SalesTodo; text: string }) {
+  const name = `${t.client} ${no(t.orderNumber)}`;
+  return (
+    <li>
+      {t.orderId ? (
+        <Link className="sa-lk" to={`/admin/orders?order=${t.orderId}`}>
+          {name}
+        </Link>
+      ) : (
+        <span>{name}</span>
+      )}
+      <span>{text}</span>
+    </li>
+  );
+}
+
+/** 1일부터 쌓인 매출 — 청록 = 고른 달, 회색 = 지난달 한 달 전체. */
+function CumChart({ ym, s }: { ym: string; s: Split }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [W, setW] = useState(640);
+  const [hover, setHover] = useState<number | null>(null);
+  useEffect(() => {
+    if (!box.current) return undefined;
+    const ro = new ResizeObserver(([e]) => setW(e.contentRect.width));
+    ro.observe(box.current);
+    return () => ro.disconnect();
+  }, []);
+  const pym = shiftYm(ym, -1);
+  const a = cumulative(s.cur, s.cut);
+  const b = s.hasPrev ? cumulative(s.prevAll, daysIn(pym)) : [];
+  const days = Math.max(daysIn(ym), b.length);
+  const top = niceMax(Math.max(1e4, ...a, ...b));
+  const low = Math.min(0, ...a, ...b);
+  const [L, R, T, B] = [48, 58, 16, 238];
+  const x = (i: number) => L + (i / (days - 1)) * (W - L - R);
+  const y = (v: number) => B - ((v - low) / (top - low)) * (B - T);
+  const pts = (v: number[]) => v.map((n, i) => `${x(i)},${y(n)}`).join(' ');
+  const ya = y(a[a.length - 1]);
+  const yb = b.length ? y(b[b.length - 1]) : 0;
+  const near = b.length > 0 && Math.abs(ya - yb) < 20;
+  const onMove = (e: PointerEvent<SVGSVGElement>) => {
+    const px = e.clientX - e.currentTarget.getBoundingClientRect().left;
+    setHover(Math.max(0, Math.min(days - 1, Math.round(((px - L) / (W - L - R)) * (days - 1)))));
+  };
+  return (
+    <div className="sa-plot" ref={box}>
+      <svg role="img" aria-label="고른 달과 지난달의 쌓인 매출" onPointerMove={onMove} onPointerLeave={() => setHover(null)}>
+        <text x="0" y="6">만 원</text>
+        {[0, 1, 2, 3, 4].map((i) => (
+          <g key={i}>
+            <line x1={L} x2={W - R} y1={y((top / 4) * i)} y2={y((top / 4) * i)} stroke="#e4eaec" />
+            <text x={L - 6} y={y((top / 4) * i) + 4} textAnchor="end">
+              {Math.round((top / 4) * i / 1e4).toLocaleString()}
+            </text>
+          </g>
         ))}
+        {[1, 10, 20, 30].filter((d) => d <= days).map((d) => (
+          <text key={d} x={x(d - 1)} y={262} textAnchor="middle">
+            {d}일
+          </text>
+        ))}
+        <polygon points={`${x(0)},${y(0)} ${pts(a)} ${x(a.length - 1)},${y(0)}`} fill="#009297" opacity="0.09" />
+        {b.length > 0 && (
+          <>
+            <polyline points={pts(b)} fill="none" stroke="#8b9aa3" strokeWidth="2" />
+            <text x={W - R + 10} y={near ? (yb > ya ? ya + 24 : ya - 14) : yb + 4}>
+              {monthName(pym)}
+            </text>
+          </>
+        )}
+        <polyline points={pts(a)} fill="none" stroke="#009297" strokeWidth="3" strokeLinejoin="round" />
+        <circle cx={x(a.length - 1)} cy={ya} r="5" fill="#009297" stroke="#fff" strokeWidth="2" />
+        <text className="now" x={W - R + 10} y={ya + 4}>
+          {monthName(ym)}
+        </text>
+        {hover != null && <line x1={x(hover)} x2={x(hover)} y1={T} y2={B} stroke="#17242b" />}
+      </svg>
+      {hover != null && (
+        <div className="sa-tip" style={{ left: Math.min(Math.max(0, W - 160), x(hover) + 12) }}>
+          {hover + 1}일까지
+          {a[hover] != null && <div>{`${monthName(ym)} ${wonW(a[hover])}`}</div>}
+          {b[hover] != null && <div>{`${monthName(pym)} ${wonW(b[hover])}`}</div>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function niceMax(v: number): number {
+  const p = 10 ** Math.floor(Math.log10(v));
+  return [1, 2, 4, 6, 8, 10].map((k) => k * p).find((k) => k >= v) ?? v;
+}
+
+// ---------------- 거래처 ----------------
+const FILTERS = ['전체', '늘어난 곳', '줄어든 곳', '뜸해진 곳'] as const;
+
+function Clients({ data, s, picked, onPick, onInvoices }: {
+  data: SalesMonth;
+  s: Split;
+  picked: string | null;
+  onPick: (n: string) => void;
+  onInvoices: (q: string) => void;
+}) {
+  const [filter, setFilter] = useState<(typeof FILTERS)[number]>('전체');
+  const [q, setQ] = useState('');
+  const [all, setAll] = useState(false);
+  const panel = useRef<HTMLElement>(null);
+  const m = monthName(data.ym);
+  const pace = useMemo(() => new Map(data.clients.map((c) => [c.name, c])), [data]);
+  // 뜸해진 곳은 두 달 모두 명세서가 없어도 보여야 한다.
+  const rows = useMemo(() => clientRows(s, data.clients.filter((c) => c.quiet).map((c) => c.name)), [s, data]);
+  const test = (f: (typeof FILTERS)[number], r: (typeof rows)[number]) =>
+    f === '전체' ? r.now !== 0 || r.before !== 0
+      : f === '늘어난 곳' ? s.hasPrev && r.diff > 0
+        : f === '줄어든 곳' ? s.hasPrev && r.diff < 0
+          : !!pace.get(r.name)?.quiet;
+  const list = rows
+    .filter((r) => test(filter, r) && r.name.toLowerCase().includes(q.trim().toLowerCase()))
+    .sort((a, b) => (filter === '늘어난 곳' ? b.diff - a.diff : filter === '줄어든 곳' ? a.diff - b.diff : 0));
+  const sel = rows.find((r) => r.name === picked) ?? list[0];
+  const total = sum(s.cur);
+  const top3 = rows.slice(0, 3).reduce((a, r) => a + r.now, 0);
+  const pick = (n: string) => {
+    onPick(n);
+    if (window.innerWidth <= 860) window.setTimeout(() => panel.current?.scrollIntoView({ block: 'start' }), 0);
+  };
+  const onKey = (e: KeyboardEvent, n: string) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      pick(n);
+    }
+  };
+  const view = all || q ? list : list.slice(0, 20);
+
+  return (
+    <>
+      <h1>
+        {total > 0 && rows.length > 3 ? `상위 3곳이 매출의 ${Math.round((top3 / total) * 100)}%를 차지해요` : `${m} 거래처별 매출`}
+      </h1>
+      <div className="sa-chips">
+        {FILTERS.map((f) => (
+          <button
+            key={f}
+            type="button"
+            aria-pressed={f === filter}
+            disabled={!s.hasPrev && (f === '늘어난 곳' || f === '줄어든 곳')}
+            onClick={() => {
+              setFilter(f);
+              setAll(false);
+            }}
+          >
+            {f} {rows.filter((r) => test(f, r)).length}
+          </button>
+        ))}
+        <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="거래처 찾기" aria-label="거래처 찾기" />
+      </div>
+      <div className="sa-two even">
+        <div>
+          {list.length === 0 ? (
+            <p className="sa-sub">해당하는 거래처가 없어요.</p>
+          ) : (
+            <div className="sa-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>거래처</th>
+                    <th>{m}</th>
+                    <th>{s.isNow ? '지난달 이맘때보다' : '그 전달보다'}</th>
+                    <th>마지막 명세서</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {view.map((r) => {
+                    const c = pace.get(r.name);
+                    return (
+                      <tr
+                        key={r.name}
+                        tabIndex={0}
+                        className={sel?.name === r.name ? 'on' : ''}
+                        onClick={() => pick(r.name)}
+                        onKeyDown={(e) => onKey(e, r.name)}
+                      >
+                        <td>
+                          <span className="sa-name" title={r.name}>{r.name}</span>
+                        </td>
+                        <td>{won(r.now)}</td>
+                        <td className={r.diff < 0 ? 'sa-dn' : 'sa-up'}>{s.hasPrev ? signed(r.diff) : '-'}</td>
+                        <td className={c?.quiet ? 'sa-dn' : ''}>{c ? `${md(c.lastDate)}${c.quiet ? ' 뜸해짐' : ''}` : '-'}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {view.length < list.length && (
+            <button type="button" className="sa-more" onClick={() => setAll(true)}>
+              나머지 {list.length - view.length}곳 더 보기
+            </button>
+          )}
+        </div>
+        {sel && (
+          <aside className="sa-panel" ref={panel}>
+            <ClientPanel name={sel.name} s={s} m={m} pace={pace.get(sel.name)} />
+            <button type="button" className="sa-more" onClick={() => onInvoices(sel.name)}>
+              이 거래처 명세서 보기
+            </button>
+          </aside>
+        )}
       </div>
     </>
   );
 }
 
-function Section({
-  title,
-  sub,
-  right,
-  children,
-}: {
-  title: string;
-  sub?: string;
-  right?: React.ReactNode;
-  children: React.ReactNode;
-}) {
+function ClientPanel({ name, s, m, pace }: { name: string; s: Split; m: string; pace?: SalesMonth['clients'][number] }) {
+  const a = s.cur.filter((v) => v.client === name);
+  const b = s.prev.filter((v) => v.client === name);
+  const [now, before] = [sum(a), sum(b)];
+  const avg = (v: SalesInvoice[]) => (v.length ? sum(v) / v.length : 0);
+  const [ma, mb] = [new Map(amountBy(a, lineLabel)), new Map(amountBy(b, lineLabel))];
+  const kinds = [...new Set([...ma.keys(), ...mb.keys()])]
+    .map((k) => ({ k, x: ma.get(k) || 0, y: mb.get(k) || 0 }))
+    .sort((p, q) => Math.max(q.x, q.y) - Math.max(p.x, p.y))
+    .slice(0, 7);
+  const max = Math.max(1, ...kinds.flatMap((k) => [k.x, k.y]));
+  const same = s.isNow ? '지난달 이맘때' : '그 전달';
+  const rows: [string, string, string][] = [
+    ['매출', won(before), won(now)],
+    ['명세서', `${b.length}건`, `${a.length}건`],
+    ['건당 금액', won(avg(b)), won(avg(a))],
+  ];
+  const w = (v: number) => ({ width: `${(Math.max(0, v) / max) * 100}%` });
   return (
-    <div className="sa-section">
-      <div className="sa-section-head">
-        <h3>{title}</h3>
-        {sub && <span>{sub}</span>}
-        {right && <div className="sa-section-right">{right}</div>}
-      </div>
-      {children}
-    </div>
-  );
-}
-
-function Card({ label, value, sub }: { label: string; value: string; sub?: string }) {
-  return (
-    <div className="sa-card">
-      <div className="sa-card-label">{label}</div>
-      <div className="sa-card-val">{value}</div>
-      {sub && <div className="sa-card-sub">{sub}</div>}
-    </div>
-  );
-}
-
-function Donut({ data }: { data: NameRevenue[] }) {
-  const total = data.reduce((s, d) => s + d.revenue, 0) || 1;
-  const r = 60;
-  const c = 2 * Math.PI * r;
-  let acc = 0;
-  return (
-    <div className="sa-donut-wrap">
-      <svg viewBox="0 0 160 160" className="sa-donut" role="img" aria-label="자재별 매출 비중">
-        <g transform="rotate(-90 80 80)">
-          {data.map((d, i) => {
-            const len = (d.revenue / total) * c;
-            const gap = data.length > 1 ? Math.min(2, len) : 0; // 조각 사이 2px 틈
-            const seg = (
-              <circle
-                key={d.name}
-                cx="80"
-                cy="80"
-                r={r}
-                fill="none"
-                stroke={COLORS[i % COLORS.length]}
-                strokeWidth="22"
-                strokeDasharray={`${len - gap} ${c - len + gap}`}
-                strokeDashoffset={-acc}
-              >
-                <title>{`${d.name} · ${wonFull(d.revenue)} · ${Math.round((d.revenue / total) * 100)}%`}</title>
-              </circle>
-            );
-            acc += len;
-            return seg;
-          })}
-        </g>
-        <text x="80" y="76" textAnchor="middle" className="sa-donut-c1">
-          {won(total)}원
-        </text>
-        <text x="80" y="95" textAnchor="middle" className="sa-donut-c2">
-          {data.length}개 자재
-        </text>
-      </svg>
-      <div className="sa-legend">
-        {data.map((d, i) => (
-          <div className="sa-legend-row" key={d.name} title={wonFull(d.revenue)}>
-            <span className="sa-legend-dot" style={{ background: COLORS[i % COLORS.length] }} />
-            <span className="sa-legend-name">{d.name}</span>
-            <span className="sa-legend-pct">{Math.round((d.revenue / total) * 100)}%</span>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function RankList({
-  rows,
-  onPick,
-}: {
-  rows: { name: string; revenue: number; sub?: string }[];
-  onPick?: (name: string) => void;
-}) {
-  const max = Math.max(...rows.map((r) => r.revenue), 1);
-  return (
-    <div className="sa-rank">
-      {rows.map((r, i) => (
-        <div
-          className={'sa-rank-row' + (onPick ? ' clickable' : '')}
-          key={r.name + i}
-          onClick={onPick ? () => onPick(r.name) : undefined}
-          role={onPick ? 'button' : undefined}
-          tabIndex={onPick ? 0 : undefined}
-          title={`${r.name} · ${wonFull(r.revenue)}`}
-        >
-          <span className={'sa-rank-i' + (i < 3 ? ' top' : '')}>{i + 1}</span>
-          <span className="sa-rank-name">{r.name}</span>
-          <span className="sa-rank-bar-wrap">
-            <span className="sa-rank-bar" style={{ width: `${(r.revenue / max) * 100}%` }} />
-          </span>
-          <span className="sa-rank-val">
-            {won(r.revenue)}
-            {r.sub ? <em> {r.sub}</em> : null}
-          </span>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-// 거래처 상세 모달 — 월별 추이 + 주력 품목 + 첫/마지막 거래일.
-function ClientModal({ detail, onClose }: { detail: ClientDetail; onClose: () => void }) {
-  const months = detail.monthly;
-  const maxM = Math.max(...months.map((m) => m.revenue), 1);
-  return (
-    <div className="sa-modal-overlay" onClick={onClose}>
-      <div className="sa-modal" onClick={(e) => e.stopPropagation()}>
-        <button className="sa-modal-x" onClick={onClose} aria-label="닫기">
-          ✕
-        </button>
-        <div className="sa-modal-head">
-          <h3 title={detail.name}>{detail.name}</h3>
-        </div>
-        <div className="sa-modal-stats">
-          <div>
-            <b>{won(detail.totalRevenue)}원</b>
-            <span>누적 매출</span>
-          </div>
-          <div>
-            <b>{detail.invoices.toLocaleString()}건</b>
-            <span>명세서</span>
-          </div>
-          <div>
-            <b>{dot(detail.lastDate)}</b>
-            <span>마지막 거래</span>
-          </div>
-          <div>
-            <b>{dot(detail.firstDate)}</b>
-            <span>첫 거래</span>
-          </div>
-        </div>
-
-        <div className="sa-modal-sect">월별 매출</div>
-        {months.length === 0 ? (
-          <div className="sa-modal-empty">월별 데이터 없음</div>
-        ) : (
-          <div className="sa-bars modal">
-            {months.map((m, i) => (
-              <div className="sa-bar-col" key={m.ym} title={`${ymLabel(m.ym)}월 · ${wonFull(m.revenue)} · ${m.count}건`}>
-                <div
-                  className={'sa-bar' + (i === months.length - 1 ? ' on' : '')}
-                  style={{ height: `${Math.max(3, (m.revenue / maxM) * 100)}%` }}
-                />
-                <div className="sa-bar-x">{ymLabel(m.ym)}</div>
+    <>
+      <h2>
+        {name} {s.hasPrev && <span className={now < before ? 'sa-dn' : 'sa-up'}>{signed(now - before)}</span>}
+      </h2>
+      <p>{reason(a, b, s.hasPrev)}</p>
+      <table className="sa-gap">
+        <thead>
+          <tr>
+            <th aria-label="항목" />
+            <th>{same}</th>
+            <th>{m}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(([k, x, y]) => (
+            <tr key={k}>
+              <td>{k}</td>
+              <td>{s.hasPrev ? x : '-'}</td>
+              <td>
+                <b>{y}</b>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {pace && (
+        <p className="sa-gap">
+          {pace.gapDays != null && `보통 ${pace.gapDays}일마다 명세서를 끊어요. `}
+          마지막 명세서는 {pace.sinceDays <= 0 ? '오늘' : `${pace.sinceDays}일 전`}이에요.
+        </p>
+      )}
+      {kinds.length > 0 && (
+        <>
+          <h2 className="sa-gap">무엇을 맡기나</h2>
+          {s.hasPrev && (
+            <p className="sa-sub">
+              <i className="sa-key" />
+              {m} <i className="sa-key p" />
+              {same}
+            </p>
+          )}
+          <div className="sa-mats">
+            {kinds.map(({ k, x, y }) => (
+              <div key={k} title={`${k} ${full(x)}, ${same} ${full(y)}`}>
+                <span>{k}</span>
+                <span className="sa-pair">
+                  <i style={w(x)} />
+                  {s.hasPrev && <i className="p" style={w(y)} />}
+                </span>
+                <b>{x ? won(x) : '없음'}</b>
               </div>
             ))}
           </div>
-        )}
+        </>
+      )}
+    </>
+  );
+}
 
-        <div className="sa-modal-sect">주력 품목 TOP {detail.topItems.length}</div>
-        {detail.topItems.length === 0 ? (
-          <div className="sa-modal-empty">품목 데이터 없음</div>
-        ) : (
-          <RankList rows={detail.topItems.map((t) => ({ name: t.name, revenue: t.revenue, sub: `${t.count}건` }))} />
-        )}
+// ---------------- 품목 ----------------
+interface Pick {
+  group: string;
+  material?: string;
+  form?: string;
+}
+const MATERIAL_ORDER = ['갈바', '스텐', '골드스텐', '알미늄', '철판', '아크릴', '소재 미표기'];
+const pickName = (p: Pick): string => (p.form ? `${p.material ?? ''} ${p.form}`.trim() : p.group);
+const inPick = (l: SalesLine, p: Pick): boolean =>
+  l.group === p.group && (!p.material || l.material === p.material) && (!p.form || l.form === p.form);
+
+function Items({ data, s, onClient }: { data: SalesMonth; s: Split; onClient: (n: string) => void }) {
+  const [picked, setPicked] = useState<Pick | null>(null);
+  const panel = useRef<HTMLElement>(null);
+  const m = monthName(data.ym);
+  const total = sum(s.cur);
+  const groups = amountBy(s.cur, (l) => l.group);
+  const channel = groups.find(([g]) => g === '잔넬')?.[1] ?? 0;
+  const cells = new Map(amountBy(s.cur, (l) => (l.form ? `${l.material}|${l.form}` : null)));
+  const forms = amountBy(s.cur, (l) => l.form);
+  const mats = amountBy(s.cur, (l) => l.material).sort(
+    (a, b) => MATERIAL_ORDER.indexOf(a[0]) - MATERIAL_ORDER.indexOf(b[0]),
+  );
+  const best = [...cells].sort((a, b) => b[1] - a[1])[0];
+  const bestPick: Pick | null = best
+    ? { group: '잔넬', material: best[0].split('|')[0], form: best[0].split('|')[1] }
+    : groups[0] ? { group: groups[0][0] } : null;
+  const p = picked ?? bestPick;
+  const pct = (v: number) => (total > 0 ? `, ${Math.round((v / total) * 100)}%` : '');
+  const choose = (n: Pick) => {
+    setPicked(n);
+    if (window.innerWidth <= 860) window.setTimeout(() => panel.current?.scrollIntoView({ block: 'start' }), 0);
+  };
+  const isOn = (n: Pick) => !!p && p.group === n.group && p.material === n.material && p.form === n.form;
+  const max = Math.max(1, ...groups.map((g) => g[1]));
+  const cmax = Math.max(1, ...cells.values());
+
+  if (!groups.length || !p) return <h1>{m} 명세서가 아직 없어요</h1>;
+  const who = amountBy(s.cur, (l, v) => (inPick(l, p) ? v.client : null));
+  const written = amountBy(s.cur, (l) => (inPick(l, p) ? (/[^\d\-/\s]/.test(l.code) ? l.code : l.item || l.code) || '(빈 칸)' : null));
+  const amount = who.reduce((a, w) => a + w[1], 0);
+
+  return (
+    <>
+      <h1>{best ? `잔넬은 ${pickName(bestPick as Pick)}${gaJosa(pickName(bestPick as Pick))} 가장 많아요` : `${m} 품목별 매출`}</h1>
+      <p className="sa-sub">품목코드를 다르게 적어도 비슷한 것끼리 묶어서 더했어요. 누르면 거래처가 나와요.</p>
+      <div className="sa-two">
+        <div>
+          {channel !== 0 && (
+            <>
+              <h2>잔넬: 소재와 형식</h2>
+              <div className="sa-scroll">
+                <table className="sa-grid">
+                  <thead>
+                    <tr>
+                      <th>잔넬형식</th>
+                      {mats.map(([x]) => (
+                        <th key={x}>{x}</th>
+                      ))}
+                      <th>합계</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {forms.map(([f, v]) => (
+                      <tr key={f}>
+                        <td>{f}</td>
+                        {mats.map(([x]) => {
+                          const c = cells.get(`${x}|${f}`);
+                          const n: Pick = { group: '잔넬', material: x, form: f };
+                          return (
+                            <td key={x}>
+                              {c != null && (
+                                <button
+                                  type="button"
+                                  className={isOn(n) ? 'on' : ''}
+                                  style={{ background: `rgba(0,146,151,${(0.06 + 0.34 * Math.max(0, c / cmax)).toFixed(2)})` }}
+                                  onClick={() => choose(n)}
+                                  aria-label={`${x} ${f} ${full(c)}`}
+                                >
+                                  {won(c)}
+                                </button>
+                              )}
+                            </td>
+                          );
+                        })}
+                        <td className="sum">
+                          <b>{won(v)}</b>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot>
+                    <tr>
+                      <td>합계</td>
+                      {mats.map(([x, v]) => (
+                        <td key={x}>{won(v)}</td>
+                      ))}
+                      <td>{won(channel)}</td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            </>
+          )}
+          <h2 className="sa-gap">전체 품목</h2>
+          {groups.map(([g, v]) => (
+            <button type="button" key={g} className={'sa-bar' + (isOn({ group: g }) ? ' on' : '')} onClick={() => choose({ group: g })} title={`${g} ${full(v)}`}>
+              <span>{g}</span>
+              <i className={v < 0 ? 'n' : ''} style={{ width: `${Math.min(100, (Math.abs(v) / max) * 100)}%` }} />
+              <span>
+                {won(v)}
+                {pct(v)}
+              </span>
+            </button>
+          ))}
+        </div>
+        <aside className="sa-panel" ref={panel}>
+          <h2>{pickName(p)}</h2>
+          {who.length === 0 ? (
+            <p>{m}에는 없어요.</p>
+          ) : (
+            <>
+              <p>
+                {m} {wonW(amount)}, 거래처 {who.length}곳
+              </p>
+              <p className="sa-sub sa-gap">많이 맡긴 거래처</p>
+              <ul>
+                {who.slice(0, 7).map(([n, v]) => (
+                  <li key={n}>
+                    <button type="button" className="sa-lk" onClick={() => onClient(n)}>
+                      {n}
+                    </button>
+                    <b>{won(v)}</b>
+                  </li>
+                ))}
+              </ul>
+              <p className="sa-sub sa-gap">이렇게 적힌 것들을 묶었어요</p>
+              <p>
+                {written.slice(0, 14).map((w) => w[0]).join(', ')}
+                {written.length > 14 && ` 외 ${written.length - 14}가지`}
+              </p>
+            </>
+          )}
+        </aside>
       </div>
-    </div>
+    </>
+  );
+}
+const gaJosa = (w: string): string => (josa(w) === '예요.' ? '가' : '이');
+
+// ---------------- 명세서 ----------------
+function Invoices({ data, s, query, setQuery }: { data: SalesMonth; s: Split; query: string; setQuery: (q: string) => void }) {
+  const [all, setAll] = useState(false);
+  const q = query.trim().toLowerCase();
+  const list = s.cur
+    .filter((v) => !q || [v.client, v.orderNumber, ...v.lines.flatMap((l) => [l.code, l.item, lineLabel(l)])].join('\n').toLowerCase().includes(q))
+    .reverse();
+  const view = all ? list : list.slice(0, 50);
+  const title = (v: SalesInvoice) => {
+    const l = v.lines[0];
+    if (!l) return '-';
+    return `${[l.code, l.item].filter(Boolean).join(' ').slice(0, 30)}${v.lines.length > 1 ? ` 외 ${v.lines.length - 1}줄` : ''}`;
+  };
+  return (
+    <>
+      <h1>
+        {monthName(data.ym)} 명세서 {s.cur.length}건
+      </h1>
+      <p className="sa-sub">다른 탭의 숫자가 어느 명세서에서 나왔는지 확인하는 곳이에요.</p>
+      <div className="sa-gap">
+        <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="거래처, 품목, 주문번호 찾기" aria-label="명세서 찾기" />
+      </div>
+      {list.length === 0 ? (
+        <p className="sa-gap">맞는 명세서가 없어요.</p>
+      ) : (
+        <>
+          <p className="sa-gap">
+            <b>
+              {list.length}건, {full(sum(list))}
+            </b>
+          </p>
+          <div className="sa-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>발행일</th>
+                  <th className="l">거래처</th>
+                  <th className="l">주문번호</th>
+                  <th className="l">품목</th>
+                  <th>금액</th>
+                </tr>
+              </thead>
+              <tbody>
+                {view.map((v) => (
+                  <tr key={v.orderId}>
+                    <td>{md(v.date)}</td>
+                    <td className="l">{v.client}</td>
+                    <td className="l">
+                      <Link className="sa-lk" to={`/admin/orders?order=${v.orderId}`}>
+                        {no(v.orderNumber)}
+                      </Link>
+                    </td>
+                    <td className="l">{title(v)}</td>
+                    <td>{full(v.revenue)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {view.length < list.length && (
+            <button type="button" className="sa-more" onClick={() => setAll(true)}>
+              나머지 {list.length - view.length}건 더 보기
+            </button>
+          )}
+        </>
+      )}
+    </>
   );
 }

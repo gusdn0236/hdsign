@@ -79,7 +79,7 @@ class DemoAccessTest {
         String demo = jwtUtil.generateDemoAdminToken("demo");
         ResponseEntity<String> rates = rest.exchange("/api/admin/rate-items", HttpMethod.GET, auth(demo), String.class);
         assertThat(rates.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
-        ResponseEntity<String> sales = rest.exchange("/api/admin/analytics/sales", HttpMethod.GET, auth(demo), String.class);
+        ResponseEntity<String> sales = rest.exchange("/api/admin/analytics/month", HttpMethod.GET, auth(demo), String.class);
         assertThat(sales.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
 
         ResponseEntity<String> trash = rest.exchange("/api/admin/orders/trash", HttpMethod.GET, auth(demo), String.class);

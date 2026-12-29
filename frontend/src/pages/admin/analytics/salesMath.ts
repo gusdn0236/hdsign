@@ -1,0 +1,102 @@
+import type { SalesInvoice, SalesLine, SalesMonth } from '../autoquote/annot/api';
+
+// 매출분석 계산 — 화면과 떼어 둠(테스트용). 금액은 전부 원, 마이너스(취소·차감)는 그대로 뺀다.
+
+export const sum = (a: SalesInvoice[]): number => a.reduce((s, v) => s + v.revenue, 0);
+export const dayOf = (d: string): number => Number(d.slice(8, 10));
+
+export function shiftYm(ym: string, by: number): string {
+  const n = Number(ym.slice(0, 4)) * 12 + Number(ym.slice(5, 7)) - 1 + by;
+  return `${Math.floor(n / 12)}-${String((n % 12) + 1).padStart(2, '0')}`;
+}
+export const daysIn = (ym: string): number => new Date(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)), 0).getDate();
+const isWeekday = (ym: string, day: number): boolean =>
+  ![0, 6].includes(new Date(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)) - 1, day).getDay());
+
+export interface Split {
+  cur: SalesInvoice[]; // 고른 달(이번 달이면 오늘까지)
+  prev: SalesInvoice[]; // 지난달 같은 날까지(지난 달을 보면 한 달 전체)
+  prevAll: SalesInvoice[];
+  cut: number; // 고른 달에서 센 마지막 날
+  isNow: boolean;
+  hasPrev: boolean; // 비교할 지난달 기록이 있나
+  future: number; // 발행일이 오늘 뒤라 아직 안 센 명세서
+}
+
+export function split(d: SalesMonth): Split {
+  const isNow = d.today.startsWith(d.ym);
+  const cut = isNow ? dayOf(d.today) : daysIn(d.ym);
+  const mine = d.invoices.filter((v) => v.date.startsWith(d.ym));
+  const cur = mine.filter((v) => dayOf(v.date) <= cut);
+  const prevAll = d.invoices.filter((v) => v.date.startsWith(shiftYm(d.ym, -1)));
+  const prev = isNow ? prevAll.filter((v) => dayOf(v.date) <= cut) : prevAll;
+  return { cur, prev, prevAll, cut, isNow, hasPrev: prevAll.length > 0, future: mine.length - cur.length };
+}
+
+/** 이대로면 월말 예상 = 지금까지 + 평일 하루 평균 × 남은 평일. 이번 달이고 평일 3일은 지나야. */
+export function forecast(ym: string, s: Split): number | null {
+  if (!s.isNow) return null;
+  let done = 0;
+  let left = 0;
+  for (let i = 1; i <= daysIn(ym); i++) if (isWeekday(ym, i)) i <= s.cut ? done++ : left++;
+  return done >= 3 && left > 0 ? sum(s.cur) * (1 + left / done) : null;
+}
+
+/** 1일부터 n일까지 날마다 쌓인 매출. */
+export function cumulative(a: SalesInvoice[], n: number): number[] {
+  const day = new Array<number>(n).fill(0);
+  a.forEach((v) => {
+    if (dayOf(v.date) <= n) day[dayOf(v.date) - 1] += v.revenue;
+  });
+  let t = 0;
+  return day.map((x) => (t += x));
+}
+
+export interface ClientRow {
+  name: string;
+  now: number;
+  before: number;
+  diff: number;
+}
+export function clientRows(s: Split, names: string[]): ClientRow[] {
+  const m = new Map<string, ClientRow>();
+  const at = (name: string) => {
+    let r = m.get(name);
+    if (!r) m.set(name, (r = { name, now: 0, before: 0, diff: 0 }));
+    return r;
+  };
+  names.forEach(at);
+  s.cur.forEach((v) => (at(v.client).now += v.revenue));
+  s.prev.forEach((v) => (at(v.client).before += v.revenue));
+  return [...m.values()].map((r) => ({ ...r, diff: r.now - r.before })).sort((a, b) => b.now - a.now || b.before - a.before);
+}
+
+/** 매출이 변한 가장 큰 이유 — 건수 때문인지, 건당 금액 때문인지. */
+export function reason(cur: SalesInvoice[], prev: SalesInvoice[], hasPrev: boolean): string {
+  if (!hasPrev) return '비교할 지난달 기록이 아직 없어요';
+  if (!cur.length && !prev.length) return '두 달 모두 이맘때까지 명세서가 없어요';
+  if (!prev.length) return '지난달 이맘때는 없다가 이번에 주문했어요';
+  if (!cur.length) return '이 달에는 명세서가 없어요';
+  const a = sum(cur) / cur.length;
+  const b = sum(prev) / prev.length;
+  const byCount = ((cur.length - prev.length) * (a + b)) / 2;
+  const byPrice = ((a - b) * (cur.length + prev.length)) / 2;
+  if (sum(cur) === sum(prev)) return '지난달 이맘때와 같아요';
+  return Math.abs(byCount) > Math.abs(byPrice)
+    ? `주로 명세서 건수가 ${byCount >= 0 ? '늘어서' : '줄어서'}예요`
+    : `주로 건당 금액이 ${byPrice >= 0 ? '커져서' : '작아져서'}예요`;
+}
+
+/** 거래처 상세에 쓰는 이름 — 잔넬은 '갈바 에폭시'처럼 소재+형식, 나머지는 묶음 이름. */
+export const lineLabel = (l: SalesLine): string => (l.material && l.form ? `${l.material} ${l.form}` : l.group);
+
+export function amountBy(a: SalesInvoice[], key: (l: SalesLine, v: SalesInvoice) => string | null): [string, number][] {
+  const m = new Map<string, number>();
+  a.forEach((v) =>
+    v.lines.forEach((l) => {
+      const k = key(l, v);
+      if (k) m.set(k, (m.get(k) || 0) + l.amount);
+    }),
+  );
+  return [...m].sort((x, y) => y[1] - x[1]);
+}

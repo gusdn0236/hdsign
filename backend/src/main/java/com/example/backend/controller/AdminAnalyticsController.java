@@ -6,6 +6,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 
@@ -23,14 +24,15 @@ public class AdminAnalyticsController {
         this.analyticsService = analyticsService;
     }
 
-    @GetMapping("/sales")
-    public ResponseEntity<?> sales() {
-        return ResponseEntity.ok(analyticsService.analytics());
+    /** 고른 달(ym=2026-12, 없으면 이번 달) + 지난달 명세서. */
+    @GetMapping("/month")
+    public ResponseEntity<?> month(@RequestParam(required = false) String ym) {
+        return ResponseEntity.ok(analyticsService.month(ym));
     }
 
-    /** 지금 바로 다시 집계 — 30분 자동 주기를 기다리지 않고. */
-    @PostMapping("/sales/refresh")
-    public ResponseEntity<?> refresh() {
-        return ResponseEntity.ok(analyticsService.rebuild());
+    /** 30분 자동 주기를 기다리지 않고 지금 다시 모으기. */
+    @PostMapping("/month/refresh")
+    public ResponseEntity<?> refresh(@RequestParam(required = false) String ym) {
+        return ResponseEntity.ok(analyticsService.refresh(ym));
     }
 }

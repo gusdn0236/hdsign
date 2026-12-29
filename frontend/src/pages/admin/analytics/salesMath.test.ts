@@ -1,0 +1,38 @@
+import { describe, expect, it } from 'vitest';
+import type { SalesInvoice, SalesMonth } from '../autoquote/annot/api';
+import { clientRows, cumulative, forecast, reason, shiftYm, split, sum } from './salesMath';
+
+const inv = (date: string, client: string, revenue: number): SalesInvoice => ({
+  orderId: Number(date.replace(/-/g, '')), orderNumber: date, date, client, revenue, lines: [],
+});
+const month = (ym: string, today: string, invoices: SalesInvoice[]): SalesMonth => ({
+  updatedAt: '', refreshMinutes: 30, ym, today, firstYm: '2026-11', invoices, clients: [], unbilled: [], pending: [],
+});
+
+describe('매출분석 계산', () => {
+  const list = [inv('2026-11-10', '가', 100), inv('2026-11-20', '가', 50), inv('2026-12-02', '가', 300), inv('2026-12-15', '나', -40), inv('2026-12-30', '나', 999)];
+  it('이번 달은 오늘까지, 지난달은 같은 날까지만 비교', () => {
+    const s = split(month('2026-12', '2026-12-15', list));
+    expect([sum(s.cur), sum(s.prev), sum(s.prevAll), s.future]).toEqual([260, 100, 150, 1]);
+    expect(clientRows(s, ['다'])).toEqual([
+      { name: '가', now: 300, before: 100, diff: 200 },
+      { name: '다', now: 0, before: 0, diff: 0 },
+      { name: '나', now: -40, before: 0, diff: -40 },
+    ]);
+    expect(cumulative(s.cur, 15).slice(-2)).toEqual([300, 260]);
+  });
+  it('지난 달을 보면 한 달 전체, 월말 예상 없음', () => {
+    const s = split(month('2026-11', '2026-12-15', list));
+    expect([sum(s.cur), s.cut, s.hasPrev, forecast('2026-11', s)]).toEqual([150, 30, false, null]);
+  });
+  it('월말 예상 = 평일 하루 평균 × 남은 평일', () => {
+    const s = split(month('2026-12', '2026-12-15', list)); // 12월 평일 23일 중 11일 지남
+    expect(forecast('2026-12', s)).toBeCloseTo((260 / 11) * 23);
+  });
+  it('해 넘어가는 달', () => expect([shiftYm('2027-01', -1), shiftYm('2026-12', 1)]).toEqual(['2026-12', '2027-01']));
+  it('변한 이유 — 건수 / 건당 금액', () => {
+    const v = (n: number, each: number) => Array.from({ length: n }, () => inv('2026-12-01', '가', each));
+    expect(reason(v(2, 100), v(6, 100), true)).toContain('건수가 줄어서');
+    expect(reason(v(4, 300), v(4, 100), true)).toContain('금액이 커져서');
+  });
+});

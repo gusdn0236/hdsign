@@ -1,56 +1,126 @@
 package com.example.backend.autoquote;
 
 import com.example.backend.autoquote.analytics.SalesAnalyticsService;
+import com.example.backend.autoquote.analytics.SalesAnalyticsService.Invoice;
+import com.example.backend.autoquote.analytics.SalesAnalyticsService.MonthView;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
+import java.sql.Timestamp;
 import java.time.LocalDate;
+import java.time.YearMonth;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** 매출분석 — 홈페이지 완료 명세서만, 임시저장·딸린주문 제외, 작업완료(deleted_at) 포함, 발행일 기준 집계. */
+/** 매출분석 — 완료 명세서만, 딸린주문 제외, 작업완료 포함, 마이너스는 빼기, 챙길 일. */
 class SalesAnalyticsServiceTest {
 
-    @Test
-    void aggregatesOnlyCompletedHomepageStatements() {
-        DriverManagerDataSource ds = new DriverManagerDataSource("jdbc:h2:mem:sa;DB_CLOSE_DELAY=-1", "sa", "");
-        JdbcTemplate j = new JdbcTemplate(ds);
-        j.execute("CREATE TABLE client_users (id BIGINT PRIMARY KEY, company_name VARCHAR(100))");
-        j.execute("CREATE TABLE orders (id BIGINT PRIMARY KEY, order_number VARCHAR(40), client_id BIGINT, deleted_at TIMESTAMP)");
-        j.execute("CREATE TABLE autoquote_estimate (id BIGINT AUTO_INCREMENT PRIMARY KEY, order_id BIGINT, grid_json CLOB,"
-                + " easyform_uploaded_at TIMESTAMP, updated_at TIMESTAMP)");
-        j.update("INSERT INTO client_users VALUES (1,'오디'),(2,'나라광고')");
-        j.update("INSERT INTO orders VALUES (10,'주문-1',1,NULL),(11,'주문-2',2,NULL),(12,'주문-3',1,NULL),"
-                + "(13,'주문-4',2,NULL),(14,'주문-5',1,CURRENT_TIMESTAMP)");
-        LocalDate t = LocalDate.now();
-        String today = t.toString();
-        String grid = "{\"grid\":[{\"품목코드\":\"아크릴5T\",\"품목\":\"간판\",\"수량\":\"2\",\"단가\":\"50,000\"}],\"total\":100000";
-        // 완료(발행일 = efKey)
-        j.update("INSERT INTO autoquote_estimate(order_id,grid_json,easyform_uploaded_at) VALUES (10,?,CURRENT_TIMESTAMP)",
-                grid + ",\"easyformSync\":{\"efKey\":\"1|" + t.toString().replace('-', '.') + "|110000\"}}");
-        // 완료(efKey 없음 → 입력날짜), total 없음 → 라인합 3*20000
-        j.update("INSERT INTO autoquote_estimate(order_id,grid_json,easyform_uploaded_at) VALUES (11,?,CURRENT_TIMESTAMP)",
-                "{\"grid\":[{\"품목코드\":\"200\",\"품목\":\"스텐 후렘(강남점)\",\"수량\":\"3\",\"단가\":\"20000\"}]}");
-        // 임시저장(미완료) — 제외
-        j.update("INSERT INTO autoquote_estimate(order_id,grid_json) VALUES (12,?)", grid + "}");
-        // 딸린 주문 — 제외
-        j.update("INSERT INTO autoquote_estimate(order_id,grid_json,easyform_uploaded_at) VALUES (13,?,CURRENT_TIMESTAMP)",
-                "{\"sharedWith\":10}");
-        // 작업완료로 넘어간 주문(deleted_at 있음) — 포함
-        j.update("INSERT INTO autoquote_estimate(order_id,grid_json,easyform_uploaded_at) VALUES (14,?,CURRENT_TIMESTAMP)",
-                grid + "}");
+    private JdbcTemplate j;
+    private final LocalDate today = LocalDate.now();
 
-        SalesAnalyticsService.SalesAnalytics a = new SalesAnalyticsService(j).rebuild();
-        assertEquals(3, a.summary().invoices());
-        assertEquals(260000, a.summary().totalRevenue());
-        assertEquals(260000, a.thisMonth().revenue());
-        assertEquals(260000, a.thisMonth().todayRevenue());
-        assertEquals(today, a.daily().get(a.daily().size() - 1).key());
-        assertEquals(60, a.daily().size());
-        assertEquals("오디", a.topClients().get(0).name());
-        assertEquals("아크릴", a.topItems().get(0).name());
-        assertEquals(3, a.recent().size());
-        assertEquals(2, a.materials().size());
+    @BeforeEach
+    void db() {
+        j = new JdbcTemplate(new DriverManagerDataSource("jdbc:h2:mem:sa" + System.nanoTime() + ";DB_CLOSE_DELAY=-1", "sa", ""));
+        j.execute("CREATE TABLE client_users (id BIGINT PRIMARY KEY, company_name VARCHAR(100))");
+        j.execute("CREATE TABLE orders (id BIGINT PRIMARY KEY, order_number VARCHAR(40), client_id BIGINT, deleted_at TIMESTAMP, request_type VARCHAR(20) DEFAULT 'ORDER')");
+        j.execute("CREATE TABLE autoquote_estimate (id BIGINT AUTO_INCREMENT PRIMARY KEY, order_id BIGINT, grid_json CLOB, easyform_uploaded_at TIMESTAMP)");
+        j.execute("CREATE TABLE easyform_pending_link (id BIGINT PRIMARY KEY, order_numbers VARCHAR(500), ef_client VARCHAR(200), created_at TIMESTAMP)");
+        j.update("INSERT INTO client_users VALUES (1,'오디'),(2,'나라광고')");
+    }
+
+    private void order(long id, int client, LocalDate done) {
+        j.update("INSERT INTO orders(id,order_number,client_id,deleted_at) VALUES (?,?,?,?)", id, "주문-" + id, client,
+                done == null ? null : Timestamp.valueOf(done.atStartOfDay()));
+    }
+
+    private void estimate(long orderId, String json, boolean complete) {
+        j.update("INSERT INTO autoquote_estimate(order_id,grid_json,easyform_uploaded_at) VALUES (?,?,?)", orderId, json,
+                complete ? new Timestamp(System.currentTimeMillis()) : null);
+    }
+
+    private static String doc(String total, LocalDate d, String... rows) {
+        return "{\"grid\":[" + String.join(",", rows) + "]" + (total == null ? "" : ",\"total\":" + total)
+                + (d == null ? "" : ",\"easyformSync\":{\"efKey\":\"1|" + d.toString().replace('-', '.') + "|1\"}") + "}";
+    }
+
+    private static String row(String code, String item, String qty, String price) {
+        return "{\"품목코드\":\"" + code + "\",\"품목\":\"" + item + "\",\"수량\":\"" + qty + "\",\"단가\":\"" + price + "\"}";
+    }
+
+    private MonthView view(String ym) {
+        return new SalesAnalyticsService(j).month(ym);
+    }
+
+    @Test
+    void countsCompletedStatementsIncludingFinishedOrders() {
+        for (long id = 10; id <= 14; id++) {
+            order(id, id % 2 == 0 ? 1 : 2, id == 14 ? today : null);
+        }
+        String line = row("갈바에폭시", "간판", "2", "50,000");
+        estimate(10, doc("100000", today, line), true);
+        estimate(11, doc(null, null, row("200", "스텐 후렘", "3", "20000")), true); // 합계·발행일 없음
+        estimate(12, doc("100000", today, line), false); // 임시저장
+        estimate(13, "{\"sharedWith\":10}", true); // 딸린 주문
+        estimate(14, doc("100000", today, line), true); // 작업완료로 넘어간 주문
+        MonthView v = view(null);
+        assertEquals(List.of(10L, 11L, 14L), v.invoices().stream().map(Invoice::orderId).toList());
+        assertEquals(260000, v.invoices().stream().mapToLong(Invoice::revenue).sum());
+        assertEquals("에폭시", v.invoices().get(0).lines().get(0).form());
+        assertEquals("오디", v.invoices().get(0).client());
+    }
+
+    @Test
+    void minusLinesAndCancelledStatementsAreSubtracted() {
+        order(1, 1, null);
+        order(2, 1, null);
+        estimate(1, doc("-70000", today, row("", "세금계산서", "-1", "100,000"), row("아크릴5t", "A", "", "30,000")), true);
+        estimate(2, "깨진 글자", true); // 한 장이 깨져도 나머지는 나온다
+        Invoice v = view(null).invoices().get(0);
+        assertEquals(-70000, v.revenue());
+        assertEquals(-100000, v.lines().get(0).amount());
+        assertEquals(30000, v.lines().get(1).amount());
+    }
+
+    @Test
+    void sendsOnlyChosenAndPreviousMonth() {
+        YearMonth now = YearMonth.from(today);
+        for (int k = 0; k < 3; k++) {
+            order(k + 1, 1, null);
+            estimate(k + 1, doc("1000", now.minusMonths(k).atDay(1), row("아크릴", "A", "1", "1000")), true);
+        }
+        assertEquals(2, view(null).invoices().size());
+        MonthView old = view(now.minusMonths(2).toString());
+        assertEquals(1, old.invoices().size());
+        assertEquals(now.minusMonths(2).toString(), old.firstYm());
+        assertEquals(now.toString(), view("2999-01").ym());
+        assertEquals(now.toString(), view("엉터리").ym());
+    }
+
+    @Test
+    void findsUnbilledPendingAndQuietClients() {
+        order(1, 1, today.minusDays(3)); // 끝났는데 명세서 없음
+        order(2, 1, today.minusDays(3)); // 임시저장만 → 역시 없음
+        estimate(2, doc("1", today, row("아크릴", "A", "1", "1")), false);
+        order(3, 1, today.minusDays(3)); // 연결 대기중
+        j.update("INSERT INTO easyform_pending_link VALUES (1,'3','오디',CURRENT_TIMESTAMP)");
+        order(4, 1, today.minusDays(60)); // 너무 옛날
+        order(5, 1, null); // 작업중
+        int[] ago = {40, 37, 34, 31};
+        for (int k = 0; k < 4; k++) {
+            order(20 + k, 2, null);
+            estimate(20 + k, doc("1000", today.minusDays(ago[k]), row("아크릴", "A", "1", "1000")), true);
+        }
+        MonthView v = view(null);
+        assertEquals(List.of("주문-1", "주문-2"), v.unbilled().stream().map(t -> t.orderNumber()).toList());
+        assertEquals(1, v.pending().size());
+        assertEquals(1, v.clients().size());
+        assertTrue(v.clients().get(0).quiet());
+        assertEquals(3, v.clients().get(0).gapDays());
+        assertFalse(v.clients().get(0).sinceDays() < 31);
     }
 }

@@ -584,103 +584,61 @@ export async function markEasyformUploaded(
   return res.json();
 }
 
-// ---- 매출분석 대시보드 (GET /api/admin/analytics/sales) -------------------
-// 홈페이지에서 이지폼 입력까지 끝낸 명세서만 집계(서버가 30분마다 자동 재집계).
-export interface SalesSummary {
-  totalRevenue: number;
-  invoices: number;
-  avgInvoice: number;
-  clientCount: number;
-  firstDate: string | null; // 2026-11-03
-  lastDate: string | null;
+// ---- 매출분석 (GET /api/admin/analytics/month) -------------------
+// 홈페이지에서 이지폼 입력까지 끝낸 명세서만(서버가 30분마다 자동으로 다시 모음).
+/** 명세서 한 줄. group = 크게 묶은 이름, material·form = 잔넬일 때만 소재·잔넬형식. */
+export interface SalesLine {
+  group: string;
+  material: string | null;
+  form: string | null;
+  code: string;
+  item: string;
+  amount: number;
 }
-export interface SalesThisMonth {
-  ym: string; // 2026-11
-  throughDay: number;
-  revenue: number;
-  invoices: number;
-  prevSamePeriod: number; // 지난달 1일~같은 날
-  prevMonthFull: number;
-  vsPrevPct: number | null;
-  todayRevenue: number;
-  todayInvoices: number;
-  weekRevenue: number; // 이번 주 월요일~오늘
-}
-/** key = 날짜(일별) · 주 시작 월요일(주별) · 2026-11(월별) */
-export interface SalesPoint {
-  key: string;
-  revenue: number;
-  invoices: number;
-}
-export interface NameRevenue {
-  name: string;
-  revenue: number;
-  count: number;
-}
-export interface ItemStat {
-  name: string;
-  revenue: number;
-  qty: number;
-  count: number;
-}
-export interface ClientMonth {
-  ym: string;
-  revenue: number;
-  count: number;
-}
-export interface ClientItem {
-  name: string;
-  revenue: number;
-  count: number;
-}
-export interface ClientDetail {
-  name: string;
-  totalRevenue: number;
-  invoices: number;
-  firstDate: string;
-  lastDate: string;
-  monthly: ClientMonth[];
-  topItems: ClientItem[];
-}
-export interface RecentInvoice {
+export interface SalesInvoice {
   orderId: number;
   orderNumber: string;
-  date: string;
+  date: string; // 2026-12-03 (이지폼 발행일)
   client: string;
   revenue: number;
+  lines: SalesLine[];
 }
-export interface SalesAnalytics {
+export interface SalesClientPace {
+  name: string;
+  gapDays: number | null; // 평소 명세서 간격(기록이 적으면 null)
+  lastDate: string;
+  sinceDays: number;
+  quiet: boolean;
+}
+export interface SalesTodo {
+  orderId: number | null;
+  orderNumber: string;
+  client: string;
+  since: string;
+}
+export interface SalesMonth {
   updatedAt: string; // 2026-11-24T14:30:00 (서버 KST)
   refreshMinutes: number;
-  summary: SalesSummary;
-  thisMonth: SalesThisMonth;
-  daily: SalesPoint[]; // 최근 60일(0원 날 포함)
-  weekly: SalesPoint[];
-  monthly: SalesPoint[];
-  topClients: NameRevenue[];
-  topClientsMonth: NameRevenue[];
-  topItems: ItemStat[];
-  materials: NameRevenue[];
-  clientDetails: Record<string, ClientDetail>;
-  recent: RecentInvoice[];
+  ym: string; // 고른 달
+  today: string;
+  firstYm: string; // 기록이 시작된 달
+  invoices: SalesInvoice[]; // 고른 달 + 지난달
+  clients: SalesClientPace[];
+  unbilled: SalesTodo[];
+  pending: SalesTodo[];
 }
 
-/** 매출분석 집계 — 홈페이지 완료 명세서 기반(30분마다 서버 자동 갱신). */
-export async function salesAnalytics(token: string | null | undefined): Promise<SalesAnalytics | null> {
-  const res = await fetch(`${BASE_URL}/api/admin/analytics/sales`, { headers: authHeaders(token) });
-  if (res.status === 503) return null;
+/** 매출분석 한 달치. refresh = 30분 주기를 기다리지 않고 지금 다시 모으기. */
+export async function salesMonth(
+  token: string | null | undefined,
+  ym?: string,
+  refresh = false,
+): Promise<SalesMonth> {
+  const res = await fetch(
+    `${BASE_URL}/api/admin/analytics/month${refresh ? '/refresh' : ''}${ym ? `?ym=${encodeURIComponent(ym)}` : ''}`,
+    { method: refresh ? 'POST' : 'GET', headers: authHeaders(token) },
+  );
   if (!res.ok) throw new Error(`매출분석 실패 (${res.status})`);
-  return res.json();
-}
-
-/** 매출분석 지금 바로 재집계. */
-export async function refreshSalesAnalytics(token: string | null | undefined): Promise<SalesAnalytics | null> {
-  const res = await fetch(`${BASE_URL}/api/admin/analytics/sales/refresh`, {
-    method: 'POST',
-    headers: authHeaders(token),
-  });
-  if (res.status === 503) return null;
-  if (!res.ok) throw new Error(`매출분석 새로고침 실패 (${res.status})`);
   return res.json();
 }
 
