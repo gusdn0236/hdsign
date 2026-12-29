@@ -128,6 +128,8 @@
 
 .sa-tile { padding: 34px 36px; border-radius: 28px; background: #fff; }
 .sa-tile + .sa-tile { margin-top: 20px; }
+/* 찾기 결과가 줄어도 페이지 길이를 남겨 화면이 위아래로 튀지 않게 */
+.sa-hold { min-height: 100vh; }
 .sa-two { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr); gap: 20px; align-items: start; }
 .sa-two.half { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); margin-top: 20px; }
 .sa-two.items { grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); }

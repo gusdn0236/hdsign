@@ -464,9 +464,11 @@ interface AutoQuoteProps {
   /** 이지폼 저장 자동반영 — 저장된 명세서 대신 이지폼에서 읽은 줄로 표를 채워 **보여주기만**(저장 안 함).
    *  newRows(줄 번호들)는 '추가된 줄' 표시. 그 위에 '같은 지시서/다른 지시서' 고르기 카드가 뜬다. */
   efPreview?: { rows: Record<string, string>[]; newRows: number[] };
+  /** 보기 전용(매출분석) — 표·지시서를 보고 공유만. 고치기·저장·이지폼 버튼은 없고 자동 임시저장도 안 한다. */
+  viewOnly?: boolean;
 }
 
-export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onReview, onCleared, onEasyformUploaded, onOpenOrder, efPreview }: AutoQuoteProps = {}) {
+export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onReview, onCleared, onEasyformUploaded, onOpenOrder, efPreview, viewOnly = false }: AutoQuoteProps = {}) {
   const efPreviewRef = useRef(efPreview);
   efPreviewRef.current = efPreview;
   const { token } = useAuth();
@@ -984,6 +986,7 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onRe
         return [];
       }
     };
+    if (viewOnly) return;
     const onPaste = async (e: ClipboardEvent) => {
       const cd = e.clipboardData;
       if (!cd) return;
@@ -1511,6 +1514,7 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onRe
       if (e.key !== '1' && e.key !== '2' && e.key !== '3') return;
       const ae = document.activeElement as HTMLElement | null;
       if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.isContentEditable)) return;
+      if (viewOnly && e.key === '3') return; // 글자AI 는 말풍선·수량을 적는 기능
       e.preventDefault();
       if (e.key === '1') {
         setMode('hand'); // 1 = 지시서 이동
@@ -1619,6 +1623,7 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onRe
   };
 
   const startPinDrag = (e: React.MouseEvent, i: number) => {
+    if (viewOnly) return;
     e.preventDefault();
     e.stopPropagation();
     const p = pins[i];
@@ -1627,6 +1632,7 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onRe
 
   // 말풍선(텍스트박스) 잡아서 이동 — 태그가 핸들. 점은 고정, 말풍선 위치만 이동.
   const startBubbleDrag = (e: React.MouseEvent, i: number) => {
+    if (viewOnly) return;
     e.preventDefault();
     e.stopPropagation();
     const p = pins[i];
@@ -3000,7 +3006,7 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onRe
   const leaveSaveRef = useRef<() => void>(() => {});
   // 저장 안 한 변경이 있나 — 비워 둔 건 제외(자동으로 지우지 않음)
   const isDirty = () => {
-    if (!order || efPreviewRef.current || cleanSigRef.current == null || needCleanRef.current) return false;
+    if (!order || viewOnly || efPreviewRef.current || cleanSigRef.current == null || needCleanRef.current) return false;
     if (buildGrid().length === 0) return false;
     return sigNow() !== cleanSigRef.current;
   };
@@ -4425,7 +4431,7 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onRe
   return (
     <div className="aq-root">
       <div className="aq-bar">
-        <b>자동견적</b>
+        <b>{viewOnly ? '명세서 보기' : '자동견적'}</b>
         <span className="aq-hint">{status}</span>
         <span className="aq-sp" />
         {imgSrc && <span className="aq-hint" style={{ marginRight: 4 }}>휠로 확대 · {Math.round(zoom * 100)}%</span>}
@@ -4441,7 +4447,7 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onRe
             ⤢
           </button>
         )}
-        <button
+        {!viewOnly && <button
           className="aq-x"
           title="초기화"
           onClick={() => {
@@ -4451,7 +4457,7 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onRe
           }}
         >
           ↺
-        </button>
+        </button>}
         {onClose && (
           <button className="aq-x aq-close" title="닫기" onClick={requestClose}>
             ✕
@@ -4490,7 +4496,7 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onRe
               <div className="aq-navlabel" onMouseDown={(e) => e.stopPropagation()}>
                 {showRef ? `참고사진 ${view} (${view + 1}/${refs.length + 1})` : `작업지시서 (1/${refs.length + 1})`}
               </div>
-              {showRef && (
+              {showRef && !viewOnly && (
                 <button
                   type="button"
                   className="aq-refdel"
@@ -4543,7 +4549,7 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onRe
                   📐 치수
                 </button>
               )}
-              <button
+              {!viewOnly && <button
                 type="button"
                 className={'aq-toolbtn aq-ocrbtn' + (mode === 'ocr' ? ' on' : '')}
                 title="글자AI — 박스/연필로 읽을 글자만 칠한 뒤 AI가 읽어 글자수를 세요 (단축키 3). 글자AI 모드에서 또 누르면 박스→연필→지우개 순환"
@@ -4555,8 +4561,8 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onRe
                 }
               >
                 글자AI
-              </button>
-              {visionQuota && (
+              </button>}
+              {!viewOnly && visionQuota && (
                 <span
                   className="aq-ocrquota"
                   title="글자AI 일일 한도(전체 공용). 자정(KST) 리셋."
@@ -4762,7 +4768,7 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onRe
                       transform: `scale(${1 / zoom})`,
                       transformOrigin: '0 0',
                     }}
-                    title={`드래그=이동 · 클릭=지시서에서 빼기 (${i + 1}번 행은 명세서에 남음)`}
+                    title={viewOnly ? undefined : `드래그=이동 · 클릭=지시서에서 빼기 (${i + 1}번 행은 명세서에 남음)`}
                     onMouseDown={(e) => startPinDrag(e, i)}
                   >
                     {i + 1}
@@ -4823,7 +4829,7 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onRe
                     <div
                       className={'aq-pintag' + (hasContent ? '' : ' empty')}
                       style={{ background: pinColor(i) }}
-                      title="드래그=이동 · 내용 수정은 오른쪽 명세서 칸에서"
+                      title={viewOnly ? undefined : '드래그=이동 · 내용 수정은 오른쪽 명세서 칸에서'}
                       onMouseDown={(e) => startBubbleDrag(e, i)}
                     >
                       {hasContent ? (
@@ -4934,11 +4940,11 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onRe
             );
           })()}
           <div className="aq-h">
-            <b>견적 (이지폼)</b>
+            <b>{viewOnly ? '명세서' : '견적 (이지폼)'}</b>
             {/* 버튼들은 오른쪽 정렬 — 스페이서로 밀고, 버튼끼리 간격은 .aq-h 의 gap(8px)으로 일정하게. */}
             <div className="aq-sp" />
             {/* LED계산 — 도장비찾아보기 왼쪽. 지시서 벡터(실제 외곽선)로 모양 안 LED 개수 계산. */}
-            {SHOW_LED_DOJANG && (
+            {SHOW_LED_DOJANG && !viewOnly && (
             <button
               type="button"
               className={'aq-lookupbtn aq-led-find' + (ledMode ? ' on' : '')}
@@ -4959,7 +4965,7 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onRe
             </button>
             )}
             {/* 도장비찾아보기 — 단가찾아보기 왼쪽. 행을 하나 골라 '도장 포함 명세서'만 추려 과거 단가를 본다. */}
-            {SHOW_LED_DOJANG && (
+            {SHOW_LED_DOJANG && !viewOnly && (
             <button
               type="button"
               className="aq-lookupbtn aq-dojang-find"
@@ -4973,6 +4979,8 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onRe
             </button>
             )}
             {/* 단가찾아보기(둘러보기) — 계산기 버튼 왼쪽. 과거 명세서를 열어 도장 행 강조 + 다중선택 가져오기. */}
+            {!viewOnly && (
+            <>
             <span className="aq-efmenu-hint">과거 단가를 찾아볼게요.</span>
             <button
               type="button"
@@ -4991,6 +4999,8 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onRe
             >
               🧮 계산기
             </button>
+            </>
+            )}
             {/* 📌 지금 이 지시서&명세서를 스크랩(왼쪽 서랍)에 담기/빼기 — 글자 없이 핀만(사용자 요청 2026-11-20).
                 카드에 보일 줄 = 지금 표의 위에서부터 내용 있는 3줄. */}
             {order && (
@@ -5007,6 +5017,7 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onRe
             )}
           </div>
           {/* 이지폼 → 홈페이지 버튼줄 — 헤더 한 줄에 다 넣으면 잘려서 계산기 아래 줄로(오른쪽 정렬). */}
+          {!viewOnly && (
           <div className="aq-h2">
             {/* 이지폼 거래처 칸 + [이지폼에서 열기] — 이지폼 저장이 자동반영되므로 [이지폼 불러오기]를 대신함(2026-11-23).
                 거래처명 = 이지폼에 등록된 이름(홈페이지 거래처명 아님). 못 찾으면 열기 실패 창에서 '찾아 가져오기'. */}
@@ -5059,8 +5070,9 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onRe
               </Suspense>
             )}
           </div>
+          )}
           {/* 도장비 합치기/펼치기 바 — 도장비 행이 2건+ 이거나 이미 합쳐져 있을 때만. */}
-          {(dojangAtoms.length >= 2 || dojangSummary) && (
+          {!viewOnly && (dojangAtoms.length >= 2 || dojangSummary) && (
             <div className="aq-dojangbar">
               {dojangAtoms.length >= 2 && (
                 <button
@@ -5088,6 +5100,7 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onRe
           <div className="aq-gridwrap">
             <table
               className="aq-tbl"
+              inert={viewOnly} // 보기 전용이면 칸·번호를 누르거나 끌 수 없다
               onFocus={() => setGridEditing(true)}
               onBlur={(e) => {
                 // 표 안 셀끼리 이동(relatedTarget 이 표 내부)이면 유지, 표 밖으로 나가면 끔.
@@ -5303,6 +5316,8 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onRe
               <span>합계</span>
               <b>{total.toLocaleString()}원</b>
             </div>
+            {!viewOnly && (
+            <>
             <button
               className={'aq-btn ef aq-btn-review' + (reviewOn ? ' on' : '')}
               onClick={() => void toggleReview()}
@@ -5319,10 +5334,12 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onRe
             <button className="aq-btn ef" onClick={() => void save()} disabled={saving || !order}>
               {saving ? '임시저장 중…' : '임시저장'}
             </button>
+            </>
+            )}
             <button className="aq-btn sh" onClick={captureShare}>
               공유하기
             </button>
-            {order?.easyformUploadedAt ? (
+            {!viewOnly && (order?.easyformUploadedAt ? (
               // 이미 이지폼에 있는 명세서(초록 '명세서작성완료') — 새로작성이 아니라 그 명세서를 찾아 고친다.
               <button
                 className="aq-btn ef"
@@ -5341,7 +5358,7 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onRe
               >
                 {efBusy ? '이지폼 작성 중…' : '이지폼 새로 작성'}
               </button>
-            )}
+            ))}
           </div>
         </div>
       </div>

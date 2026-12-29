@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SalesInvoice, SalesMonth } from '../autoquote/annot/api';
-import { calendar, clientRows, eok, forecast, reason, shiftYm, split, sum } from './salesMath';
+import { calendar, clientRows, eok, forecast, matches, reason, shiftYm, split, sum } from './salesMath';
 
 const inv = (date: string, client: string, revenue: number): SalesInvoice => ({
   orderId: Number(date.replace(/-/g, '')), orderNumber: date, date, client, revenue, lines: [],
@@ -10,6 +10,13 @@ const month = (ym: string, today: string, invoices: SalesInvoice[]): SalesMonth 
 });
 
 describe('매출분석 계산', () => {
+  it('한글을 치는 도중에도 찾기 결과가 끊기지 않음', () => {
+    for (const q of ['', 'ㄷ', '디', '딪', '디ㅈ', '디자', '디장', '디자이', '디자인', '디자인ㅍ', '디자인페', '디자인펜 ']) expect(matches('(주)디자인펜', q)).toBe(true);
+    expect(matches('과천 닭집 ABC', '고')).toBe(true);
+    expect(matches('과천 닭집 ABC', '닭')).toBe(true);
+    expect(matches('과천 닭집 ABC', 'abc')).toBe(true);
+    expect(matches('디자인펜', '디지')).toBe(false);
+  });
   const list = [inv('2026-11-10', '가', 100), inv('2026-11-20', '가', 50), inv('2026-12-02', '가', 300), inv('2026-12-15', '나', -40), inv('2026-12-30', '나', 999)];
   it('이번 달은 오늘까지, 지난달은 같은 날까지만 비교', () => {
     const s = split(month('2026-12', '2026-12-15', list));

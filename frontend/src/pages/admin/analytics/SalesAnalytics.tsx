@@ -5,7 +5,7 @@ import { useAuth } from '../../../context/AuthContext.jsx';
 import { salesMonth } from '../autoquote/annot/api';
 import type { SalesInvoice, SalesLine, SalesMonth } from '../autoquote/annot/api';
 import {
-  amountBy, calendar, clientRows, eok, forecast, lineLabel, reason, shiftYm, split, sum,
+  amountBy, calendar, clientRows, eok, forecast, lineLabel, matches, reason, shiftYm, split, sum,
 } from './salesMath';
 import type { Split } from './salesMath';
 import './SalesAnalytics.css';
@@ -177,17 +177,6 @@ function Main() {
     scrolls.set(location.key, window.scrollY);
     navigate(here, { state: { sa: next } });
   };
-  const changed = useRef(false); // 명세서를 고치고 닫았으면 매출도 새로 모은다
-  useEffect(() => {
-    if (view.bill != null) return;
-    // 떠나면서 하는 임시저장이 서버에 닿을 틈을 준다
-    const t = window.setTimeout(() => {
-      if (changed.current) load(true);
-      changed.current = false;
-    }, 1200);
-    return () => window.clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [view.bill]);
   const left = useRef(''); // 연달아 눌러도 한 번만 뒤로 간다
   const back = () => {
     if (left.current === location.key) return;
@@ -291,11 +280,9 @@ function Main() {
       {view.bill != null && (
         <Suspense fallback={null}>
           <StatementModal
-            token={token}
             orderId={view.bill}
             onOpenOrder={(id) => replace({ ...view, bill: id })}
             onClose={back}
-            onChanged={() => (changed.current = true)}
           />
         </Suspense>
       )}
@@ -711,7 +698,7 @@ function Clients({ data, s, go }: { data: SalesMonth; s: Split; go: Go }) {
         : f === '줄어든 곳' ? s.hasPrev && r.diff < 0
           : !!pace.get(r.name)?.quiet;
   const list = rows
-    .filter((r) => test(filter, r) && r.name.toLowerCase().includes(q.trim().toLowerCase()))
+    .filter((r) => test(filter, r) && matches(r.name, q))
     .sort((a, b) => (filter === '늘어난 곳' ? b.diff - a.diff : filter === '줄어든 곳' ? a.diff - b.diff : 0));
   const total = sum(s.cur);
   const top3 = rows.slice(0, 3).reduce((a, r) => a + r.now, 0);
@@ -740,50 +727,52 @@ function Clients({ data, s, go }: { data: SalesMonth; s: Split; go: Go }) {
         ))}
         <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="거래처 찾기" aria-label="거래처 찾기" />
       </div>
-      <section className="sa-tile">
-        {list.length === 0 ? (
-          <p className="sa-sub">해당하는 거래처가 없어요.</p>
-        ) : (
-          <div className="sa-scroll">
-            <table className="sa-clients">
-              <thead>
-                <tr>
-                  <th>거래처</th>
-                  <th className="bar" aria-label="막대" />
-                  <th>{m}</th>
-                  <th>{sameName(s)}보다</th>
-                  <th>마지막 주문</th>
-                </tr>
-              </thead>
-              <tbody>
-                {view.map((r) => {
-                  const c = pace.get(r.name);
-                  return (
-                    <tr key={r.name} tabIndex={0} onClick={() => go.client(r.name)} onKeyDown={(e) => onEnter(e, () => go.client(r.name))}>
-                      <td>
-                        <span className="sa-name" title={r.name}>{r.name}</span>
-                      </td>
-                      <td className="bar">
-                        <i style={{ width: `${(Math.max(0, r.now) / max) * 100}%` }} />
-                      </td>
-                      <td>
-                        <b>{won(r.now)}</b>
-                      </td>
-                      <td className={r.diff < 0 ? 'sa-dn' : 'sa-up'}>{s.hasPrev ? signed(r.diff) : '-'}</td>
-                      <td className={c?.quiet ? 'sa-dn' : ''}>{c ? `${md(c.lastDate)}${c.quiet ? ' 뜸해짐' : ''}` : '-'}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-        {view.length < list.length && (
-          <button type="button" className="sa-more" onClick={() => setAll(true)}>
-            나머지 {list.length - view.length}곳 더 보기
-          </button>
-        )}
-      </section>
+      <div className="sa-hold">
+        <section className="sa-tile">
+          {list.length === 0 ? (
+            <p className="sa-sub">해당하는 거래처가 없어요.</p>
+          ) : (
+            <div className="sa-scroll">
+              <table className="sa-clients">
+                <thead>
+                  <tr>
+                    <th>거래처</th>
+                    <th className="bar" aria-label="막대" />
+                    <th>{m}</th>
+                    <th>{sameName(s)}보다</th>
+                    <th>마지막 주문</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {view.map((r) => {
+                    const c = pace.get(r.name);
+                    return (
+                      <tr key={r.name} tabIndex={0} onClick={() => go.client(r.name)} onKeyDown={(e) => onEnter(e, () => go.client(r.name))}>
+                        <td>
+                          <span className="sa-name" title={r.name}>{r.name}</span>
+                        </td>
+                        <td className="bar">
+                          <i style={{ width: `${(Math.max(0, r.now) / max) * 100}%` }} />
+                        </td>
+                        <td>
+                          <b>{won(r.now)}</b>
+                        </td>
+                        <td className={r.diff < 0 ? 'sa-dn' : 'sa-up'}>{s.hasPrev ? signed(r.diff) : '-'}</td>
+                        <td className={c?.quiet ? 'sa-dn' : ''}>{c ? `${md(c.lastDate)}${c.quiet ? ' 뜸해짐' : ''}` : '-'}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {view.length < list.length && (
+            <button type="button" className="sa-more" onClick={() => setAll(true)}>
+              나머지 {list.length - view.length}곳 더 보기
+            </button>
+          )}
+        </section>
+      </div>
     </>
   );
 }
@@ -1037,33 +1026,34 @@ function DayDetail({ data, s, go, day }: { data: SalesMonth; s: Split; go: Go; d
 
 function Invoices({ data, s, go, query, setQuery }: { data: SalesMonth; s: Split; go: Go; query: string; setQuery: (q: string) => void }) {
   const [typed, setTyped] = useState(query); // 한글 조합이 끊기지 않게 글자는 여기서 받고, 방문 기록에는 뒤따라 적는다
-  const q = typed.trim().toLowerCase();
   const list = s.cur
-    .filter((v) => !q || [v.client, v.site, v.orderNumber, `${monthName(data.ym)} ${Number(v.date.slice(8))}일`, ...v.lines.flatMap((l) => [l.code, l.item, lineLabel(l)])].join('\n').toLowerCase().includes(q))
+    .filter((v) => !typed.trim() || matches([v.client, v.site, v.orderNumber, `${monthName(data.ym)} ${Number(v.date.slice(8))}일`, ...v.lines.flatMap((l) => [l.code, l.item, lineLabel(l)])].join('\n'), typed))
     .reverse();
   return (
     <>
       <h1>
         명세서. <span>{monthName(data.ym)}에 {s.cur.length}건을 끊었어요.</span>
       </h1>
-      <section className="sa-tile">
-        <input
-          type="search"
-          value={typed}
-          onChange={(e) => {
-            setTyped(e.target.value);
-            setQuery(e.target.value);
-          }}
-          placeholder="거래처, 현장명, 품목, 주문번호 찾기"
-          aria-label="명세서 찾기"
-        />
-        <p className="sa-gap">
-          <b>
-            {list.length}건, {full(sum(list))}
-          </b>
-        </p>
-        <Bills list={list} go={go} cap={50} />
-      </section>
+      <div className="sa-hold">
+        <section className="sa-tile">
+          <input
+            type="search"
+            value={typed}
+            onChange={(e) => {
+              setTyped(e.target.value);
+              setQuery(e.target.value);
+            }}
+            placeholder="거래처, 현장명, 품목, 주문번호 찾기"
+            aria-label="명세서 찾기"
+          />
+          <p className="sa-gap">
+            <b>
+              {list.length}건, {full(sum(list))}
+            </b>
+          </p>
+          <Bills list={list} go={go} cap={50} />
+        </section>
+      </div>
     </>
   );
 }

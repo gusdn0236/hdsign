@@ -100,6 +100,18 @@ export function reason(cur: SalesInvoice[], prev: SalesInvoice[], hasPrev: boole
     : `주로 건당 금액이 ${byPrice >= 0 ? '커져서' : '작아져서'}예요`;
 }
 
+const LEAD = [...'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ'];
+const VOWEL = 'ㅏ ㅐ ㅑ ㅒ ㅓ ㅔ ㅕ ㅖ ㅗ ㅗㅏ ㅗㅐ ㅗㅣ ㅛ ㅜ ㅜㅓ ㅜㅔ ㅜㅣ ㅠ ㅡ ㅡㅣ ㅣ'.split(' ');
+const TAIL = ' ㄱ ㄲ ㄱㅅ ㄴ ㄴㅈ ㄴㅎ ㄷ ㄹ ㄹㄱ ㄹㅁ ㄹㅂ ㄹㅅ ㄹㅌ ㄹㅍ ㄹㅎ ㅁ ㅂ ㅂㅅ ㅅ ㅆ ㅇ ㅈ ㅊ ㅋ ㅌ ㅍ ㅎ'.split(' ');
+/** 한글을 자판 치는 순서대로 푼다: '디자' → 'ㄷㅣㅈㅏ' */
+const keys = (t: string): string =>
+  t.normalize('NFC').toLowerCase().replace(/[가-힣]/g, (c) => {
+    const n = c.charCodeAt(0) - 0xac00;
+    return LEAD[Math.floor(n / 588)] + VOWEL[Math.floor(n / 28) % 21] + TAIL[n % 28];
+  });
+/** 찾기 — '디자인'을 치는 도중의 '딪'·'디ㅈ'·'디장'에도 결과가 끊기지 않게 자모로 비교한다. */
+export const matches = (text: string, q: string): boolean => keys(text).includes(keys(q.trim()));
+
 /** 거래처 상세에 쓰는 이름 — 잔넬은 '갈바 에폭시'처럼 소재+형식, 나머지는 묶음 이름. */
 export const lineLabel = (l: SalesLine): string => (l.material && l.form ? `${l.material} ${l.form}` : l.group);
 
