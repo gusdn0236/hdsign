@@ -602,8 +602,6 @@ export interface SalesInvoice {
   client: string;
   revenue: number;
   site?: string; // 현장명 = 명세서 맨 첫 줄
-  easyformTotal?: number | null; // 이지폼 합계 — 홈페이지 합계와 다를 때만
-  twin?: boolean; // 다른 지시서에도 똑같은 이지폼 명세서가 들어 있음(두 번 세는 중일 수 있음)
   lines: SalesLine[];
 }
 export interface SalesClientPace {
@@ -612,12 +610,6 @@ export interface SalesClientPace {
   lastDate: string;
   sinceDays: number;
   quiet: boolean;
-}
-/** 이지폼 연결 대기 — since = 연결해 둔 날. */
-export interface SalesTodo {
-  orderNumber: string;
-  client: string;
-  since: string;
 }
 export interface SalesMonth {
   updatedAt: string; // 2026-11-24T14:30:00 (서버 KST)
@@ -629,7 +621,6 @@ export interface SalesMonth {
   years: { year: number; revenue: number }[]; // 최근 해부터
   invoices: SalesInvoice[]; // 고른 달 + 지난달
   clients: SalesClientPace[];
-  pending: SalesTodo[];
 }
 
 /** 매출분석 한 달치. refresh = 30분 주기를 기다리지 않고 지금 다시 모으기. */

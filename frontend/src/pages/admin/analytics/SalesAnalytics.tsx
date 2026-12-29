@@ -25,8 +25,6 @@ const full = (v: number): string => `${Math.round(v).toLocaleString()}원`;
 const signed = (v: number): string => `${v >= 0 ? '+' : '−'}${won(Math.abs(v))}`;
 const md = (d: string): string => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
 const no = (n: string): string => n.replace(/^(주문|견적)-/, '');
-const daysAgo = (d: string, today: string): number => Math.round((Date.parse(today) - Date.parse(d)) / 864e5);
-const ago = (n: number): string => (n <= 0 ? '오늘' : `${n}일째`);
 
 const SA_PASSCODE = ADMIN_PASSCODE; // 매출분석 2차 비밀번호(가림막 — 실제 보호는 admin 로그인/JWT)
 const POLL_MS = 5 * 60 * 1000; // 화면이 열려 있는 동안 서버 값을 다시 받아오는 주기
@@ -314,32 +312,6 @@ const sameName = (s: Split): string => (s.isNow ? '지난달 이맘때' : '그 �
 
 // ---------------- 한눈에 ----------------
 // 매출 달력(날마다·주마다 얼마) + 월별 매출 + 거래처·일감 상위 5(사용자 2026-12-29: 큰 숫자·연락할 거래처는 뺌).
-/** 숫자가 의심스러운 명세서 — 이지폼 합계와 다르거나 같은 명세서가 두 번 들어온 것. */
-function Doubts({ list, go }: { list: SalesInvoice[]; go: Go }) {
-  const odd = list.filter((v) => v.easyformTotal != null || v.twin);
-  if (!odd.length) return null;
-  return (
-    <section className="sa-tile sa-doubts">
-      <h2>확인해 볼 명세서 {odd.length}건</h2>
-      <p className="sa-sub">매출에는 홈페이지 금액으로 들어가 있어요. 누르면 명세서가 열려요.</p>
-      <ul>
-        {odd.map((v) => (
-          <li key={v.orderId}>
-            <button type="button" onClick={() => go.bill(v)}>
-              <strong>{md(v.date)} {v.client} {no(v.orderNumber)}</strong>
-              <span>
-                {v.easyformTotal != null && `홈페이지 ${full(v.revenue)}, 이지폼 합계 ${full(v.easyformTotal)}`}
-                {v.easyformTotal != null && v.twin && '. '}
-                {v.twin && '다른 지시서에도 똑같은 명세서가 있어 두 번 세고 있을 수 있어요'}
-              </span>
-            </button>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
-
 function Overview({ data, s, go, onMonth }: { data: SalesMonth; s: Split; go: Go; onMonth: (ym: string) => void }) {
   const m = monthName(data.ym);
   const now = sum(s.cur);
@@ -399,13 +371,6 @@ function Overview({ data, s, go, onMonth }: { data: SalesMonth; s: Split; go: Go
         <Top title="많이 한 일" rows={items.filter((r) => r.now > 0)} hasPrev={s.hasPrev} onPick={openItem} />
       </div>
       {s.hasPrev && <p className="sa-sub">▲▼는 {same}보다 늘고 준 금액이에요. 누르면 자세히 나와요.</p>}
-      <Doubts list={s.cur} go={go} />
-      {data.pending.length > 0 && (
-        <p className="sa-pend">
-          <b>이지폼 연결을 기다리는 명세서 {data.pending.length}건</b>
-          {data.pending.map((t) => `${t.client} ${no(t.orderNumber)} (${ago(daysAgo(t.since, data.today))})`).join(', ')}
-        </p>
-      )}
     </>
   );
 }
