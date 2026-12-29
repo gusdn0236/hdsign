@@ -892,6 +892,7 @@ function Items({ data, s, go }: { data: SalesMonth; s: Split; go: Go }) {
 
 /** 잔넬 — 소재 × 잔넬형식 표. */
 function Matrix({ s, go }: { s: Split; go: Go }) {
+  const [at, setAt] = useState(['', '']); // 마우스를 올린 칸의 [소재, 형식] — 그 이름을 굵게
   const cells = new Map(amountBy(s.cur, (l) => (l.form ? `${l.material}|${l.form}` : null)));
   const forms = amountBy(s.cur, (l) => l.form);
   const mats = amountBy(s.cur, (l) => l.material).sort((a, b) => MATERIAL_ORDER.indexOf(a[0]) - MATERIAL_ORDER.indexOf(b[0]));
@@ -905,7 +906,7 @@ function Matrix({ s, go }: { s: Split; go: Go }) {
             <tr>
               <th>잔넬형식</th>
               {mats.map(([x]) => (
-                <th key={x}>{x}</th>
+                <th key={x} className={x === at[0] ? 'at' : ''}>{x}</th>
               ))}
               <th>합계</th>
             </tr>
@@ -913,7 +914,7 @@ function Matrix({ s, go }: { s: Split; go: Go }) {
           <tbody>
             {forms.map(([f, v]) => (
               <tr key={f}>
-                <td>{f}</td>
+                <td className={f === at[1] ? 'at' : ''}>{f}</td>
                 {mats.map(([x]) => {
                   const c = cells.get(`${x}|${f}`);
                   return (
@@ -923,6 +924,10 @@ function Matrix({ s, go }: { s: Split; go: Go }) {
                           type="button"
                           style={{ background: `rgba(0,146,151,${(0.07 + 0.38 * Math.max(0, c / max)).toFixed(2)})` }}
                           onClick={() => go.item({ group: '잔넬', material: x, form: f })}
+                          onMouseEnter={() => setAt([x, f])}
+                          onMouseLeave={() => setAt(['', ''])}
+                          onFocus={() => setAt([x, f])}
+                          onBlur={() => setAt(['', ''])}
                           aria-label={`${x} ${f} ${full(c)}`}
                         >
                           {won(c)}
