@@ -25,7 +25,7 @@ class SalesAnalyticsServiceTest {
     void db() {
         j = new JdbcTemplate(new DriverManagerDataSource("jdbc:h2:mem:sa" + System.nanoTime() + ";DB_CLOSE_DELAY=-1", "sa", ""));
         j.execute("CREATE TABLE client_users (id BIGINT PRIMARY KEY, company_name VARCHAR(100))");
-        j.execute("CREATE TABLE orders (id BIGINT PRIMARY KEY, order_number VARCHAR(40), client_id BIGINT, deleted_at TIMESTAMP, request_type VARCHAR(20) DEFAULT 'ORDER', created_at TIMESTAMP, worksheet_thumbnail_url VARCHAR(500))");
+        j.execute("CREATE TABLE orders (id BIGINT PRIMARY KEY, order_number VARCHAR(40), client_id BIGINT, deleted_at TIMESTAMP, request_type VARCHAR(20) DEFAULT 'ORDER', created_at TIMESTAMP)");
         j.execute("CREATE TABLE autoquote_estimate (id BIGINT AUTO_INCREMENT PRIMARY KEY, order_id BIGINT, grid_json CLOB, easyform_uploaded_at TIMESTAMP)");
         j.execute("CREATE TABLE easyform_pending_link (id BIGINT PRIMARY KEY, order_numbers VARCHAR(500), ef_client VARCHAR(200), created_at TIMESTAMP)");
         j.update("INSERT INTO client_users VALUES (1,'오디'),(2,'나라광고'),(3,'옛거래처')");

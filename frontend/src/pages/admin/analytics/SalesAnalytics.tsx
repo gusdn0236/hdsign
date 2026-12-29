@@ -10,7 +10,7 @@ import {
 import type { Split } from './salesMath';
 import './SalesAnalytics.css';
 
-const InvoiceView = lazy(() => import('./InvoiceView')); // 지시서 PDF 부품이 커서 누를 때만 받는다
+const StatementModal = lazy(() => import('./StatementModal')); // 명세서 화면이 커서 누를 때만 받는다
 
 // 매출분석 — 홈페이지에서 이지폼 입력까지 끝낸 명세서만. 탭 = 한눈에 · 거래처 · 품목 · 명세서(사용자 2026-12-29).
 // 품목코드 표기가 제각각이라 서버(SalesItemClassifier)가 크게 묶어 준 것만 더하고, 단가 비교는 하지 않는다.
@@ -95,13 +95,13 @@ interface View {
   q?: string; // 명세서 찾기
   detail?: Detail;
   from?: string; // 돌아갈 화면 이름
-  bill?: { ids: number[]; id: number }; // 열어 둔 명세서와, 앞뒤로 넘길 목록
+  bill?: number; // 열어 둔 명세서(주문 id)
 }
 interface Go {
   client: (name: string) => void;
   item: (pick: Pick) => void;
   day: (day: number) => void;
-  bill: (list: SalesInvoice[], v: SalesInvoice) => void;
+  bill: (v: SalesInvoice) => void;
 }
 const scrolls = new Map<string, number>(); // 떠날 때의 스크롤 자리
 const kept = new Map<string, unknown>();
@@ -155,6 +155,17 @@ function Main() {
     scrolls.set(location.key, window.scrollY);
     navigate(here, { state: { sa: next } });
   };
+  const changed = useRef(false); // 명세서를 고치고 닫았으면 매출도 새로 모은다
+  useEffect(() => {
+    if (view.bill != null) return;
+    // 떠나면서 하는 임시저장이 서버에 닿을 틈을 준다
+    const t = window.setTimeout(() => {
+      if (changed.current) load(true);
+      changed.current = false;
+    }, 1200);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view.bill]);
   const left = useRef(''); // 연달아 눌러도 한 번만 뒤로 간다
   const back = () => {
     if (left.current === location.key) return;
@@ -201,11 +212,8 @@ function Main() {
     client: (name) => open({ kind: 'client', name }),
     item: (pick) => open({ kind: 'item', pick }),
     day: (day) => open({ kind: 'day', day }),
-    bill: (list, v) => push({ ...view, bill: { ids: list.map((x) => x.orderId), id: v.orderId } }),
+    bill: (v) => push({ ...view, bill: v.orderId }),
   };
-  const byId = new Map(data.invoices.map((v) => [v.orderId, v]));
-  const bills = view.bill ? view.bill.ids.flatMap((id) => byId.get(id) ?? []) : [];
-  const at = bills.findIndex((v) => v.orderId === view.bill?.id);
   const props = { data, s, go };
 
   return (
@@ -258,14 +266,14 @@ function Main() {
         </button>
       </div>
 
-      {at >= 0 && (
+      {view.bill != null && (
         <Suspense fallback={null}>
-          <InvoiceView
+          <StatementModal
             token={token}
-            list={bills}
-            at={at}
-            onMove={(i) => replace({ ...view, bill: { ids: view.bill?.ids ?? [], id: bills[i].orderId } })}
+            orderId={view.bill}
+            onOpenOrder={(id) => replace({ ...view, bill: id })}
             onClose={back}
+            onChanged={() => (changed.current = true)}
           />
         </Suspense>
       )}
@@ -535,7 +543,7 @@ function Pairs({ title, rows, s, m }: {
   );
 }
 
-/** 명세서 목록 — 줄을 누르면 지시서와 명세서가 열린다. of 를 주면 그 품목 줄만 골라 금액을 보여준다. */
+/** 명세서 목록 — 줄을 누르면 발주관리 명세서 탭의 그 명세서 화면이 열린다. of 를 주면 그 품목 줄만 골라 금액을 보여준다. */
 function Bills({ list, go, of, noClient, cap = 10 }: {
   list: SalesInvoice[];
   go: Go;
@@ -568,8 +576,8 @@ function Bills({ list, go, of, noClient, cap = 10 }: {
                 <tr
                   key={v.orderId}
                   tabIndex={0}
-                  onClick={() => go.bill(list, v)}
-                  onKeyDown={(e) => onEnter(e, () => go.bill(list, v))}
+                  onClick={() => go.bill(v)}
+                  onKeyDown={(e) => onEnter(e, () => go.bill(v))}
                 >
                   <td>{md(v.date)}</td>
                   {!noClient && (
