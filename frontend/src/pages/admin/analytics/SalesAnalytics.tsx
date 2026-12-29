@@ -504,6 +504,7 @@ function batchim(name: string): number {
   const c = name.charCodeAt(name.length - 1) - 0xac00;
   return c >= 0 && c < 11172 ? c % 28 : -1;
 }
+const eul = (w: string): string => (batchim(w) === 0 ? '를' : '을');
 const gaJosa = (w: string): string => (batchim(w) === 0 ? '가' : '이');
 /** 한눈에'로', 프레임간판'으로', 12월 8일'로' */
 const euro = (w: string): string => ([0, 8].includes(batchim(w)) ? '로' : '으로');
@@ -523,12 +524,19 @@ function Figs({ rows, note }: { rows: [string, string][]; note?: string }) {
   );
 }
 
-/** 이번 달·지난달 막대 두 줄 — 누르면 그것만의 화면. */
-function Pairs({ title, rows, s, m }: {
+interface PairRow {
+  k: string;
+  x: number; // 이번 달
+  y: number; // 지난달
+}
+/** 이번 달·지난달 막대 두 줄 — 누르면 화면은 그대로, 옆 명세서만 그것으로 걸러진다(다시 누르면 전체). 사용자 2026-12-29. */
+function Pairs({ title, rows, s, m, mark, onMark }: {
   title: string;
-  rows: { k: string; x: number; y: number; go: () => void }[];
+  rows: PairRow[];
   s: Split;
   m: string;
+  mark: string;
+  onMark: (k: string) => void;
 }) {
   const [all, setAll] = useKept('막대 펼침', false);
   const max = Math.max(1, ...rows.flatMap((r) => [r.x, r.y]));
@@ -537,6 +545,7 @@ function Pairs({ title, rows, s, m }: {
   return (
     <section className="sa-tile">
       <h2>{title}</h2>
+      <p className="sa-sub">누르면 그 명세서만 골라서 보여줘요.</p>
       {s.hasPrev && (
         <p className="sa-sub">
           <i className="sa-key" />
@@ -546,7 +555,7 @@ function Pairs({ title, rows, s, m }: {
       )}
       <div className="sa-pairs">
         {view.map((r) => (
-          <button type="button" key={r.k} onClick={r.go} title={`${r.k} ${full(r.x)}, ${sameName(s)} ${full(r.y)}`}>
+          <button type="button" key={r.k} aria-pressed={r.k === mark} onClick={() => onMark(r.k === mark ? '' : r.k)} title={`${r.k} ${full(r.x)}, ${sameName(s)} ${full(r.y)}`}>
             <strong>{r.k}</strong>
             <span className="sa-pair">
               <i style={w(r.x)} />
@@ -561,6 +570,52 @@ function Pairs({ title, rows, s, m }: {
           나머지 {rows.length - view.length}개 더 보기
         </button>
       )}
+    </section>
+  );
+}
+
+/** 막대 옆 명세서 칸 — 고른 것이 있으면 무엇을 골라 보는지 제목·색으로 알리고 그 명세서만 남긴다. */
+function Picked({ title, list, go, of, noClient, row, s, m, onClear, onOpen, openName }: {
+  title: string;
+  list: SalesInvoice[];
+  go: Go;
+  of?: (l: SalesLine) => boolean;
+  noClient?: boolean;
+  row?: PairRow; // 고른 막대
+  s: Split;
+  m: string;
+  onClear?: () => void; // 있으면 골라 보는 중
+  onOpen: () => void;
+  openName: string;
+}) {
+  const box = useRef<HTMLElement>(null);
+  const was = useRef(title);
+  useEffect(() => {
+    if (was.current === title) return;
+    was.current = title;
+    const top = box.current?.getBoundingClientRect().top ?? 0;
+    // 휴대폰에서는 명세서가 막대 아래에 있어 바뀐 게 안 보인다 → 데려간다
+    if (onClear && (top < 0 || top > window.innerHeight * 0.6)) box.current?.scrollIntoView({ block: 'start' });
+  }, [title, onClear]);
+  const amount = of ? list.reduce((a, v) => a + v.lines.reduce((b, l) => b + (of(l) ? l.amount : 0), 0), 0) : sum(list);
+  return (
+    <section className={'sa-tile sa-picked' + (onClear ? ' on' : '')} ref={box}>
+      <h2 aria-live="polite">{title}</h2>
+      <p className="sa-sub">
+        {list.length}건, {full(amount)}
+        {onClear && !list.length && s.hasPrev && row && row.y !== 0 && `. ${sameName(s)}에는 ${wonW(row.y)}이었어요.`}
+      </p>
+      {onClear && (
+        <div className="sa-acts">
+          <button type="button" onClick={onClear}>
+            {m} 명세서 모두 보기
+          </button>
+          <button type="button" onClick={onOpen}>
+            {openName} 화면 열기 ›
+          </button>
+        </div>
+      )}
+      <Bills list={list} go={go} of={of} noClient={noClient} />
     </section>
   );
 }
@@ -742,12 +797,14 @@ function ClientDetail({ data, s, go, name }: { data: SalesMonth; s: Split; go: G
   const total = sum(s.cur);
   const pace = data.clients.find((c) => c.name === name);
   const [ma, mb] = [new Map(amountBy(a, lineLabel)), new Map(amountBy(b, lineLabel))];
-  const lines = [...a, ...b].flatMap((v) => v.lines);
-  const kinds = [...new Set([...ma.keys(), ...mb.keys()])]
-    .map((k) => {
-      const l = lines.find((x) => lineLabel(x) === k);
-      return { k, x: ma.get(k) || 0, y: mb.get(k) || 0, go: () => l && go.item(pickOf(l)) };
-    })
+  const [mark, setMark] = useKept('고른 품목', '');
+  const marked = (l: SalesLine) => lineLabel(l) === mark;
+  const openMarked = () => {
+    const l = [...a, ...b].flatMap((v) => v.lines).find(marked);
+    if (l) go.item(pickOf(l));
+  };
+  const kinds: PairRow[] = [...new Set([...ma.keys(), ...mb.keys()])]
+    .map((k) => ({ k, x: ma.get(k) || 0, y: mb.get(k) || 0 }))
     .sort((p, q) => q.x - p.x || q.y - p.y);
   const diff = now - before;
   const rows: [string, string][] = [[`${m} 매출`, wonW(now)]];
@@ -770,13 +827,20 @@ function ClientDetail({ data, s, go, name }: { data: SalesMonth; s: Split; go: G
         note={[s.hasPrev && `${reason(a, b, true)}.`, pace?.gapDays != null && `보통 ${pace.gapDays}일마다 주문하는 곳이에요.`].filter(Boolean).join(' ')}
       />
       <div className="sa-two half">
-        <Pairs title="무엇을 맡겼나" rows={kinds} s={s} m={m} />
-        <section className="sa-tile">
-          <h2>
-            {m} 명세서 <small>{a.length}</small>
-          </h2>
-          <Bills list={[...a].reverse()} go={go} noClient />
-        </section>
+        <Pairs title={`${name}에서 맡긴 품목`} rows={kinds} s={s} m={m} mark={mark} onMark={setMark} />
+        <Picked
+          title={mark ? `${name}의 ${mark} 명세서` : `${name}의 ${m} 명세서`}
+          list={a.filter((v) => !mark || v.lines.some(marked)).reverse()}
+          of={mark ? marked : undefined}
+          row={kinds.find((k) => k.k === mark)}
+          onClear={mark ? () => setMark('') : undefined}
+          onOpen={openMarked}
+          openName={mark}
+          go={go}
+          s={s}
+          m={m}
+          noClient
+        />
       </div>
     </>
   );
@@ -898,8 +962,10 @@ function ItemDetail({ data, s, go, pick }: { data: SalesMonth; s: Split; go: Go;
   const [now, before] = [add(ma), add(mb)];
   const total = sum(s.cur);
   const list = s.cur.filter((v) => v.lines.some(of)).reverse();
-  const who = [...new Set([...ma.keys(), ...mb.keys()])]
-    .map((k) => ({ k, x: ma.get(k) || 0, y: mb.get(k) || 0, go: () => go.client(k) }))
+  const [mark, setMark] = useKept('고른 거래처', '');
+  const what = pickName(pick);
+  const who: PairRow[] = [...new Set([...ma.keys(), ...mb.keys()])]
+    .map((k) => ({ k, x: ma.get(k) || 0, y: mb.get(k) || 0 }))
     .sort((p, q) => q.x - p.x || q.y - p.y);
   const written = amountBy(s.cur, (l) => (of(l) ? (/[^\d\-/\s]/.test(l.code) ? l.code : l.item || l.code) || '(빈 칸)' : null)).map((w) => w[0]);
   const rows: [string, string][] = [[`${m} 매출`, wonW(now)]];
@@ -910,7 +976,7 @@ function ItemDetail({ data, s, go, pick }: { data: SalesMonth; s: Split; go: Go;
   return (
     <>
       <h1>
-        {pickName(pick)}.{' '}
+        {what}.{' '}
         <span>
           {!s.hasPrev || !diff ? `${m} 매출은 ${wonW(now)}이에요.`
             : `${sameName(s)}보다 ${wonW(Math.abs(diff))} ${diff > 0 ? '많아요' : '적어요'}.`}
@@ -918,13 +984,20 @@ function ItemDetail({ data, s, go, pick }: { data: SalesMonth; s: Split; go: Go;
       </h1>
       <Figs rows={rows} />
       <div className="sa-two half">
-        <Pairs title="맡긴 거래처" rows={who} s={s} m={m} />
-        <section className="sa-tile">
-          <h2>
-            {m} 명세서 <small>{list.length}</small>
-          </h2>
-          <Bills list={list} go={go} of={of} />
-        </section>
+        <Pairs title={`${what}${eul(what)} 맡긴 거래처`} rows={who} s={s} m={m} mark={mark} onMark={setMark} />
+        <Picked
+          title={mark ? `${mark}의 ${what} 명세서` : `${what}${gaJosa(what)} 들어간 ${m} 명세서`}
+          list={list.filter((v) => !mark || v.client === mark)}
+          of={of}
+          row={who.find((k) => k.k === mark)}
+          onClear={mark ? () => setMark('') : undefined}
+          onOpen={() => go.client(mark)}
+          openName={mark}
+          go={go}
+          s={s}
+          m={m}
+          noClient={!!mark}
+        />
       </div>
       {pick.group === '잔넬' && !pick.form && ma.size > 0 && (
         <div className="sa-under">
