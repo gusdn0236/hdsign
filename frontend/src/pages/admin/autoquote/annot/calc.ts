@@ -22,8 +22,9 @@ export type Field = (typeof FIELDS)[number];
 // ---- 숫자/문자 정규화 (프로토타입 동일) --------------------------------
 
 export function num(s: unknown): number | null {
-  const m = String(s == null ? '' : s).replace(/[^0-9]/g, '');
-  return m ? parseInt(m, 10) : null;
+  // 마이너스(할인·취소)와 소수점을 살린다 — 예전엔 '-50,000'→50000, '1.5'→15 로 읽어 합계가 틀렸다(2026-12-29).
+  const m = String(s == null ? '' : s).match(/-?\s*\d[\d,]*(?:\.\d+)?/);
+  return m ? Number(m[0].replace(/[\s,]/g, '')) : null;
 }
 
 export function cnorm(s: string): string {

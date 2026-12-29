@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import WorksheetThumbnail from '../../components/common/WorksheetThumbnail.jsx';
 import { ALL_WORKERS, DEPT_TABLETS, matchesWorker, isDoneFor, isDeptTablet } from '../../data/workers.js';
 import { getStoredWorker, setStoredWorker } from '../../data/workerStorage.js';
+import { getAdminMode, isAdminWorker, setAdminMode } from '../../data/adminWorkers.js';
+import { useAdminGate } from '../../components/adminGate/AdminGate.jsx';
 import DevTab, { useDevTab } from '../../components/DevTab.jsx';
 import { applyPushMode, getStoredPushMode, isPushSupported } from '../../utils/push.js';
 import { rememberAllListItems } from './pdfPrefetch.js';
@@ -189,6 +191,11 @@ export default function WorksheetList() {
     });
     const [showWorkerModal, setShowWorkerModal] = useState(false);
     const devTab = useDevTab(showWorkerModal);
+    const adminGate = useAdminGate();
+    const navigate = useNavigate();
+    // 관리자모드 — 관리자 담당자만. 켜면 모든 지시서가 보이고 '내 지시서만 보기' 자리에 [매출분석]
+    const [adminMode, setAdminModeOn] = useState(() => getAdminMode(getStoredWorker()));
+    const switchAdminMode = (on) => { setAdminMode(on); setAdminModeOn(on); };
     const [workerDraft, setWorkerDraft] = useState('');
     // 지시서 변경 알림 설정 — 'all' | 'mine' | 'off'.
     const [showPushModal, setShowPushModal] = useState(false);
@@ -245,13 +252,16 @@ export default function WorksheetList() {
     const submitWorker = () => {
         const v = workerDraft.trim();
         if (!v) return;
-        setWorker(v);
-        setStoredWorker(v);
-        // 직원이 바뀌었거나 새로 설정된 시점 — mineOnly off 마커는 그 직원 한정이라 초기화하고
-        // mineOnly 자동 ON 으로 복귀("담당자가 선택되었다면 항상 체크" 정책).
-        setStoredMineOffWorker('');
-        setMineOnly(true);
-        setShowWorkerModal(false);
+        adminGate.ask(v, () => {
+            setWorker(v);
+            setStoredWorker(v);
+            // 직원이 바뀌었거나 새로 설정된 시점 — mineOnly off 마커는 그 직원 한정이라 초기화하고
+            // mineOnly 자동 ON 으로 복귀("담당자가 선택되었다면 항상 체크" 정책).
+            setStoredMineOffWorker('');
+            setMineOnly(true);
+            setShowWorkerModal(false);
+            setAdminModeOn(getAdminMode(v));
+        });
     };
 
     const handlePushModeChange = async (mode) => {
@@ -447,10 +457,10 @@ export default function WorksheetList() {
     // showCompleted ON 이면 완료건도 포함해서 보여주되, 썸네일에 완료 리본이 떠 시각적으로 구분된다.
     // 슬롯이 비어있는(워처 도입 이전) 지시서는 off 에서만 보여 누락 방지.
     const filtered = useMemo(() => {
-        if (!mineOnly || !myWorker) return companyFilteredItems;
+        if (!mineOnly || !myWorker || adminMode) return companyFilteredItems;
         // [작업완료] 눌러도 목록에서 사라지지 않는다(사용자 2026-12-14) — 완료건은 썸네일 완료 리본으로만 구분.
         return companyFilteredItems.filter((it) => matchesWorker(it.departmentSlots, myWorker));
-    }, [companyFilteredItems, mineOnly, myWorker]);
+    }, [companyFilteredItems, mineOnly, myWorker, adminMode]);
 
     // 토글 라벨용 카운트(본인 슬롯이 매칭된, 본인이 아직 안 끝낸 지시서 개수).
     const myCount = useMemo(() => {
@@ -534,7 +544,9 @@ export default function WorksheetList() {
         <div className={`ws-list-page${landLayout ? ' ws-land' : ''}`}>
             <header className="ws-list-header">
                 <div className="ws-list-title-row">
-                    <h1 className="ws-list-title">작업 지시서</h1>
+                    <h1 className="ws-list-title">
+                        작업 지시서{adminMode && <span className="ws-admin-tag"> (관리자모드)</span>}
+                    </h1>
                     <div className="ws-title-actions">
                     {canInstall && (
                         <button
@@ -567,6 +579,15 @@ export default function WorksheetList() {
                             <span>전체화면</span>
                         </button>
                     )}
+                    {isAdminWorker(myWorker) && (
+                        <button
+                            type="button"
+                            className={`ws-refresh-btn${adminMode ? ' ws-admin-on' : ''}`}
+                            onClick={() => (adminMode ? switchAdminMode(false) : adminGate.ask(myWorker, () => switchAdminMode(true)))}
+                        >
+                            {adminMode ? '관리자 끝내기' : '관리자페이지'}
+                        </button>
+                    )}
                     <button
                         type="button"
                         className={`ws-refresh-btn ${refreshing ? 'spinning' : ''}`}
@@ -592,6 +613,15 @@ export default function WorksheetList() {
                 </div>
 
                 <div className="ws-personal-row">
+                    {adminMode ? (
+                        <button
+                            type="button"
+                            className="ws-sales-btn"
+                            onClick={() => { rememberWorksheetListView(); navigate('/m/analytics'); }}
+                        >
+                            매출분석
+                        </button>
+                    ) : (
                     <label className="ws-mine-toggle">
                         <input
                             type="checkbox"
@@ -604,6 +634,7 @@ export default function WorksheetList() {
                             {myWorker && <span className="ws-mine-count"> · {myCount}건</span>}
                         </span>
                     </label>
+                    )}
                     {/* 담당 칩 + 푸시알림 칩을 오른쪽에 세로로 쌓는다. 이전엔 형제로 두어
                         그리드 2열을 넘겨 알림 칩이 왼쪽 아래로 흘렀다. */}
                     <div className="ws-chip-stack">
@@ -785,6 +816,7 @@ export default function WorksheetList() {
 
             {devTab.open && <DevTab onClose={devTab.close} />}
 
+            {adminGate.modal}
             {showWorkerModal && (
                 <div
                     className="ws-dept-modal-backdrop"

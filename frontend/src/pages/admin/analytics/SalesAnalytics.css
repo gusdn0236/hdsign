@@ -307,3 +307,25 @@ p + .sa-scroll { margin-top: 18px; }
 }
 @media (prefers-reduced-motion: reduce) { .sa-main * { transition: none !important; } }
 .sa-ono { color: var(--sub); }
+
+/* 확인해 볼 명세서 */
+.sa-doubts { margin-top: 20px; }
+.sa-doubts ul { margin: 14px 0 0; padding: 0; list-style: none; }
+.sa-main .sa-doubts li button { display: flex; flex-direction: column; justify-content: center; gap: 2px; width: 100%; padding: 10px 0; border-top: 1px solid #ececf0; text-align: left; }
+.sa-doubts li span { font-size: 15px; color: var(--down); }
+/* 휴대폰 관리자모드(/m/analytics) */
+.sa-shell.sa-phone { padding-top: calc(10px + env(safe-area-inset-top)); padding-bottom: calc(60px + env(safe-area-inset-bottom)); }
+.sa-exit { min-height: 44px; padding: 0 12px 0 0; border: 0; background: none; color: #00757a; font: inherit; font-weight: 600; cursor: pointer; }
+.sa-phone .sa-main > .sa-top { top: env(safe-area-inset-top); }
+.sa-phone .sa-main > .sa-top.stuck { clip-path: inset(-60px -100vmax 0); }
+.sa-phone .sa-main h1 { margin-top: 20px; }
+@media (max-width: 700px) {
+  .sa-phone.sa-shell { padding-left: 14px; padding-right: 14px; }
+  .sa-phone .sa-main > .sa-top { margin: 0 -14px; padding: 8px 14px; gap: 4px; }
+  .sa-phone .sa-month { width: 100%; justify-content: space-between; }
+  .sa-phone .sa-main input { font-size: 16px; }
+  .sa-phone .sa-main .sa-cal .d { padding: 6px 3px; }
+  .sa-phone .sa-cal .d b { font-size: 11px; letter-spacing: -0.05em; }
+  .sa-phone .sa-main .sa-clients th { white-space: normal; vertical-align: bottom; line-height: 1.3; }
+  .sa-phone .sa-main .sa-clients td, .sa-phone .sa-main .sa-clients th { padding-left: 3px; padding-right: 3px; font-size: 14px; }
+}

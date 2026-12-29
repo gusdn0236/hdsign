@@ -859,3 +859,11 @@
     gap: 8px;
 }
 .ws-land .ws-group { margin-bottom: 22px; }
+
+/* 관리자모드(2026-12-29) */
+.ws-list-title-row { flex-wrap: wrap; }
+.ws-title-actions { flex-wrap: wrap; margin-left: auto; justify-content: flex-end; }
+.ws-admin-tag { font-size: 14px; font-weight: 700; color: #5eead4; white-space: nowrap; }
+.ws-admin-on { background: #0f766e; border-color: #0f766e; }
+.ws-sales-btn { height: 48px; padding: 0 18px; border: none; border-radius: 12px; background: #009297; color: #fff; font-size: 16px; font-weight: 800; cursor: pointer; }
+.ws-sales-btn:active { background: #00757a; }

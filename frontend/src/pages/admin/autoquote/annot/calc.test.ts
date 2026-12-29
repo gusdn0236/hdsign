@@ -28,6 +28,10 @@ const CALC = {
 describe('num / sizev', () => {
   it('num 은 숫자만 추출', () => {
     expect(num('15,000원')).toBe(15000);
+    expect(num('-50,000')).toBe(-50000);
+    expect(num('1.5')).toBe(1.5);
+    expect(num('3개')).toBe(3);
+    expect(num('-')).toBeNull();
     expect(num('abc')).toBeNull();
     expect(num(null)).toBeNull();
   });

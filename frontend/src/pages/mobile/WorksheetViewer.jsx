@@ -1,7 +1,7 @@
 import { FailCopyButton } from '../../components/common/FailCopy';
 import { FAIL_COPY_GUIDE } from '../../utils/failReport';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Document, Page, pdfjs } from 'react-pdf';
 import { TransformWrapper, TransformComponent } from 'react-zoom-pan-pinch';
 import 'react-pdf/dist/Page/AnnotationLayer.css';
@@ -9,6 +9,7 @@ import 'react-pdf/dist/Page/TextLayer.css';
 import './WorksheetViewer.css';
 import { ALL_WORKERS, DEPT_TABLETS, completedViaQr, isDeptTablet } from '../../data/workers.js';
 import { getStoredWorker, setStoredWorker } from '../../data/workerStorage.js';
+import { useAdminGate } from '../../components/adminGate/AdminGate.jsx';
 import DevTab, { useDevTab } from '../../components/DevTab.jsx';
 import CompletionConfirmModal from '../../components/common/CompletionConfirmModal.jsx';
 import PrintCopiesPicker from '../../components/common/PrintCopiesPicker.jsx';
@@ -98,6 +99,9 @@ const DELIVERY_LABELS = {
 export default function WorksheetViewer() {
     const { orderNumber } = useParams();
     const navigate = useNavigate();
+    // 매출분석에서 [지시서 크게 보기]로 왔으면 목록 말고 보던 명세서로
+    const cameFrom = useLocation();
+    const goList = () => (cameFrom.state?.goBack ? navigate(-1) : navigate('/m/worksheets'));
     const cameraInputRef = useRef(null);
     const galleryInputRef = useRef(null);
     const stageRef = useRef(null);
@@ -156,6 +160,7 @@ export default function WorksheetViewer() {
     const [worker, setWorker] = useState(() => getStoredWorker());
     const [showWorkerModal, setShowWorkerModal] = useState(false);
     const devTab = useDevTab(showWorkerModal);
+    const adminGate = useAdminGate();
     const [workerDraft, setWorkerDraft] = useState('');
     const [queued, setQueued] = useState([]);
     const [compressing, setCompressing] = useState(false);
@@ -1085,9 +1090,11 @@ export default function WorksheetViewer() {
     const submitWorker = () => {
         const v = (workerDraft || '').trim();
         if (!v) return;
-        setWorker(v);
-        setStoredWorker(v);
-        setShowWorkerModal(false);
+        adminGate.ask(v, () => {
+            setWorker(v);
+            setStoredWorker(v);
+            setShowWorkerModal(false);
+        });
     };
     const openChangeWorker = () => {
         setWorkerDraft(worker || '');
@@ -1124,9 +1131,9 @@ export default function WorksheetViewer() {
                     to="/m/worksheets"
                     onClick={(e) => {
                         e.preventDefault();
-                        navigate('/m/worksheets');
+                        goList();
                     }}
-                    onTouchEnd={tapHandler(() => navigate('/m/worksheets'))}
+                    onTouchEnd={tapHandler(() => goList())}
                     className="wsv-back"
                     aria-label="목록으로"
                 >
@@ -1436,8 +1443,8 @@ export default function WorksheetViewer() {
                     <button
                         type="button"
                         className="wsv-action-btn wsv-action-back"
-                        onClick={(e) => { e.stopPropagation(); navigate('/m/worksheets'); }}
-                        onTouchEnd={tapHandler(() => navigate('/m/worksheets'))}
+                        onClick={(e) => { e.stopPropagation(); goList(); }}
+                        onTouchEnd={tapHandler(() => goList())}
                         aria-label="목록으로"
                     >
                         <span className="wsv-action-row">
@@ -1920,6 +1927,7 @@ export default function WorksheetViewer() {
 
             {devTab.open && <DevTab onClose={devTab.close} />}
 
+            {adminGate.modal}
             {showWorkerModal && (
                 <div className="wsv-modal-backdrop" onClick={() => worker && setShowWorkerModal(false)}>
                     <div className="wsv-modal" onClick={(e) => e.stopPropagation()}>

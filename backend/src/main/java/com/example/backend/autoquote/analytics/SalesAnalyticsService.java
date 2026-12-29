@@ -15,8 +15,11 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.atomic.AtomicReference;
@@ -28,7 +31,7 @@ import java.util.regex.Pattern;
  * 30분마다 자동으로 다시 모으고, 화면 [지금 업데이트]로 즉시 다시 모은다.
  *
  * <p>화면(2026-12-29 새 구성: 한눈에·거래처·품목·명세서)은 고른 달 + 지난달 명세서를 받아 직접 더한다.
- * 매출 = 명세서 합계(VAT 제외). 없으면 줄 합계. 취소·차감(마이너스)은 그대로 뺀다.
+ * 매출 = 줄 금액의 합(VAT 제외, 단가×수량). 줄 금액이 없으면 저장된 합계. 취소·차감(마이너스)은 그대로 뺀다.
  */
 @Slf4j
 @Service
@@ -42,6 +45,8 @@ public class SalesAnalyticsService {
     static final int QUIET_MAX_DAYS = 90;
 
     private static final Pattern NUM = Pattern.compile("-?\\d[\\d,]*(?:\\.\\d+)?");
+    /** 시험용 거래처(테스트회사1·테스트A회사…) — 매출·주문 간격에서 뺀다. 화면 workers.js isTestClient 와 같은 규칙. */
+    private static final Pattern TEST_CLIENT = Pattern.compile("테스트[A-Z]?회사\\d*");
     private static final Pattern P_YMD = Pattern.compile("(\\d{4})\\D+(\\d{1,2})\\D+(\\d{1,2})");
 
     private final JdbcTemplate jdbc;
@@ -90,14 +95,18 @@ public class SalesAnalyticsService {
      */
     private List<Invoice> loadInvoices() {
         List<Invoice> out = new ArrayList<>();
+        Map<String, List<Long>> same = new HashMap<>(); // 이지폼 지문+줄 내용 → 주문들
         jdbc.query("SELECT e.order_id, o.order_number, e.grid_json, e.easyform_uploaded_at, cu.company_name "
                         + "FROM autoquote_estimate e JOIN orders o ON o.id = e.order_id "
                         + "LEFT JOIN client_users cu ON cu.id = o.client_id "
-                        + "WHERE e.easyform_uploaded_at IS NOT NULL",
+                        + "WHERE e.easyform_uploaded_at IS NOT NULL AND o.order_number NOT LIKE '데모-%'",
                 rs -> {
                     long id = rs.getLong(1);
+                    if (isTest(rs.getString(5))) {
+                        return;
+                    }
                     try {
-                        Invoice v = invoice(id, rs.getString(2), rs.getString(3), rs.getTimestamp(4), rs.getString(5));
+                        Invoice v = invoice(id, rs.getString(2), rs.getString(3), rs.getTimestamp(4), rs.getString(5), same);
                         if (v != null) {
                             out.add(v);
                         }
@@ -106,17 +115,22 @@ public class SalesAnalyticsService {
                         log.warn("매출분석 — 명세서 1장 건너뜀(orderId={}): {}", id, e.toString());
                     }
                 });
+        Set<Long> twins = new HashSet<>();
+        same.values().stream().filter(ids -> ids.size() > 1).forEach(twins::addAll);
+        out.replaceAll(v -> twins.contains(v.orderId()) ? v.asTwin() : v);
         out.sort(Comparator.comparing(Invoice::date).thenComparing(Invoice::orderId));
         return out;
     }
 
-    private Invoice invoice(long id, String no, String gridJson, Timestamp uploaded, String client)
+    private Invoice invoice(long id, String no, String gridJson, Timestamp uploaded, String client,
+                            Map<String, List<Long>> same)
             throws Exception {
         JsonNode doc = json.readTree(gridJson);
         if (doc == null || !doc.isObject() || doc.hasNonNull("sharedWith")) {
             return null;
         }
-        String[] parts = doc.path("easyformSync").path("efKey").asText("").split("\\|");
+        String efKey = doc.path("easyformSync").path("efKey").asText("");
+        String[] parts = efKey.split("\\|");
         LocalDate d = parts.length >= 2 ? parseDate(parts[1]) : null;
         if (d == null) {
             d = uploaded.toLocalDateTime().toLocalDate();
@@ -134,23 +148,47 @@ public class SalesAnalyticsService {
             SalesItemClassifier.Kind k = SalesItemClassifier.classify(code, item);
             lines.add(new Line(k.group(), k.material(), k.form(), code, item, amount));
         }
+        // 저장된 total 은 옛 화면이 마이너스 줄을 더해 놓은 것이 있어(2026-12-29) 줄 합계를 먼저 쓴다.
         Double total = number(doc.path("total"));
-        long revenue = total == null || total == 0 ? sum : Math.round(total);
+        long revenue = lines.isEmpty() && total != null ? Math.round(total) : sum;
         if (revenue == 0) {
             return null;
         }
-        return new Invoice(id, no, d.toString(), clientName(client), revenue, site(doc.path("grid")), lines);
+        if (parts.length == 3 && !lines.isEmpty()) {
+            same.computeIfAbsent(efKey + lines, k -> new ArrayList<>()).add(id);
+        }
+        return new Invoice(id, no, d.toString(), clientName(client), revenue, site(doc.path("grid")),
+                parts.length == 3 ? otherTotal(revenue, parts[2]) : null, false, lines);
     }
 
-    /** 줄 금액 = 공급가액. 없으면 단가×수량(빈 수량·0 은 1 — 명세서 화면과 같은 규칙). 마이너스 수량은 그대로 뺀다. */
-    private static long amount(JsonNode g) {
-        Double supply = number(g.path("공급가액"));
-        if (supply != null) {
-            return Math.round(supply);
+    /** 이지폼 합계가 홈페이지 금액과 다르면 그 합계, 맞으면 null. 이지폼 합계는 부가세를 넣은 것도 뺀 것도 있다. */
+    private static Long otherTotal(long revenue, String efTotal) {
+        try {
+            long ef = Long.parseLong(efTotal);
+            long slack = 10; // 줄마다 원 단위로 버리고 올린 차이
+            boolean ok = Math.abs(ef - revenue) <= slack || Math.abs(ef - Math.round(revenue * 1.1)) <= slack;
+            return ok ? null : ef;
+        } catch (NumberFormatException e) {
+            return null;
         }
+    }
+
+    private static boolean isTest(String client) {
+        return client != null && TEST_CLIENT.matcher(client.replaceAll("\\s+", "")).matches();
+    }
+
+    /**
+     * 줄 금액 = 단가×수량(빈 수량·0 은 1 — 명세서 화면과 같은 규칙), 단가가 없으면 공급가액. 마이너스는 그대로 뺀다.
+     * 저장된 공급가액은 옛 화면이 마이너스·소수점을 버리고 적은 것이 있어 뒤로 미룬다.
+     */
+    private static long amount(JsonNode g) {
         Double price = number(g.path("단가"));
+        if (price == null) {
+            Double supply = number(g.path("공급가액"));
+            return supply == null ? 0 : Math.round(supply);
+        }
         Double qty = number(g.path("수량"));
-        return price == null ? 0 : Math.round(price * (qty == null || qty == 0 ? 1 : qty));
+        return Math.round(price * (qty == null || qty == 0 ? 1 : qty));
     }
 
     /** 현장명 — 명세서 맨 첫 줄에 적는 관례(사용자 2026-12-29). 빈 줄은 건너뛴다. */
@@ -229,6 +267,9 @@ public class SalesAnalyticsService {
         jdbc.query("SELECT cu.company_name, o.created_at FROM orders o JOIN client_users cu ON cu.id = o.client_id "
                         + "WHERE o.request_type = 'ORDER' AND o.created_at IS NOT NULL AND o.order_number NOT LIKE '데모-%'",
                 rs -> {
+                    if (isTest(rs.getString(1))) {
+                        return;
+                    }
                     days.computeIfAbsent(clientName(rs.getString(1)), k -> new TreeSet<>())
                             .add(rs.getTimestamp(2).toLocalDateTime().toLocalDate());
                 });
@@ -297,8 +338,12 @@ public class SalesAnalyticsService {
     public record YearTotal(int year, long revenue) {
     }
 
+    /** easyformTotal = 이지폼 합계가 다를 때만. twin = 다른 지시서에도 똑같은 이지폼 명세서가 있음(두 번 셀 수 있음). */
     public record Invoice(Long orderId, String orderNumber, String date, String client, long revenue, String site,
-                          List<Line> lines) {
+                          Long easyformTotal, boolean twin, List<Line> lines) {
+        Invoice asTwin() {
+            return new Invoice(orderId, orderNumber, date, client, revenue, site, easyformTotal, true, lines);
+        }
     }
 
     public record Line(String group, String material, String form, String code, String item, long amount) {

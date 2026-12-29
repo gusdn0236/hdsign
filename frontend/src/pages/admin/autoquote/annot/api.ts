@@ -602,6 +602,8 @@ export interface SalesInvoice {
   client: string;
   revenue: number;
   site?: string; // 현장명 = 명세서 맨 첫 줄
+  easyformTotal?: number | null; // 이지폼 합계 — 홈페이지 합계와 다를 때만
+  twin?: boolean; // 다른 지시서에도 똑같은 이지폼 명세서가 들어 있음(두 번 세는 중일 수 있음)
   lines: SalesLine[];
 }
 export interface SalesClientPace {

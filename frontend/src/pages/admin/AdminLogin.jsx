@@ -4,7 +4,8 @@ import { useAuth } from "../../context/AuthContext";
 import { loginApi } from "../../api/auth";
 import "./AdminLogin.css";
 
-export default function AdminLogin() {
+// to·back = 휴대폰 매출분석처럼 다른 화면 안에서 로그인만 받을 때
+export default function AdminLogin({ to, back = "/", backLabel = "← 메인 사이트로 돌아가기" } = {}) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -14,7 +15,7 @@ export default function AdminLogin() {
   const location = useLocation();
   // 로그인 화면으로 튕겨 오기 전 가려던 관리자 주소(없으면 발주관리)
   const from = location.state?.from;
-  const backTo = from?.pathname?.startsWith("/admin") && from.pathname !== "/admin/login"
+  const backTo = to ? to : from?.pathname?.startsWith("/admin") && from.pathname !== "/admin/login"
     ? `${from.pathname}${from.search || ""}`
     : "/admin/orders";
 
@@ -62,7 +63,7 @@ export default function AdminLogin() {
             {loading ? "로그인 중..." : "로그인"}
           </button>
         </form>
-        <Link to="/" className="back-link">← 메인 사이트로 돌아가기</Link>
+        <Link to={back} className="back-link">{backLabel}</Link>
       </div>
     </div>
   );

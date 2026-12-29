@@ -253,8 +253,10 @@ function hexToRgba(hex: string, a: number): string {
 
 // 단가 입력용 — 숫자만 남기고 천 단위 콤마(돈 입력처럼). 빈 값은 ''.
 function formatWon(s: string): string {
-  const d = String(s ?? '').replace(/[^0-9]/g, '');
-  return d ? Number(d).toLocaleString() : '';
+  // 할인·취소 줄의 마이너스와 소수점은 그대로 둔다(치는 도중의 '-', '12.' 포함).
+  const t = String(s ?? '').trim();
+  const [int, ...frac] = t.replace(/[^0-9.]/g, '').split('.');
+  return (t.startsWith('-') ? '-' : '') + (int ? Number(int).toLocaleString() + (frac.length ? '.' + frac.join('') : '') : '');
 }
 
 // 칩 한 칸 표시값: 수량→"N개", 단가→"15,000원", 그 외 원문.
@@ -466,9 +468,11 @@ interface AutoQuoteProps {
   efPreview?: { rows: Record<string, string>[]; newRows: number[] };
   /** 보기 전용(매출분석) — 표·지시서를 보고 공유만. 고치기·저장·이지폼 버튼은 없고 자동 임시저장도 안 한다. */
   viewOnly?: boolean;
+  /** 휴대폰 보기 — 지시서를 손가락으로 확대하는 화면으로 */
+  onWorksheet?: (orderNumber: string) => void;
 }
 
-export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onReview, onCleared, onEasyformUploaded, onOpenOrder, efPreview, viewOnly = false }: AutoQuoteProps = {}) {
+export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onReview, onCleared, onEasyformUploaded, onOpenOrder, efPreview, viewOnly = false, onWorksheet }: AutoQuoteProps = {}) {
   const efPreviewRef = useRef(efPreview);
   efPreviewRef.current = efPreview;
   const { token } = useAuth();
@@ -1913,7 +1917,7 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onRe
   // 숫자('3', '1,200')를 붙여넣으면 평소처럼 그대로 들어간다.
   const onQtyPaste = (e: React.ClipboardEvent<HTMLInputElement>, row: number) => {
     const text = e.clipboardData.getData('text/plain') || '';
-    if (!text.trim() || /^[\d,.\s]+$/.test(text.trim())) return; // 숫자면 기본 붙여넣기
+    if (!text.trim() || /^-?[\d,.\s]+$/.test(text.trim())) return; // 숫자면 기본 붙여넣기
     e.preventDefault();
     const n = charCount(text, 'all');
     setCell(row, '수량', String(n));
@@ -2049,7 +2053,7 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onRe
     rows.map((r) => {
       const dp = num(r.단가 || '');
       const qty = num(r.수량 || '') || 1;
-      const supply = dp != null ? dp * qty : null;
+      const supply = dp != null ? Math.round(dp * qty) : null;
       return {
         월일: '',
         품목코드: r.품목코드 || '',
@@ -2519,7 +2523,7 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onRe
     setSelPin(null); // 드롭 시 삭제버튼 열지 않음 — 핀+말풍선만 생성
   };
 
-  const total = pins.reduce((s, p) => s + (num(p.vals['단가']) || 0) * (num(p.vals['수량']) || 1), 0);
+  const total = pins.reduce((s, p) => s + Math.round((num(p.vals['단가']) || 0) * (num(p.vals['수량']) || 1)), 0);
 
   // ---- 계산기 ----------------------------------------------------------
   // 계산기/단가찾아보기 결과를 적용할 대상. null=말풍선 active 핀 흐름, 숫자=우측 표 그 행.
@@ -2945,7 +2949,7 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onRe
     return pins.map((p) => {
       const dp = num(p.vals['단가']);
       const qty = num(p.vals['수량']) || 1;
-      const supply = dp != null ? dp * qty : null; // 공급가액 = 단가 × 수량(총액).
+      const supply = dp != null ? Math.round(dp * qty) : null; // 공급가액 = 단가 × 수량(총액).
       return {
         월일: p.vals['월일'] || today,
         품목코드: p.vals['품목코드'] || '',
@@ -4429,7 +4433,7 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onRe
   })();
 
   return (
-    <div className="aq-root">
+    <div className={'aq-root' + (viewOnly ? ' aq-view' : '')}>
       <div className="aq-bar">
         <b>{viewOnly ? '명세서 보기' : '자동견적'}</b>
         <span className="aq-hint">{status}</span>
@@ -4524,6 +4528,11 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onRe
                 </button>
               )}
             </>
+          )}
+          {onWorksheet && order && !showRef && (
+            <button type="button" className="aq-bigws" onClick={() => onWorksheet(order.orderNumber)}>
+              지시서 크게 보기
+            </button>
           )}
           {imgSrc && !showRef && (
             <div className="aq-tools">
@@ -5100,7 +5109,6 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onRe
           <div className="aq-gridwrap">
             <table
               className="aq-tbl"
-              inert={viewOnly} // 보기 전용이면 칸·번호를 누르거나 끌 수 없다
               onFocus={() => setGridEditing(true)}
               onBlur={(e) => {
                 // 표 안 셀끼리 이동(relatedTarget 이 표 내부)이면 유지, 표 밖으로 나가면 끔.
@@ -5138,6 +5146,23 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onRe
                   // 합친 명세서 — 이 지시서 줄만 또렷하게, 나머지(다른 지시서·주인 모를 줄)는 흐리게
                   const lk = linkOwner ? linkOwner[i] : null;
                   const lkDim = !!linkOwner && lk !== ownCore && (lk != null || linkOwner.includes(ownCore));
+                  if (viewOnly) {
+                    const u = num(v['단가']);
+                    return (
+                      <tr key={i} className={lkDim ? 'lk-other' : undefined}>
+                        <td className="rn">{p && <span className="rnum" style={{ background: pinColor(i) }}>{i + 1}</span>}</td>
+                        <td className="aq-vt">{v['품목코드']}</td>
+                        <td className="aq-vt it">
+                          <small>{[v['품목코드'], v['규격']].filter(Boolean).join(' · ')}</small>
+                          {v['품목']}
+                        </td>
+                        <td className="aq-vt">{v['규격']}</td>
+                        <td className="aq-vt">{v['수량']}</td>
+                        <td className="aq-vt p">{u == null ? v['단가'] : u.toLocaleString()}</td>
+                        <td className="aq-vt p">{u == null ? '' : Math.round(u * (num(v['수량']) || 1)).toLocaleString()}</td>
+                      </tr>
+                    );
+                  }
                   return (
                     <Fragment key={i}>
                     <tr

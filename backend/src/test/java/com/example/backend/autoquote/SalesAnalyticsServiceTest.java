@@ -90,6 +90,44 @@ class SalesAnalyticsServiceTest {
     }
 
     @Test
+    void minusSurvivesWrongSavedAmounts() {
+        order(1, 1, null);
+        // 옛 화면이 할인 줄을 +로 저장한 것 — 단가·수량 글자로 다시 계산한다
+        estimate(1, doc("150000", today, row("아크릴", "A", "1", "100,000"),
+                "{\"품목\":\"할인\",\"수량\":\"-1\",\"단가\":\"50,000\",\"공급가액\":\"50000\"}",
+                row("시트", "B", "1.5", "1,000")), true);
+        assertEquals(51500, view(null).invoices().get(0).revenue());
+    }
+
+    @Test
+    void leavesOutTestClientsAndDemoOrders() {
+        j.update("INSERT INTO client_users VALUES (8,'테스트 회사1')");
+        order(1, 8, null);
+        order(2, 1, null);
+        order(3, 1, null);
+        j.update("UPDATE orders SET order_number='데모-1' WHERE id=2");
+        for (long id = 1; id <= 3; id++) {
+            estimate(id, doc("1000", today, row("아크릴", "A", "1", "1000")), true);
+        }
+        assertEquals(List.of(3L), view(null).invoices().stream().map(Invoice::orderId).toList());
+    }
+
+    @Test
+    void flagsDifferentEasyformTotalAndTwins() {
+        String[] totals = {"100000", "110000", "150000", "70000", "70000"};
+        for (int k = 0; k < totals.length; k++) {
+            order(k + 1, 1, null);
+            String price = k < 3 ? "100000" : "70000";
+            estimate(k + 1, "{\"grid\":[" + row("아크릴", "A", "1", price) + "],\"easyformSync\":{\"efKey\":\"1|"
+                    + today.toString().replace('-', '.') + "|" + totals[k] + "\"}}", true);
+        }
+        List<Invoice> v = view(null).invoices();
+        assertEquals(java.util.Arrays.asList(null, null, 150000L, null, null), v.stream().map(Invoice::easyformTotal).toList());
+        assertEquals(List.of(false, false, false, true, true), v.stream().map(Invoice::twin).toList());
+        assertEquals(440000, v.stream().mapToLong(Invoice::revenue).sum()); // 알려만 주고 빼지는 않는다
+    }
+
+    @Test
     void sendsOnlyChosenAndPreviousMonth() {
         YearMonth now = YearMonth.from(today);
         for (int k = 0; k < 3; k++) {
