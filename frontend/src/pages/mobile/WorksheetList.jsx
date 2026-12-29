@@ -580,13 +580,15 @@ export default function WorksheetList() {
                         </button>
                     )}
                     {isAdminWorker(myWorker) && (
-                        <button
-                            type="button"
-                            className={`ws-refresh-btn${adminMode ? ' ws-admin-on' : ''}`}
-                            onClick={() => (adminMode ? switchAdminMode(false) : adminGate.ask(myWorker, () => switchAdminMode(true)))}
-                        >
-                            {adminMode ? '관리자 끝내기' : '관리자페이지'}
-                        </button>
+                        <label className="ws-mine-toggle ws-admin-check">
+                            <span className="ws-mine-text">관리자</span>
+                            <input
+                                type="checkbox"
+                                className="ws-mine-checkbox"
+                                checked={adminMode}
+                                onChange={(e) => (e.target.checked ? adminGate.ask(myWorker, () => switchAdminMode(true)) : switchAdminMode(false))}
+                            />
+                        </label>
                     )}
                     <button
                         type="button"
