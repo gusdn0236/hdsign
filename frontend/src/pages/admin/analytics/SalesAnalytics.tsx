@@ -160,6 +160,9 @@ function Main({ onExpired, onWorksheet }: Mobile) {
   const [busy, setBusy] = useState(false);
   const seq = useRef(0); // 달을 빨리 넘길 때 늦게 온 옛 응답은 버린다
   const root = useRef<HTMLDivElement>(null);
+  // 누른 것은 화면에서 제자리에 있어야 한다(사용자 2026-12-29) — 달을 바꾸면 위쪽 높이(제목 줄 수·달력 주 수)가 달라져 밀린다.
+  const tapped = useRef<Element | null>(null);
+  const tappedTop = useRef(0);
 
   const load = (refresh = false) => {
     const mine = ++seq.current;
@@ -167,6 +170,7 @@ function Main({ onExpired, onWorksheet }: Mobile) {
     salesMonth(token, ym, refresh)
       .then((d) => {
         if (mine !== seq.current) return;
+        tappedTop.current = tapped.current?.getBoundingClientRect().top ?? 0;
         setData(d);
         setFailed(false);
       })
@@ -207,12 +211,25 @@ function Main({ onExpired, onWorksheet }: Mobile) {
     if (how === 'POP') {
       const y = scrolls.get(location.key);
       if (y != null) window.scrollTo({ top: y, behavior: 'instant' });
+    } else if (how === 'PUSH' && !view.bill && onWorksheet) {
+      // 휴대폰 — 새 화면은 늘 맨 위에서 시작. 손가락으로 밀던 힘이 남아 다시 내려가지 않게 다음 그림 때 한 번 더.
+      const up = () => window.scrollTo({ top: 0, behavior: 'instant' });
+      up();
+      const f = requestAnimationFrame(up);
+      return () => cancelAnimationFrame(f);
     } else if (how === 'PUSH' && !view.bill && root.current) {
       const top = root.current.getBoundingClientRect().top;
       if (detail || top < 0) window.scrollTo({ top: window.scrollY + top, behavior: 'instant' }); // 새 화면은 제목이 맨 위에 오게
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location.key]);
+
+  useLayoutEffect(() => {
+    const el = tapped.current;
+    if (!el?.isConnected) return;
+    const moved = el.getBoundingClientRect().top - tappedTop.current;
+    if (moved) window.scrollBy({ top: moved, behavior: 'instant' });
+  }, [data]);
 
   const s = useMemo(() => (data ? split(data) : null), [data]);
   if (!data || !s) {
@@ -243,7 +260,13 @@ function Main({ onExpired, onWorksheet }: Mobile) {
   const props = { data, s, go };
 
   return (
-    <div className="sa-main" ref={root}>
+    <div
+      className="sa-main"
+      ref={root}
+      onClickCapture={(e) => {
+        tapped.current = (e.target as Element).closest('button');
+      }}
+    >
       <TopBar>
         {detail ? (
           <button type="button" className="sa-back" onClick={back}>
@@ -585,18 +608,9 @@ function Picked({ title, list, go, of, noClient, row, s, m, onClear, onOpen, ope
   onOpen: () => void;
   openName: string;
 }) {
-  const box = useRef<HTMLElement>(null);
-  const was = useRef(title);
-  useEffect(() => {
-    if (was.current === title) return;
-    was.current = title;
-    const top = box.current?.getBoundingClientRect().top ?? 0;
-    // 휴대폰에서는 명세서가 막대 아래에 있어 바뀐 게 안 보인다 → 데려간다
-    if (onClear && (top < 0 || top > window.innerHeight * 0.6)) box.current?.scrollIntoView({ block: 'start' });
-  }, [title, onClear]);
   const amount = of ? list.reduce((a, v) => a + v.lines.reduce((b, l) => b + (of(l) ? l.amount : 0), 0), 0) : sum(list);
   return (
-    <section className={'sa-tile sa-picked' + (onClear ? ' on' : '')} ref={box}>
+    <section className={'sa-tile sa-picked' + (onClear ? ' on' : '')}>
       <h2 aria-live="polite">{title}</h2>
       <p className="sa-sub">
         {list.length}건, {full(amount)}
