@@ -15,10 +15,8 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.atomic.AtomicReference;
@@ -38,8 +36,6 @@ public class SalesAnalyticsService {
 
     /** 자동으로 다시 모으는 주기(분). */
     public static final int REFRESH_MINUTES = 30;
-    /** '작업은 끝났는데 명세서가 없어요' — 최근 며칠 안에 작업완료된 지시서까지 볼지. */
-    static final int UNBILLED_DAYS = 30;
     /** 주문이 뜸해짐 = 마지막 명세서가 이 날수 이상 지났고, 평소 간격의 2.5배도 넘음. */
     static final int QUIET_MIN_DAYS = 14;
 
@@ -54,7 +50,7 @@ public class SalesAnalyticsService {
         this.jdbc = jdbc;
     }
 
-    private record Snapshot(LocalDateTime at, List<Invoice> invoices, List<Todo> unbilled, List<Todo> pending) {
+    private record Snapshot(LocalDateTime at, List<Invoice> invoices, List<Todo> pending) {
     }
 
     /** 고른 달의 화면 데이터. ym 이 없거나 이상하면 이번 달. */
@@ -69,8 +65,7 @@ public class SalesAnalyticsService {
     }
 
     private synchronized Snapshot rebuild() {
-        Snapshot built = new Snapshot(LocalDateTime.now().withNano(0), loadInvoices(), loadUnbilled(LocalDate.now()),
-                loadPending());
+        Snapshot built = new Snapshot(LocalDateTime.now().withNano(0), loadInvoices(), loadPending());
         cache.set(built);
         return built;
     }
@@ -153,35 +148,12 @@ public class SalesAnalyticsService {
         return price == null ? 0 : Math.round(price * (qty == null || qty == 0 ? 1 : qty));
     }
 
-    /** 최근 작업완료된 지시서 중 완료 명세서도, 연결 대기도 없는 것 — 청구 빠뜨린 일 찾기. */
-    private List<Todo> loadUnbilled(LocalDate today) {
-        Set<String> waiting = new HashSet<>();
-        jdbc.query("SELECT order_numbers FROM easyform_pending_link", rs -> {
-            for (String n : rs.getString(1).split(",")) {
-                waiting.add(core(n));
-            }
-        });
-        List<Todo> out = new ArrayList<>();
-        jdbc.query("SELECT o.id, o.order_number, o.deleted_at, cu.company_name FROM orders o "
-                        + "LEFT JOIN client_users cu ON cu.id = o.client_id "
-                        + "LEFT JOIN autoquote_estimate e ON e.order_id = o.id AND e.easyform_uploaded_at IS NOT NULL "
-                        + "WHERE o.deleted_at >= ? AND e.id IS NULL AND o.request_type = 'ORDER' "
-                        + "AND o.order_number NOT LIKE '데모-%' ORDER BY o.deleted_at",
-                rs -> {
-                    if (!waiting.contains(core(rs.getString(2)))) {
-                        out.add(new Todo(rs.getLong(1), rs.getString(2), clientName(rs.getString(4)),
-                                rs.getTimestamp(3).toLocalDateTime().toLocalDate().toString()));
-                    }
-                }, Timestamp.valueOf(today.minusDays(UNBILLED_DAYS).atStartOfDay()));
-        return out;
-    }
-
     /** [아니오, 연결만 해놓기]로 두고 아직 [연결하기]를 안 누른 이지폼 명세서. */
     private List<Todo> loadPending() {
         List<Todo> out = new ArrayList<>();
         jdbc.query("SELECT order_numbers, ef_client, created_at FROM easyform_pending_link ORDER BY created_at",
                 rs -> {
-                    out.add(new Todo(null, rs.getString(1).replace(",", ", "), clientName(rs.getString(2)),
+                    out.add(new Todo(rs.getString(1).replace(",", ", "), clientName(rs.getString(2)),
                             rs.getTimestamp(3).toLocalDateTime().toLocalDate().toString()));
                 });
         return out;
@@ -199,7 +171,7 @@ public class SalesAnalyticsService {
         List<Invoice> two = s.invoices().stream()
                 .filter(v -> v.date().startsWith(cur) || v.date().startsWith(prev)).toList();
         return new MonthView(s.at().toString(), REFRESH_MINUTES, cur, today.toString(), first.toString(), two,
-                clients(s.invoices(), today), s.unbilled(), s.pending());
+                clients(s.invoices(), today), s.pending());
     }
 
     /** 거래처별 평소 간격·마지막 명세서(전체 기간, 오늘까지). */
@@ -232,11 +204,6 @@ public class SalesAnalyticsService {
         return s == null || s.isBlank() ? "(거래처 없음)" : s.trim();
     }
 
-    /** '주문-261214-02' → '261214-02'. */
-    private static String core(String orderNumber) {
-        return orderNumber == null ? "" : orderNumber.trim().replaceFirst("^(주문|견적)-", "");
-    }
-
     private static YearMonth parseYm(String s) {
         try {
             return s == null ? null : YearMonth.parse(s);
@@ -267,8 +234,7 @@ public class SalesAnalyticsService {
     // ---- 응답 DTO ----
     /** invoices = 고른 달 + 지난달(발행일 순). today 기준으로 화면이 '지난달 이맘때'를 자른다. */
     public record MonthView(String updatedAt, int refreshMinutes, String ym, String today, String firstYm,
-                            List<Invoice> invoices, List<ClientPace> clients, List<Todo> unbilled,
-                            List<Todo> pending) {
+                            List<Invoice> invoices, List<ClientPace> clients, List<Todo> pending) {
     }
 
     public record Invoice(Long orderId, String orderNumber, String date, String client, long revenue,
@@ -282,7 +248,7 @@ public class SalesAnalyticsService {
     public record ClientPace(String name, Integer gapDays, String lastDate, int sinceDays, boolean quiet) {
     }
 
-    /** since = 작업완료일 또는 연결해 둔 날. */
-    public record Todo(Long orderId, String orderNumber, String client, String since) {
+    /** since = 연결해 둔 날. */
+    public record Todo(String orderNumber, String client, String since) {
     }
 }

@@ -610,8 +610,8 @@ export interface SalesClientPace {
   sinceDays: number;
   quiet: boolean;
 }
+/** 이지폼 연결 대기 — since = 연결해 둔 날. */
 export interface SalesTodo {
-  orderId: number | null;
   orderNumber: string;
   client: string;
   since: string;
@@ -624,7 +624,6 @@ export interface SalesMonth {
   firstYm: string; // 기록이 시작된 달
   invoices: SalesInvoice[]; // 고른 달 + 지난달
   clients: SalesClientPace[];
-  unbilled: SalesTodo[];
   pending: SalesTodo[];
 }
 

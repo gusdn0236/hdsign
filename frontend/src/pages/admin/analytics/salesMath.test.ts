@@ -6,7 +6,7 @@ const inv = (date: string, client: string, revenue: number): SalesInvoice => ({
   orderId: Number(date.replace(/-/g, '')), orderNumber: date, date, client, revenue, lines: [],
 });
 const month = (ym: string, today: string, invoices: SalesInvoice[]): SalesMonth => ({
-  updatedAt: '', refreshMinutes: 30, ym, today, firstYm: '2026-11', invoices, clients: [], unbilled: [], pending: [],
+  updatedAt: '', refreshMinutes: 30, ym, today, firstYm: '2026-11', invoices, clients: [], pending: [],
 });
 
 describe('매출분석 계산', () => {

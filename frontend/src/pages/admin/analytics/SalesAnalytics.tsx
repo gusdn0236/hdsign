@@ -3,7 +3,7 @@ import type { KeyboardEvent, PointerEvent, ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../../context/AuthContext.jsx';
 import { salesMonth } from '../autoquote/annot/api';
-import type { SalesInvoice, SalesLine, SalesMonth, SalesTodo } from '../autoquote/annot/api';
+import type { SalesInvoice, SalesLine, SalesMonth } from '../autoquote/annot/api';
 import {
   amountBy, clientRows, cumulative, daysIn, forecast, lineLabel, reason, shiftYm, split, sum,
 } from './salesMath';
@@ -242,15 +242,12 @@ function Overview({ data, s, onClient }: { data: SalesMonth; s: Split; onClient:
         </section>
         <aside className="sa-todo">
           <h2>지금 챙길 일</h2>
-          <Todo title="작업은 끝났는데 명세서가 없어요" n={data.unbilled.length}>
-            <li className="note">최근 30일 안에 작업완료한 지시서만 보여요.</li>
-            {data.unbilled.map((t) => (
-              <TodoRow key={t.orderNumber} t={t} text={`완료 ${ago(daysAgo(t.since, data.today))}`} />
-            ))}
-          </Todo>
           <Todo title="이지폼 연결을 기다려요" n={data.pending.length}>
             {data.pending.map((t) => (
-              <TodoRow key={t.orderNumber + t.since} t={t} text={ago(daysAgo(t.since, data.today))} />
+              <li key={t.orderNumber + t.since}>
+                <span>{`${t.client} ${no(t.orderNumber)}`}</span>
+                <span>{ago(daysAgo(t.since, data.today))}</span>
+              </li>
             ))}
           </Todo>
           <Todo title="주문이 뜸해진 거래처" n={quiet.length}>
@@ -308,22 +305,6 @@ function Todo({ title, n, children }: { title: string; n: number; children: Reac
       </summary>
       {n > 0 && <ul>{children}</ul>}
     </details>
-  );
-}
-
-function TodoRow({ t, text }: { t: SalesTodo; text: string }) {
-  const name = `${t.client} ${no(t.orderNumber)}`;
-  return (
-    <li>
-      {t.orderId ? (
-        <Link className="sa-lk" to={`/admin/orders?order=${t.orderId}`}>
-          {name}
-        </Link>
-      ) : (
-        <span>{name}</span>
-      )}
-      <span>{text}</span>
-    </li>
   );
 }
 

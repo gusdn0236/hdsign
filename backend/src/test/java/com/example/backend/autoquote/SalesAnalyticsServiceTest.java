@@ -102,21 +102,14 @@ class SalesAnalyticsServiceTest {
     }
 
     @Test
-    void findsUnbilledPendingAndQuietClients() {
-        order(1, 1, today.minusDays(3)); // 끝났는데 명세서 없음
-        order(2, 1, today.minusDays(3)); // 임시저장만 → 역시 없음
-        estimate(2, doc("1", today, row("아크릴", "A", "1", "1")), false);
-        order(3, 1, today.minusDays(3)); // 연결 대기중
+    void findsPendingAndQuietClients() {
         j.update("INSERT INTO easyform_pending_link VALUES (1,'3','오디',CURRENT_TIMESTAMP)");
-        order(4, 1, today.minusDays(60)); // 너무 옛날
-        order(5, 1, null); // 작업중
         int[] ago = {40, 37, 34, 31};
         for (int k = 0; k < 4; k++) {
             order(20 + k, 2, null);
             estimate(20 + k, doc("1000", today.minusDays(ago[k]), row("아크릴", "A", "1", "1000")), true);
         }
         MonthView v = view(null);
-        assertEquals(List.of("주문-1", "주문-2"), v.unbilled().stream().map(t -> t.orderNumber()).toList());
         assertEquals(1, v.pending().size());
         assertEquals(1, v.clients().size());
         assertTrue(v.clients().get(0).quiet());
