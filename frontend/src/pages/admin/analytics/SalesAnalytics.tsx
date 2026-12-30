@@ -5,7 +5,7 @@ import { useAuth } from '../../../context/AuthContext.jsx';
 import { salesMonth } from '../autoquote/annot/api';
 import type { SalesInvoice, SalesLine, SalesMonth } from '../autoquote/annot/api';
 import {
-  amountBy, calendar, clientRows, eok, forecast, lineLabel, matches, reason, shiftYm, split, sum,
+  amountBy, calendar, clientRows, countBy, eok, forecast, lineLabel, matches, reason, shiftYm, split, sum,
 } from './salesMath';
 import type { Split } from './salesMath';
 import { ADMIN_PASSCODE } from '../../../data/adminWorkers.js';
@@ -26,6 +26,9 @@ const full = (v: number): string => `${Math.round(v).toLocaleString()}원`;
 const signed = (v: number): string => `${v >= 0 ? '+' : '−'}${won(Math.abs(v))}`;
 const md = (d: string): string => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
 const no = (n: string): string => n.replace(/^(주문|견적)-/, '');
+
+/** 금액 옆(좁으면 아래)에 붙는 명세서 건수 */
+const Cnt = ({ n }: { n?: number }) => (n ? <small className="sa-cnt">{n.toLocaleString()}건</small> : null);
 
 const SA_PASSCODE = ADMIN_PASSCODE; // 매출분석 2차 비밀번호(가림막 — 실제 보호는 admin 로그인/JWT)
 const POLL_MS = 5 * 60 * 1000; // 화면이 열려 있는 동안 서버 값을 다시 받아오는 주기
@@ -287,7 +290,9 @@ function Main({ onExit, onExpired, onWorksheet }: Mobile) {
             <button type="button" aria-label="이전 달" disabled={shown <= data.firstYm} onClick={() => goMonth(shiftYm(shown, -1))}>
               ‹
             </button>
-            <span>{`${shown.slice(0, 4)}년 ${Number(shown.slice(5))}월`}</span>
+            <span aria-live="polite">
+              <small>{shown.slice(0, 4)}년</small> <b>{monthName(shown)}</b>
+            </span>
             <button type="button" aria-label="다음 달" disabled={shown >= nowYm} onClick={() => goMonth(shiftYm(shown, 1))}>
               ›
             </button>
@@ -374,7 +379,7 @@ function Tabs({ tab: shown, onPick }: { tab: View['tab']; onPick: (t: View['tab'
 function SalesSkeleton() {
   return (
     <Skeleton label="매출 데이터를 모으는 중">
-      <div className="sa-top"><Bar w={340} h={50} r={30} /><Bar w={170} h={30} r={15} /></div>
+      <div className="sa-top"><Bar w={340} h={50} r={30} /><Bar w={264} h={60} r={30} /></div>
       <div className="sk-sa-title"><Bar w="60%" h={42} r={12} /></div>
       <section className="sa-tile sk-sa-figs">
         {[0, 1, 2, 3].map((i) => (
@@ -411,8 +416,9 @@ function Overview({ data, s, go, onMonth }: { data: SalesMonth; s: Split; go: Go
 
   const clients = clientRows(s, []).slice(0, 5);
   const beforeItem = new Map(amountBy(s.prev, lineLabel));
+  const itemCount = countBy(s.cur, lineLabel);
   const items = amountBy(s.cur, lineLabel).slice(0, 5)
-    .map(([name, v]) => ({ name, now: v, diff: v - (beforeItem.get(name) || 0) }));
+    .map(([name, v]) => ({ name, now: v, count: itemCount.get(name), diff: v - (beforeItem.get(name) || 0) }));
   const openItem = (name: string) => {
     const l = s.cur.flatMap((v) => v.lines).find((x) => lineLabel(x) === name);
     if (l) go.item(pickOf(l));
@@ -560,7 +566,7 @@ function Months({ data, guess, onMonth }: { data: SalesMonth; guess: number | nu
 
 function Top({ title, rows, hasPrev, onPick }: {
   title: string;
-  rows: { name: string; now: number; diff: number }[];
+  rows: { name: string; now: number; diff: number; count?: number }[];
   hasPrev: boolean;
   onPick: (n: string) => void;
 }) {
@@ -572,7 +578,7 @@ function Top({ title, rows, hasPrev, onPick }: {
       {rows.map((r) => (
         <button type="button" className="sa-row" key={r.name} onClick={() => onPick(r.name)} title={`${r.name} ${full(r.now)}`}>
           <strong>{r.name}</strong>
-          <b>{won(r.now)}</b>
+          <b>{won(r.now)}<Cnt n={r.count} /></b>
           {hasPrev && (
             <span className={r.diff < 0 ? 'sa-dn' : 'sa-up'}>
               {r.diff === 0 ? '같음' : `${r.diff > 0 ? '▲' : '▼'} ${won(Math.abs(r.diff))}`}
@@ -614,6 +620,7 @@ interface PairRow {
   k: string;
   x: number; // 이번 달
   y: number; // 지난달
+  n?: number; // 이번 달 명세서 건수
 }
 /** 이번 달·지난달 막대 두 줄 — 누르면 화면은 그대로, 옆 명세서만 그것으로 걸러진다(다시 누르면 전체). 사용자 2026-12-29. */
 function Pairs({ title, rows, s, m, mark, onMark }: {
@@ -647,7 +654,7 @@ function Pairs({ title, rows, s, m, mark, onMark }: {
               <i style={w(r.x)} />
               {s.hasPrev && <i className="p" style={w(r.y)} />}
             </span>
-            <b>{r.x ? won(r.x) : '없음'}</b>
+            <b>{r.x || r.n ? won(r.x) : '없음'}<Cnt n={r.n} /></b>
           </button>
         ))}
       </div>
@@ -845,7 +852,7 @@ function Clients({ data, s, go }: { data: SalesMonth; s: Split; go: Go }) {
                           <i style={{ width: `${(Math.max(0, r.now) / max) * 100}%` }} />
                         </td>
                         <td>
-                          <b>{won(r.now)}</b>
+                          <b>{won(r.now)}</b><Cnt n={r.count} />
                         </td>
                         <td className={r.diff < 0 ? 'sa-dn' : 'sa-up'}>{s.hasPrev ? signed(r.diff) : '-'}</td>
                         <td className={c?.quiet ? 'sa-dn' : ''}>{c ? `${md(c.lastDate)}${c.quiet ? ' 뜸해짐' : ''}` : '-'}</td>
@@ -882,8 +889,9 @@ function ClientDetail({ data, s, go, name }: { data: SalesMonth; s: Split; go: G
     const l = [...a, ...b].flatMap((v) => v.lines).find(marked);
     if (l) go.item(pickOf(l));
   };
+  const na = countBy(a, lineLabel);
   const kinds: PairRow[] = [...new Set([...ma.keys(), ...mb.keys()])]
-    .map((k) => ({ k, x: ma.get(k) || 0, y: mb.get(k) || 0 }))
+    .map((k) => ({ k, x: ma.get(k) || 0, y: mb.get(k) || 0, n: na.get(k) }))
     .sort((p, q) => q.x - p.x || q.y - p.y);
   const diff = now - before;
   const rows: [string, string][] = [[`${m} 매출`, wonW(now)]];
@@ -941,6 +949,7 @@ function Items({ data, s, go }: { data: SalesMonth; s: Split; go: Go }) {
   const m = monthName(data.ym);
   const total = sum(s.cur);
   const groups = amountBy(s.cur, (l) => l.group);
+  const counts = countBy(s.cur, (l) => l.group);
   const max = Math.max(1, ...groups.map((g) => g[1]));
   const best = amountBy(s.cur, (l) => (l.form ? lineLabel(l) : null))[0]?.[0];
   if (!groups.length) return <h1>품목. <span>{m} 명세서가 아직 없어요.</span></h1>;
@@ -957,7 +966,7 @@ function Items({ data, s, go }: { data: SalesMonth; s: Split; go: Go }) {
               <button type="button" key={g} className="sa-bar" onClick={() => go.item({ group: g })} title={`${g} ${full(v)}`}>
                 <span>{g}</span>
                 <i className={v < 0 ? 'n' : ''} style={{ width: `${Math.min(100, (Math.abs(v) / max) * 100)}%` }} />
-                <b>{won(v)}</b>
+                <b>{won(v)}<Cnt n={counts.get(g)} /></b>
                 <small>{total > 0 ? `${Math.round((v / total) * 100)}%` : ''}</small>
               </button>
             ))}
@@ -975,6 +984,9 @@ function Matrix({ s, go }: { s: Split; go: Go }) {
   const cells = new Map(amountBy(s.cur, (l) => (l.form ? `${l.material}|${l.form}` : null)));
   const forms = amountBy(s.cur, (l) => l.form);
   const mats = amountBy(s.cur, (l) => l.material).sort((a, b) => MATERIAL_ORDER.indexOf(a[0]) - MATERIAL_ORDER.indexOf(b[0]));
+  const nCell = countBy(s.cur, (l) => (l.form ? `${l.material}|${l.form}` : null));
+  const nForm = countBy(s.cur, (l) => l.form ?? null);
+  const nMat = countBy(s.cur, (l) => l.material ?? null);
   const max = Math.max(1, ...cells.values());
   return (
     <section className="sa-tile">
@@ -1007,16 +1019,16 @@ function Matrix({ s, go }: { s: Split; go: Go }) {
                           onMouseLeave={() => setAt(['', ''])}
                           onFocus={() => setAt([x, f])}
                           onBlur={() => setAt(['', ''])}
-                          aria-label={`${x} ${f} ${full(c)}`}
+                          aria-label={`${x} ${f} ${full(c)}, 명세서 ${nCell.get(`${x}|${f}`)}건`}
                         >
-                          {won(c)}
+                          {won(c)}<Cnt n={nCell.get(`${x}|${f}`)} />
                         </button>
                       )}
                     </td>
                   );
                 })}
                 <td className="sum">
-                  <b>{won(v)}</b>
+                  <b>{won(v)}</b><Cnt n={nForm.get(f)} />
                 </td>
               </tr>
             ))}
@@ -1025,9 +1037,9 @@ function Matrix({ s, go }: { s: Split; go: Go }) {
             <tr>
               <td>합계</td>
               {mats.map(([x, v]) => (
-                <td key={x}>{won(v)}</td>
+                <td key={x}>{won(v)}<Cnt n={nMat.get(x)} /></td>
               ))}
-              <td>{won(forms.reduce((a, f) => a + f[1], 0))}</td>
+              <td>{won(forms.reduce((a, f) => a + f[1], 0))}<Cnt n={s.cur.filter((v) => v.lines.some((l) => l.form)).length} /></td>
             </tr>
           </tfoot>
         </table>
@@ -1048,8 +1060,9 @@ function ItemDetail({ data, s, go, pick }: { data: SalesMonth; s: Split; go: Go;
   const list = s.cur.filter((v) => v.lines.some(of)).reverse();
   const [mark, setMark] = useKept('고른 거래처', '');
   const what = pickName(pick);
+  const na = countBy(s.cur, (l, v) => (of(l) ? v.client : null));
   const who: PairRow[] = [...new Set([...ma.keys(), ...mb.keys()])]
-    .map((k) => ({ k, x: ma.get(k) || 0, y: mb.get(k) || 0 }))
+    .map((k) => ({ k, x: ma.get(k) || 0, y: mb.get(k) || 0, n: na.get(k) }))
     .sort((p, q) => q.x - p.x || q.y - p.y);
   const written = amountBy(s.cur, (l) => (of(l) ? (/[^\d\-/\s]/.test(l.code) ? l.code : l.item || l.code) || '(빈 칸)' : null)).map((w) => w[0]);
   const rows: [string, string][] = [[`${m} 매출`, wonW(now)]];

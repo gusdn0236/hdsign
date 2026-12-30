@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SalesInvoice, SalesMonth } from '../autoquote/annot/api';
-import { calendar, clientRows, eok, forecast, matches, reason, shiftYm, split, sum } from './salesMath';
+import { calendar, clientRows, countBy, eok, forecast, matches, reason, shiftYm, split, sum } from './salesMath';
 
 const inv = (date: string, client: string, revenue: number): SalesInvoice => ({
   orderId: Number(date.replace(/-/g, '')), orderNumber: date, date, client, revenue, lines: [],
@@ -22,9 +22,9 @@ describe('매출분석 계산', () => {
     const s = split(month('2026-12', '2026-12-15', list));
     expect([sum(s.cur), sum(s.prev), sum(s.prevAll), s.future]).toEqual([260, 100, 150, 1]);
     expect(clientRows(s, ['다'])).toEqual([
-      { name: '가', now: 300, before: 100, diff: 200 },
-      { name: '다', now: 0, before: 0, diff: 0 },
-      { name: '나', now: -40, before: 0, diff: -40 },
+      { name: '가', now: 300, before: 100, diff: 200, count: 1 },
+      { name: '다', now: 0, before: 0, diff: 0, count: 0 },
+      { name: '나', now: -40, before: 0, diff: -40, count: 1 },
     ]);
   });
   it('지난 달을 보면 한 달 전체, 월말 예상 없음', () => {
@@ -42,6 +42,11 @@ describe('매출분석 계산', () => {
     expect(w[4].slice(4)).toEqual([{ day: 31, revenue: 0, count: 0 }, null, null]);
   });
   it('억 단위 금액', () => expect([eok(1_234_567_890), eok(300_000_000), eok(55_770_000), eok(99_999_999)]).toEqual(['12억 3,457만원', '3억원', '5,577만원', '1억원']));
+  it('품목별 건수 — 한 명세서에 같은 품목이 두 줄이어도 1건', () => {
+    const line = (group: string) => ({ group, amount: 10 }) as SalesInvoice['lines'][number];
+    const a = [{ ...inv('2026-12-01', '가', 30), lines: [line('잔넬'), line('잔넬'), line('LED')] }, { ...inv('2026-12-02', '나', 10), lines: [line('잔넬')] }];
+    expect([...countBy(a, (l) => l.group)]).toEqual([['잔넬', 2], ['LED', 1]]);
+  });
   it('해 넘어가는 달', () => expect([shiftYm('2027-01', -1), shiftYm('2026-12', 1)]).toEqual(['2026-12', '2027-01']));
   it('변한 이유 — 건수 / 건당 금액', () => {
     const v = (n: number, each: number) => Array.from({ length: n }, () => inv('2026-12-01', '가', each));

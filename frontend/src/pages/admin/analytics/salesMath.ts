@@ -70,16 +70,21 @@ export interface ClientRow {
   now: number;
   before: number;
   diff: number;
+  count: number; // 이 달 명세서 건수
 }
 export function clientRows(s: Split, names: string[]): ClientRow[] {
   const m = new Map<string, ClientRow>();
   const at = (name: string) => {
     let r = m.get(name);
-    if (!r) m.set(name, (r = { name, now: 0, before: 0, diff: 0 }));
+    if (!r) m.set(name, (r = { name, now: 0, before: 0, diff: 0, count: 0 }));
     return r;
   };
   names.forEach(at);
-  s.cur.forEach((v) => (at(v.client).now += v.revenue));
+  s.cur.forEach((v) => {
+    const r = at(v.client);
+    r.now += v.revenue;
+    r.count++;
+  });
   s.prev.forEach((v) => (at(v.client).before += v.revenue));
   return [...m.values()].map((r) => ({ ...r, diff: r.now - r.before })).sort((a, b) => b.now - a.now || b.before - a.before);
 }
@@ -114,6 +119,13 @@ export const matches = (text: string, q: string): boolean => keys(text).includes
 
 /** 거래처 상세에 쓰는 이름 — 잔넬은 '갈바 에폭시'처럼 소재+형식, 나머지는 묶음 이름. */
 export const lineLabel = (l: SalesLine): string => (l.material && l.form ? `${l.material} ${l.form}` : l.group);
+
+/** 묶음마다 명세서 몇 건인지 — 한 명세서에 같은 품목이 여러 줄이어도 1건. */
+export function countBy(a: SalesInvoice[], key: (l: SalesLine, v: SalesInvoice) => string | null): Map<string, number> {
+  const m = new Map<string, number>();
+  a.forEach((v) => new Set(v.lines.map((l) => key(l, v))).forEach((k) => k && m.set(k, (m.get(k) || 0) + 1)));
+  return m;
+}
 
 export function amountBy(a: SalesInvoice[], key: (l: SalesLine, v: SalesInvoice) => string | null): [string, number][] {
   const m = new Map<string, number>();

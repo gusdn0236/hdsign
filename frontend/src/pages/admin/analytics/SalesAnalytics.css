@@ -111,7 +111,6 @@
 .sa-main > .sa-top.stuck { --bar: #d3d4da; }
 .sa-top.stuck .sa-tabs { background: #c0c1c9; }
 .sa-main .sa-top.stuck .sa-tabs button[aria-selected='false'] { color: #45454a; }
-@media (hover: hover) and (pointer: fine) { .sa-main .sa-top.stuck .sa-month button:hover:enabled { background: #c0c1c9; } }
 .sa-main .sa-back { min-height: 50px; padding: 0 24px 0 18px; border-radius: 30px; background: var(--ink); color: #fff; font-size: 17px; font-weight: 600; }
 @media (hover: hover) and (pointer: fine) { .sa-main .sa-back:hover { background: #3a3a3d; } }
 .sa-back span { margin-right: 4px; font-size: 22px; line-height: 1; }
@@ -120,9 +119,13 @@
 .sa-main .sa-tabs button[aria-selected='true'] { color: var(--ink); }
 /* 고른 탭의 흰 알약 — 글자들 뒤로 지나가야 해서 z-index -1 (움직임은 Tabs) */
 .sa-pill { position: absolute; top: 0; bottom: 0; left: 0; z-index: -1; width: 100%; border-radius: 30px; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12); }
-.sa-month { display: flex; align-items: center; gap: 6px; font-size: 18px; font-weight: 600; }
-.sa-main .sa-month button { width: 44px; border-radius: 50%; font-size: 24px; line-height: 1; padding-bottom: 4px; }
-@media (hover: hover) and (pointer: fine) { .sa-main .sa-month button:hover:enabled { background: #e6e6ea; } }
+/* 달 고르기 — '월별로 보고 있다'가 한눈에 들어오게 크게(사용자 2026-12-30) */
+.sa-month { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 6px; border-radius: 32px; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12); }
+.sa-month > span { min-width: 152px; text-align: center; white-space: nowrap; line-height: 1.2; }
+.sa-month small { margin-right: 2px; font-size: 17px; font-weight: 600; color: var(--sub); }
+.sa-month b { font-size: 30px; font-weight: 700; letter-spacing: -0.03em; }
+.sa-main .sa-month button { flex: none; width: 48px; height: 48px; border-radius: 50%; background: #ececf0; font-size: 28px; line-height: 1; padding: 0 0 4px; }
+@media (hover: hover) and (pointer: fine) { .sa-main .sa-month button:hover:enabled { background: #dcdce2; } }
 .sa-main .sa-month button:disabled { opacity: 0.25; cursor: default; }
 .sa-body { transition: opacity 0.2s; }
 .sa-body.busy { opacity: 0.4; }
@@ -195,7 +198,7 @@
 @media (hover: hover) and (pointer: fine) { .sa-main a.sa-lk:hover, .sa-main button.sa-lk:hover { text-decoration: underline; text-underline-offset: 3px; } }
 
 /* 막대 줄 */
-.sa-main .sa-bar { display: grid; grid-template-columns: 8em minmax(0, 1fr) 4.4em 2.6em; gap: 10px; align-items: center; min-height: 42px; width: 100%; padding: 0; text-align: left; font-size: 16px; }
+.sa-main .sa-bar { display: grid; grid-template-columns: 8em minmax(0, 1fr) 7.6em 2.6em; gap: 10px; align-items: center; min-height: 42px; width: 100%; padding: 0; text-align: left; font-size: 16px; }
 .sa-bar > :first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
 .sa-bar > b { text-align: right; font-weight: 600; white-space: nowrap; }
 .sa-bar > small { text-align: right; font-size: 15px; color: var(--sub); }
@@ -242,7 +245,7 @@ p + .sa-scroll { margin-top: 18px; }
 .sa-key { display: inline-block; width: 14px; height: 6px; border-radius: 3px; background: var(--teal); margin-right: 5px; vertical-align: middle; }
 .sa-key.p { background: var(--prev); margin-left: 12px; }
 .sa-pairs { margin-top: 10px; }
-.sa-main .sa-pairs button { display: grid; grid-template-columns: 8.6em minmax(0, 1fr) 4.4em; gap: 12px; align-items: center; width: calc(100% + 24px); margin: 0 -12px; min-height: 46px; padding: 0 12px; border-radius: 12px; text-align: left; font-size: 16px; }
+.sa-main .sa-pairs button { display: grid; grid-template-columns: 8.6em minmax(0, 1fr) 7.6em; gap: 12px; align-items: center; width: calc(100% + 24px); margin: 0 -12px; min-height: 46px; padding: 0 12px; border-radius: 12px; text-align: left; font-size: 16px; }
 .sa-pairs strong { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sa-pairs b { font-weight: 600; text-align: right; }
 @media (hover: hover) and (pointer: fine) { .sa-main .sa-pairs button:hover { background: #f5f5f7; } }
@@ -280,10 +283,24 @@ p + .sa-scroll { margin-top: 18px; }
 .sa-foot p { flex: 1 1 420px; }
 .sa-main .sa-foot button { border-radius: 24px; padding: 0 20px; background: var(--ink); color: #fff; font-weight: 600; }
 
+/* 금액에 붙는 명세서 건수 — 넓으면 옆에 줄 맞춰, 좁으면 금액 아래에 */
+.sa-cnt { display: inline-block; min-width: 3.2em; font-size: 14px; font-weight: 500; letter-spacing: 0; line-height: 1.2; text-align: right; color: var(--sub); }
+.sa-grid .sa-cnt { display: block; min-width: 0; font-size: 13px; }
+.sa-grid button .sa-cnt { color: #3f4a4b; }
+@media (max-width: 1100px) {
+  .sa-bar .sa-cnt, .sa-pairs .sa-cnt { display: block; min-width: 0; font-size: 13px; }
+  .sa-bar > b, .sa-pairs b { line-height: 1.25; }
+  .sa-main .sa-bar { grid-template-columns: 8em minmax(0, 1fr) 4.4em 2.6em; }
+  .sa-main .sa-pairs button { grid-template-columns: 8.6em minmax(0, 1fr) 4.4em; }
+}
+@media (max-width: 700px) {
+  .sa-row .sa-cnt, .sa-clients .sa-cnt { display: block; min-width: 0; font-size: 13px; }
+}
+
 @media (max-width: 860px) { .sa-two, .sa-two.half, .sa-two.items { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 700px) {
   .sa-shell { padding-top: 64px; }
-  .sa-tabs { width: 100%; }
+  .sa-tabs, .sa-month { width: 100%; }
   .sa-main .sa-tabs button { flex: 1; padding: 0; }
   .sa-main h1 { margin: 32px 0 22px; }
   .sa-figs { gap: 16px 34px; }
@@ -322,7 +339,9 @@ p + .sa-scroll { margin-top: 18px; }
 @media (max-width: 700px) {
   .sa-phone.sa-shell { padding-left: 14px; padding-right: 14px; }
   .sa-phone .sa-main > .sa-top { margin: 0 -14px; padding: 8px 14px; gap: 4px; }
-  .sa-phone .sa-month { width: 100%; justify-content: space-between; }
+  .sa-phone .sa-month { margin-top: 4px; padding: 4px; }
+  .sa-phone .sa-month b { font-size: 26px; }
+  .sa-main .sa-month button { width: 44px; height: 44px; }
   .sa-phone .sa-main input { font-size: 16px; }
   .sa-phone .sa-main .sa-cal .d { padding: 6px 3px; }
   .sa-phone .sa-cal .d b { font-size: 11px; letter-spacing: -0.05em; }
