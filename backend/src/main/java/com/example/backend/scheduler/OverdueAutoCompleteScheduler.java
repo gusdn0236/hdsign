@@ -1,6 +1,7 @@
 package com.example.backend.scheduler;
 
 import com.example.backend.entity.Order;
+import com.example.backend.repository.DailyJobRunRepository;
 import com.example.backend.repository.OrderRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -27,6 +28,10 @@ import java.util.List;
  *
  * 30일 뒤 자동 완전삭제는 기존 OrderTrashPurgeScheduler 가 deletedAt 기준으로 그대로 처리한다.
  *
+ * 하루 한 번만: 10시부터 5분마다 확인하되 daily_job_run 에 오늘 돈 기록이 있으면 아무것도 안 한다.
+ *   - 10시 정각에 서버가 재시작 중이면 그날 통째로 건너뛰던 것(2026-12-30) → 다음 5분에 따라잡음.
+ *   - 완료를 되돌린 건을 그날 다시 완료시키지 않는다(예전처럼 다음 날 아침에).
+ *
  * zone="Asia/Seoul" 명시 — Railway 컨테이너 타임존(UTC)에 두면 한국 새벽에 도는 문제 방지.
  */
 @Slf4j
@@ -36,12 +41,16 @@ public class OverdueAutoCompleteScheduler {
 
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
 
-    private final OrderRepository orderRepository;
+    static final String JOB = "overdue-auto-complete";
 
-    @Scheduled(cron = "0 0 10 * * *", zone = "Asia/Seoul")
+    private final OrderRepository orderRepository;
+    private final DailyJobRunRepository dailyJobRunRepository;
+
+    @Scheduled(cron = "0 0/5 10-23 * * *", zone = "Asia/Seoul")
     @Transactional
     public void autoCompleteOverdue() {
         LocalDate today = LocalDate.now(KST);
+        if (dailyJobRunRepository.claim(JOB, today) == 0) return; // 오늘 이미 돌았음. 아래가 실패하면 함께 되돌려져 다시 시도
         List<Order> overdue = orderRepository.findByStatusAndDeletedAtIsNullAndDueDateBefore(
                 Order.OrderStatus.IN_PROGRESS, today);
         if (overdue.isEmpty()) return;

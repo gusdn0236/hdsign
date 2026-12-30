@@ -145,7 +145,7 @@ class WebPushServiceTest {
                 .build();
 
         java.net.http.HttpRequest request =
-                ReflectionTestUtils.invokeMethod(service, "toHttpRequest", fcm, "{\"title\":\"안녕\"}");
+                ReflectionTestUtils.invokeMethod(service, "toHttpRequest", fcm, "{\"title\":\"안녕\"}", false);
 
         assertNotNull(request);
         assertEquals("https://fcm.googleapis.com/wp/TOKEN-123", request.uri().toString());
