@@ -38,6 +38,7 @@ const WorksheetThumbnail = memo(function WorksheetThumbnail({
   const [canRender, setCanRender] = useState(false);
   const [errored, setErrored] = useState(false);
   const [imgErrored, setImgErrored] = useState(false);
+  const [drawn, setDrawn] = useState(false); // 그림이 나올 때까지 회색 틀
   const renderTimerRef = useRef(null);
 
   useEffect(() => {
@@ -115,8 +116,10 @@ const WorksheetThumbnail = memo(function WorksheetThumbnail({
     return Math.min(THUMB_MAX_DPR, Math.max(1, deviceDpr));
   }, []);
 
+  const waiting = !drawn && (useImageThumb || (!!pdfUrl && !errored));
+
   return (
-    <div className={`ws-thumb-frame${completed ? ' completed' : ''}`} ref={ref}>
+    <div className={`ws-thumb-frame${completed ? ' completed' : ''}${waiting ? ' is-waiting' : ''}`} ref={ref}>
       {!pdfUrl && !thumbnailUrl && fallback}
       {useImageThumb && (
         <img
@@ -126,6 +129,7 @@ const WorksheetThumbnail = memo(function WorksheetThumbnail({
           loading="lazy"
           decoding="async"
           draggable={false}
+          onLoad={() => setDrawn(true)}
           onError={() => setImgErrored(true)}
         />
       )}
@@ -144,6 +148,7 @@ const WorksheetThumbnail = memo(function WorksheetThumbnail({
             renderTextLayer={false}
             renderAnnotationLayer={false}
             loading={null}
+            onRenderSuccess={() => setDrawn(true)}
           />
         </Document>
       )}

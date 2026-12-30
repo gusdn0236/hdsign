@@ -9,6 +9,7 @@ import "./OrderAdmin.css";
 import "./WorkStatus.css";
 import WorkBuilding from "./WorkBuilding.jsx";
 import "./WorkBuilding.css";
+import { WorkRowsSkeleton } from "../../components/common/Skeleton.jsx";
 
 const BASE_URL = import.meta.env.VITE_API_URL || "http://localhost:8080";
 const WEEKDAY_KO = ["일", "월", "화", "수", "목", "금", "토"];
@@ -450,7 +451,7 @@ export default function WorkStatus() {
   return (
     <div className="work-status-page">
       {loading ? (
-        <div className="ws-empty">불러오는 중…</div>
+        <WorkRowsSkeleton head />
       ) : error && orders.length === 0 ? (
         <div className="ws-empty error">{error}</div>
       ) : (

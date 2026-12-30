@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { Suspense, useState } from 'react';
 import AdminPasswordModal from './AdminPasswordModal.jsx';
-import { Outlet, Link } from 'react-router-dom';
+import { Outlet, Link, useLocation } from 'react-router-dom';
 import Banner from '../../components/common/Banner';
 import SubNav from '../../components/common/SubNav.jsx';
 import { supportBannerImg } from '../../assets/img';
@@ -14,11 +14,13 @@ import ScrapDrawer from './scrap/ScrapDrawer.tsx';
 import EasyformAutoSync from './autoquote/EasyformAutoSync.tsx';
 import HdProgramDownload from './HdProgramDownload.jsx';
 import CompletionWatchToaster from './CompletionWatchToaster.jsx';
+import { RouteSkeleton } from '../../components/common/Skeleton.jsx';
 import './AdminLayout.css';
 
 const AdminLayout = () => {
     const { logout, token } = useAuth();
     const isDemo = isDemoToken(token);
+    const { pathname } = useLocation();
     const [pwOpen, setPwOpen] = useState(false);
 
     const adminMenu = [
@@ -74,7 +76,7 @@ const AdminLayout = () => {
             <AdminFolderChangeNotice />
             <WatcherOpenRequest />
             <div className="admin-content">
-                <Outlet />
+                <Suspense fallback={<RouteSkeleton pathname={pathname} />}><Outlet /></Suspense>
             </div>
         </div>
     );

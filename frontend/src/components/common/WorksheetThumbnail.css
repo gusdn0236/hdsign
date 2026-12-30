@@ -13,6 +13,9 @@
     transition: transform 0.08s ease;
 }
 
+/* 그림이 오기 전 — 스켈레톤(Skeleton.css)과 같은 회색. 장수가 많아 깜빡임 없이 색만 */
+.ws-thumb-frame.ws-thumb-frame.is-waiting { background: #e4e4e7; }
+
 /* Document/Page 모두 flex center — 렌더된 canvas 가 프레임(1:1.414) 보다 크면
    위·아래(또는 좌·우) 가 균등하게 잘려 가운데 콘텐츠가 보이고, 작으면 가운데에
    정렬돼 위쪽만/아래쪽만 보이는 현상이 사라진다. */

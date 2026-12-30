@@ -28,6 +28,7 @@ const SHOW_EF_BULK = false;
 // 자동견적 명세서작성 — 별도 탭이 아니라 주문 상세/카드에서 모달로 띄운다. 무거운 주석입력 UI 라 lazy.
 // 모달 청크도 배포 뒤 옛 해시 404 → 빈 화면 방지(자동 새로고침)
 import { lazyWithRetry } from "../../utils/lazyWithRetry.js";
+import { OrderCardsSkeleton } from "../../components/common/Skeleton.jsx";
 const AutoQuote = lazyWithRetry(() => import("./autoquote/AutoQuote.tsx"));
 // 명세서 탭 [이지폼에서 가져오기] — 비어 있는 명세서를 이지폼에서 찾아 일괄 입력. 누를 때만 로드.
 const EasyformBulkImport = lazyWithRetry(() => import("./autoquote/EasyformBulkImport.tsx"));
@@ -2374,7 +2375,7 @@ export default function OrderAdmin({ requestType = "ORDER" }) {
               onSort={setStmtSort}
             />
             {loading ? (
-              <div className="order-empty">요청 목록을 불러오는 중입니다.</div>
+              <OrderCardsSkeleton head={!!stmtDueGroups} />
             ) : statementOrders.length === 0 ? (
               <div className="order-empty">
                 {stmtOnlyUncut
@@ -2594,7 +2595,7 @@ export default function OrderAdmin({ requestType = "ORDER" }) {
           <section className="calendar-selected-section">
             {isAllView ? (
               loading ? (
-                <div className="order-empty">요청 목록을 불러오는 중입니다.</div>
+                <OrderCardsSkeleton head />
               ) : calendarOrdersBase.length === 0 ? (
                 <div className="order-empty">
                   {calendarClientChips.length > 0 || clientSearch.trim()
@@ -2641,7 +2642,7 @@ export default function OrderAdmin({ requestType = "ORDER" }) {
                   })()}
                 </h3>
                 {loading ? (
-                  <div className="order-empty">요청 목록을 불러오는 중입니다.</div>
+                  <OrderCardsSkeleton count={4} />
                 ) : calendarSelectedOrders.length === 0 ? (
                   <div className="order-empty">
                     {isTrashView

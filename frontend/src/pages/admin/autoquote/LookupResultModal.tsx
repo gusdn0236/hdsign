@@ -1,4 +1,5 @@
 import { useEffect, useRef, useReducer, useState, type ReactNode } from 'react';
+import { PhotoSkeleton } from '../../../components/common/Skeleton.jsx';
 import type { Evidence } from './annot/api';
 
 /**
@@ -346,8 +347,10 @@ export default function LookupResultModal({
             <div className="aq-mleft" style={{ position: 'relative' }}>
               {photo ? (
                 <ZoomImg src={photo} alt="과거 작업지시서" />
+              ) : ev == null && !onSibling ? (
+                <PhotoSkeleton />
               ) : (
-                <div className="none">{ev == null && !onSibling ? '사진 불러오는 중…' : '사진 없음'}</div>
+                <div className="none">사진 없음</div>
               )}
               {phs.length > 1 && (
                 <div className="lk-gal">

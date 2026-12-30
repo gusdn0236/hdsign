@@ -4,6 +4,7 @@ import PhotoLightbox from "../../components/common/PhotoLightbox.jsx";
 import { SLOT_TO_WORKERS, OFFICE_WORKERS, QR_MACHINES } from "../../data/workers.js";
 import { DEPARTMENTS, stepsOf, deliveryOf, dueYmd, deptMatchNames } from "../../data/workProgress.js";
 import DeptActionSheet from "../../components/deptCall/DeptActionSheet.jsx";
+import { WorkRowsSkeleton } from "../../components/common/Skeleton.jsx";
 import { sendDeptCall, subscribeDeptCalls } from "../../utils/deptCall.js";
 
 const BASE_URL = import.meta.env.VITE_API_URL || "http://localhost:8080";
@@ -585,13 +586,13 @@ export default function WorkBuilding({ orders, onOpenOrder, focusOrderId, focusC
         </div>
       )}
 
-      {rows.length === 0 ? (
+      {rows.length === 0 && dayDiff(ymd) < 0 && dayDiff(ymd) >= -30 && !doneLoaded ? (
+        <WorkRowsSkeleton />
+      ) : rows.length === 0 ? (
         <div className="wt-empty">
           {dayDiff(ymd) < -30
             ? "지난 지시서는 한 달 전까지만 보여요"
-            : dayDiff(ymd) < 0 && !doneLoaded
-              ? "지난 지시서 불러오는 중…"
-              : "이 날 나갈 지시서가 없어요"}
+            : "이 날 나갈 지시서가 없어요"}
         </div>
       ) : shownRows.length === 0 ? (
         <div className="wt-empty">이 날 '{query.trim()}' 거래처 지시서가 없어요</div>

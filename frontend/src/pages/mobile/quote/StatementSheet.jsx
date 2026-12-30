@@ -6,6 +6,7 @@ import { getEstimate } from '../../admin/autoquote/annot/api';
 import { tap } from './tap.js';
 import { imageDoc } from './imageDoc.js';
 import WorksheetPane from './WorksheetPane.jsx';
+import { StatementRowsSkeleton } from '../../../components/common/Skeleton.jsx';
 import './StatementSheet.css';
 
 const HEAD = 56; // 위 막대 높이(StatementSheet.css .stv-top 과 같게)
@@ -146,7 +147,7 @@ export default function StatementSheet({ token, orderId, company, pdfDoc: worksh
                     {error ? (
                         <div className="stv-msg" role="alert"><p>{error}</p><FailCopyButton title="모바일 명세서 보기 실패" msg={error} /></div>
                     ) : !doc ? (
-                        <div className="stv-msg">명세서 불러오는 중…</div>
+                        <StatementRowsSkeleton />
                     ) : rows.length === 0 ? (
                         <div className="stv-msg">명세서에 적힌 줄이 없어요.</div>
                     ) : (

@@ -17,6 +17,7 @@ import { fetchCompletedPages, fetchCompletedPage, appendUnique } from '../../uti
 import {
     canInstallTabletApp, canKioskFullscreen, installTabletApp, isTabletScreen, onInstallAvailable, setKioskFullscreen, useScreenOrientation,
 } from '../../utils/kioskFullscreen.js';
+import { WorksheetGridSkeleton } from '../../components/common/Skeleton.jsx';
 import './WorksheetList.css';
 
 const BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8080';
@@ -768,7 +769,7 @@ export default function WorksheetList() {
                 </div>
             )}
 
-            {loading && <div className="ws-empty">불러오는 중…</div>}
+            {loading && <WorksheetGridSkeleton />}
             {!loading && error && <div className="ws-empty error">{error}</div>}
             {!loading && !error && filtered.length === 0 && (
                 <div className="ws-empty">

@@ -1,0 +1,106 @@
+/* 스켈레톤(회색 틀) — 설명은 Skeleton.jsx */
+.sk {
+    --sk: #e4e4e7;
+    animation: sk-in 0.15s ease 0.2s both;
+}
+.sk.is-instant { animation: none; }
+.sk-pulse { animation: sk-pulse 1.8s ease-in-out infinite; }
+@keyframes sk-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes sk-pulse { 50% { opacity: 0.62; } }
+@media (prefers-reduced-motion: reduce) {
+    .sk-pulse { animation: none; }
+}
+.sk, .sk * { box-sizing: border-box; }
+.sk-sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+.sk-bar { display: block; flex: none; max-width: 100%; border-radius: 6px; background: var(--sk); }
+/* 지시서 자리 — 공용 썸네일(.ws-thumb-frame)과 같은 A4 비율 */
+.sk-sheet { display: block; width: 100%; aspect-ratio: 1 / 1.414; border-radius: 10px; background: var(--sk); }
+.sk-sheet.is-wide { aspect-ratio: 5 / 4; }
+
+.sk-group { margin-bottom: 24px; }
+.sk-group-head { display: flex; align-items: center; gap: 8px; margin: 0 4px 12px; }
+
+/* 모바일 목록 (.ws-grid) */
+.sk-ws-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px; }
+.sk-ws-card { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; padding-bottom: 3px; }
+
+/* 현장 작업뷰어 (.fv-card) */
+.sk-fv-cards { display: flex; flex-direction: column; gap: 10px; }
+.sk-fv-card {
+    display: grid;
+    grid-template-columns: minmax(0, 300px) minmax(80px, 1fr);
+    overflow: hidden;
+    border: 1px solid #e4e4e7;
+    border-radius: 12px;
+    background: #fff;
+}
+.sk-fv-head { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 8px; padding: 12px; }
+.sk-fv-card .sk-sheet { border-radius: 0; }
+.sk-fv-btns { display: flex; flex-direction: column; gap: 6px; padding: 8px; }
+
+/* 발주관리·명세서 카드 (.order-card-grid / .order-card--v2) */
+.sk-oc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; }
+.sk-oc-card {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    min-width: 0;
+    padding: 8px 8px 14px;
+    border: 1px solid #e2e5ea;
+    border-radius: 16px;
+    background: #fff;
+}
+@media (max-width: 720px) {
+    .sk-oc-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+}
+
+/* 작업현황 (.wt-row) */
+.sk-wt { max-width: 1360px; margin: 0 auto; }
+.sk-wt-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; margin-bottom: 18px; }
+.sk-wt-row { display: grid; grid-template-columns: 240px minmax(0, 1fr); align-items: center; gap: 32px; padding: 14px 0; border-top: 1px solid #e2e8f0; }
+.sk-wt-row:first-child, .sk-wt-head + .sk-wt-row { border-top: 0; padding-top: 0; }
+.sk-wt-track { display: flex; overflow: hidden; }
+.sk-wt-step { flex: 1 1 0; min-width: 60px; max-width: 180px; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+@media (max-width: 760px) {
+    .sk-wt-row { grid-template-columns: 130px minmax(0, 1fr); gap: 12px; }
+}
+
+/* 모바일 명세서 줄 (.stv-row) */
+.sk-stv-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px; border-bottom: 1px solid #e4e4e7; }
+
+/* 단가찾아보기 사진 — 어두운 바탕 */
+.sk-photo { position: absolute; inset: 0; }
+.sk-photo .sk-pulse { display: flex; align-items: center; justify-content: center; height: 100%; padding: 24px; }
+.sk-photo-box {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+    max-width: 100%;
+    aspect-ratio: 1 / 1.414;
+    border-radius: 10px;
+    background: #22303f;
+    color: #a9b8c6;
+    font-size: 14px;
+}
+
+/* 매출분석 — 타일(.sa-tile) 안쪽 */
+.sk-sa-title { margin: 30px 0 26px; }
+.sk-sa-figs { display: flex; flex-wrap: wrap; gap: 18px 56px; }
+.sk-sa-fig { display: grid; gap: 10px; }
+.sk-sa-cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; margin-top: 20px; }
+.sk-sa-list { display: grid; gap: 18px; margin-top: 20px; }
+
+/* 화면(코드) 받는 동안 */
+.sk-page-m { max-width: 720px; min-height: 100vh; margin: 0 auto; padding: calc(12px + env(safe-area-inset-top)) 12px 80px; box-sizing: border-box; background: #f4f4f5; }
+.sk-m-head { height: 238px; margin-bottom: 14px; border-radius: 16px; background: #18181b; }
+.sk-page-field { min-height: 100vh; padding: 12px 14px 24px; box-sizing: border-box; background: #f4f4f5; }
+.sk-page-admin { max-width: 1360px; margin: 0 auto; padding: 32px 24px 80px; box-sizing: border-box; }
+.sk-page-text { display: flex; align-items: center; justify-content: center; min-height: 60vh; color: #71717a; font-size: 14px; }

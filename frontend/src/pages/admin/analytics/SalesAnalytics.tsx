@@ -9,6 +9,7 @@ import {
 } from './salesMath';
 import type { Split } from './salesMath';
 import { ADMIN_PASSCODE } from '../../../data/adminWorkers.js';
+import { Bar, Skeleton } from '../../../components/common/Skeleton.jsx';
 import './SalesAnalytics.css';
 
 const StatementModal = lazy(() => import('./StatementModal')); // 명세서 화면이 커서 누를 때만 받는다
@@ -236,14 +237,16 @@ function Main({ onExit, onExpired, onWorksheet }: Mobile) {
     return (
       <div className="sa-main">
         {exit}
-        <div className="sa-load">
-          {failed ? '매출분석을 불러오지 못했어요.' : '매출 데이터를 모으는 중…'}
-          {failed && (
+        {failed ? (
+          <div className="sa-load">
+            매출분석을 불러오지 못했어요.
             <button type="button" className="sa-lk" onClick={() => load()}>
               다시 불러오기
             </button>
-          )}
-        </div>
+          </div>
+        ) : (
+          <SalesSkeleton />
+        )}
       </div>
     );
   }
@@ -330,6 +333,31 @@ function Main({ onExit, onExpired, onWorksheet }: Mobile) {
         </Suspense>
       )}
     </div>
+  );
+}
+
+/** 처음 모으는 동안 — 한눈에 화면과 같은 타일 자리 */
+function SalesSkeleton() {
+  return (
+    <Skeleton label="매출 데이터를 모으는 중">
+      <div className="sa-top"><Bar w={340} h={50} r={30} /><Bar w={170} h={30} r={15} /></div>
+      <div className="sk-sa-title"><Bar w="60%" h={42} r={12} /></div>
+      <section className="sa-tile sk-sa-figs">
+        {[0, 1, 2, 3].map((i) => (
+          <div className="sk-sa-fig" key={i}><Bar w={70} h={15} /><Bar w={120} h={26} /></div>
+        ))}
+      </section>
+      <div className="sa-two sa-cal-row">
+        <section className="sa-tile">
+          <Bar w={130} h={24} />
+          <div className="sk-sa-cal">{Array.from({ length: 35 }, (_, i) => <Bar key={i} h={62} r={14} />)}</div>
+        </section>
+        <section className="sa-tile">
+          <Bar w={110} h={24} />
+          <div className="sk-sa-list">{Array.from({ length: 9 }, (_, i) => <Bar key={i} w={`${92 - ((i * 23) % 45)}%`} h={16} />)}</div>
+        </section>
+      </div>
+    </Skeleton>
   );
 }
 

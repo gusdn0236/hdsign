@@ -12,6 +12,7 @@ import {
     getTrackedPrintRequest,
     subscribePrintRequests,
 } from '../../utils/printRequest.js';
+import { FieldCardsSkeleton } from '../../components/common/Skeleton.jsx';
 import './FieldViewer.css';
 
 // 현장 PC 사이드바 뷰어 — Chrome --app=https://.../field 로 띄워 화면 한쪽에 박아두는 용도.
@@ -863,7 +864,7 @@ export default function FieldViewer() {
             </header>
 
             <main className="fv-main">
-                {loading && <div className="fv-empty">불러오는 중…</div>}
+                {loading && <FieldCardsSkeleton />}
                 {!loading && error && <div className="fv-empty error">{error}</div>}
                 {!loading && !error && sorted.length === 0 && (
                     <div className="fv-empty">

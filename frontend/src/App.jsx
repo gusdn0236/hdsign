@@ -1,3 +1,4 @@
+import { RouteSkeleton } from './components/common/Skeleton.jsx'
 import { FailCopyChip } from './components/common/FailCopy';
 import DeptCallInbox from './components/deptCall/DeptCallInbox.jsx';
 import DeptCallReplies from './components/deptCall/DeptCallReplies.jsx';
@@ -34,6 +35,7 @@ const Notice           = lazyWithRetry(() => import('./pages/support/Notice.jsx'
 const Contact          = lazyWithRetry(() => import('./pages/support/Contact.jsx'))
 
 const AdminLogin       = lazyWithRetry(() => import('./pages/admin/AdminLogin.jsx'))
+// 관리자 화면 틀은 AdminLayout 안쪽 Suspense 가 맡는다(위 메뉴가 안 사라지게)
 const AdminLayout      = lazyWithRetry(() => import('./pages/admin/AdminLayout.jsx'))
 const GalleryUpload    = lazyWithRetry(() => import('./pages/admin/GalleryUpload.jsx'))
 const NoticeAdmin      = lazyWithRetry(() => import('./pages/admin/NoticeAdmin.jsx'))
@@ -55,15 +57,6 @@ const WorksheetViewer  = lazyWithRetry(() => import('./pages/mobile/WorksheetVie
 const FieldViewer      = lazyWithRetry(() => import('./pages/field/FieldViewer.jsx'))
 const FieldZoomViewer  = lazyWithRetry(() => import('./pages/field/FieldZoomViewer.jsx'))
 
-const RouteFallback = () => (
-    <div style={{
-        display: 'flex', alignItems: 'center', justifyContent: 'center',
-        minHeight: '60vh', color: '#71717a', fontSize: 14,
-    }}>
-        불러오는 중...
-    </div>
-)
-
 function App() {
     const location = useLocation()
     const isAdmin  = location.pathname.startsWith('/admin')
@@ -83,7 +76,7 @@ function App() {
                 {(isAdmin || isMobileApp) && <DeptCallReplies />}
                 <main className="content">
                     <ScrollToTop />
-                    <Suspense fallback={<RouteFallback />}>
+                    <Suspense fallback={<RouteSkeleton pathname={isAdmin ? '' : location.pathname} />}>
                     <Routes>
                         <Route path="/" element={<Home />} />
 
