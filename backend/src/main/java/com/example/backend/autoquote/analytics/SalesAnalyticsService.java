@@ -72,6 +72,17 @@ public class SalesAnalyticsService {
         return view(rebuild(), parseYm(ym), LocalDate.now());
     }
 
+    /** 고른 해의 화면 데이터(그 해 + 지난해 명세서). year 가 없거나 기록 밖이면 가까운 해로. */
+    public YearView year(Integer year) {
+        Snapshot s = cache.get();
+        return yearView(s != null ? s : rebuild(), year, LocalDate.now());
+    }
+
+    /** 지금 바로 다시 모은 뒤 고른 해를 준다. */
+    public YearView refreshYear(Integer year) {
+        return yearView(rebuild(), year, LocalDate.now());
+    }
+
     private synchronized Snapshot rebuild() {
         Snapshot built = new Snapshot(LocalDateTime.now().withNano(0), loadInvoices(), loadOrderDays(),
                 loadPending());
@@ -217,10 +228,7 @@ public class SalesAnalyticsService {
 
     private static MonthView view(Snapshot s, YearMonth asked, LocalDate today) {
         YearMonth now = YearMonth.from(today);
-        YearMonth first = s.invoices().isEmpty() ? now : YearMonth.parse(s.invoices().get(0).date().substring(0, 7));
-        if (first.isAfter(now)) {
-            first = now;
-        }
+        YearMonth first = firstMonth(s, now);
         YearMonth ym = asked == null || asked.isAfter(now) ? now : asked.isBefore(first) ? first : asked;
         String cur = ym.toString();
         String prev = ym.minusMonths(1).toString();
@@ -229,6 +237,23 @@ public class SalesAnalyticsService {
         return new MonthView(s.at().toString(), REFRESH_MINUTES, cur, today.toString(), first.toString(),
                 months(s.invoices(), first, today), years(s.invoices(), today), two,
                 clients(s.orderDays(), today), s.pending());
+    }
+
+    private static YearView yearView(Snapshot s, Integer asked, LocalDate today) {
+        YearMonth first = firstMonth(s, YearMonth.from(today));
+        int year = asked == null ? today.getYear() : Math.max(first.getYear(), Math.min(today.getYear(), asked));
+        String cur = year + "-";
+        String prev = (year - 1) + "-";
+        List<Invoice> two = s.invoices().stream()
+                .filter(v -> v.date().startsWith(cur) || v.date().startsWith(prev)).toList();
+        return new YearView(s.at().toString(), REFRESH_MINUTES, year, today.toString(), first.toString(), two,
+                clients(s.orderDays(), today));
+    }
+
+    /** 기록이 시작된 달. 명세서가 없거나 전부 앞날짜면 이번 달. */
+    private static YearMonth firstMonth(Snapshot s, YearMonth now) {
+        YearMonth first = s.invoices().isEmpty() ? now : YearMonth.parse(s.invoices().get(0).date().substring(0, 7));
+        return first.isAfter(now) ? now : first;
     }
 
     /** 최근 12달 월별 매출(오래된 달부터, 없는 달은 0). 발행일이 오늘 뒤인 것은 아직 안 센다. */
@@ -330,6 +355,11 @@ public class SalesAnalyticsService {
     /** invoices = 고른 달 + 지난달(발행일 순). today 기준으로 화면이 '지난달 이맘때'를 자른다. */
     public record MonthView(String updatedAt, int refreshMinutes, String ym, String today, String firstYm,
                             List<MonthTotal> months, List<YearTotal> years, List<Invoice> invoices, List<ClientPace> clients, List<Todo> pending) {
+    }
+
+    /** invoices = 고른 해 + 지난해(발행일 순). */
+    public record YearView(String updatedAt, int refreshMinutes, int year, String today, String firstYm,
+                           List<Invoice> invoices, List<ClientPace> clients) {
     }
 
     public record MonthTotal(String ym, long revenue, int count) {

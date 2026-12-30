@@ -35,4 +35,15 @@ public class AdminAnalyticsController {
     public ResponseEntity<?> refresh(@RequestParam(required = false) String ym) {
         return ResponseEntity.ok(analyticsService.refresh(ym));
     }
+
+    /** 고른 해(year=2026, 없으면 올해) + 지난해 명세서. */
+    @GetMapping("/year")
+    public ResponseEntity<?> year(@RequestParam(required = false) Integer year) {
+        return ResponseEntity.ok(analyticsService.year(year));
+    }
+
+    @PostMapping("/year/refresh")
+    public ResponseEntity<?> refreshYear(@RequestParam(required = false) Integer year) {
+        return ResponseEntity.ok(analyticsService.refreshYear(year));
+    }
 }

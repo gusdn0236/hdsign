@@ -171,6 +171,21 @@ class SalesAnalyticsServiceTest {
     }
 
     @Test
+    void yearSendsChosenAndPreviousYear() {
+        for (int k = 0; k < 3; k++) {
+            order(k + 1, 1, null);
+            estimate(k + 1, doc("1000", today.minusYears(k), row("아크릴", "A", "1", "1000")), true);
+        }
+        SalesAnalyticsService svc = new SalesAnalyticsService(j);
+        assertEquals(List.of(2L, 1L), svc.year(null).invoices().stream().map(Invoice::orderId).toList());
+        assertEquals(today.getYear(), svc.year(2999).year());
+        var old = svc.year(1990); // 기록이 시작된 해보다 앞은 첫 해로
+        assertEquals(today.getYear() - 2, old.year());
+        assertEquals(List.of(3L), old.invoices().stream().map(Invoice::orderId).toList());
+        assertEquals(YearMonth.from(today.minusYears(2)).toString(), old.firstYm());
+    }
+
+    @Test
     void findsPendingAndQuietClients() {
         j.update("INSERT INTO easyform_pending_link VALUES (1,'3','오디',CURRENT_TIMESTAMP)");
         int[] ago = {40, 37, 34, 31};
