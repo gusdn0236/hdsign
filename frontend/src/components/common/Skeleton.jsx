@@ -1,7 +1,7 @@
 /**
  * 스켈레톤(회색 틀) — 데이터가 오기 전에 카드·표가 들어올 자리를 먼저 보여 준다.
  * - 0.2초 안에 끝나면 아예 안 보인다(번쩍임 방지). 이미 보이던 틀에서 이어지면 기다리지 않고 바로 보인다.
- * - 구형 태블릿 때문에 묶음 하나만 아주 약하게 깜빡인다. 흐르는 빛·스르륵 효과는 PC 관리자 화면에서만(utils/pcMotion).
+ * - 빛줄기 하나가 틀 전체를 지나간다(현장뷰어는 약한 깜빡임만). 카드가 스르륵 떠오르는 건 PC 관리자 화면에서만(utils/pcMotion).
  * - 화면 CSS 가 아직 안 받아졌을 때(라우트 전환)도 써야 해서 모양은 Skeleton.css 안에서 다 끝낸다.
  */
 import { useLayoutEffect, useRef, useState } from 'react';
@@ -76,7 +76,7 @@ export function WorksheetGridSkeleton() {
 /** 현장 작업뷰어 카드 — 위 거래처, 아래 큰 썸네일 | 버튼 세로 */
 export function FieldCardsSkeleton() {
     return (
-        <Skeleton label="지시서 불러오는 중">
+        <Skeleton label="지시서 불러오는 중" className="sk-calm">
             <div className="sk-fv-cards">
                 {times(3, (i) => (
                     <div className="sk-fv-card" key={i}>

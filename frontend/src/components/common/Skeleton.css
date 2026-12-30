@@ -105,10 +105,11 @@
 .sk-page-admin { max-width: 1360px; margin: 0 auto; padding: 32px 24px 80px; box-sizing: border-box; }
 .sk-page-text { display: flex; align-items: center; justify-content: center; min-height: 60vh; color: #71717a; font-size: 14px; }
 
-/* PC 관리자 화면만 — 깜빡임 대신 빛줄기 하나가 틀 전체를 지나간다(조건은 utils/pcMotion.js 와 같게) */
-@media (min-width: 1024px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-    .admin-shell .sk-pulse { position: relative; overflow: hidden; animation: none; }
-    .admin-shell .sk-pulse::after {
+/* 빛줄기 하나가 틀 전체를 지나간다 — PC·태블릿·휴대폰 공통(현장뷰어 .sk-calm 만 약한 깜빡임).
+   구형 태블릿 때문에 transform 만 움직인다(다시 그리기 없음). */
+@media (prefers-reduced-motion: no-preference) {
+    .sk:not(.sk-calm) .sk-pulse { position: relative; overflow: hidden; animation: none; }
+    .sk:not(.sk-calm) .sk-pulse::after {
         content: '';
         position: absolute;
         inset: 0;
@@ -117,8 +118,11 @@
         animation: sk-sweep 1.6s ease-in-out infinite;
         pointer-events: none;
     }
-    .admin-shell .sk-photo .sk-pulse::after { opacity: 0.14; }
-    /* 다 받은 뒤에 한 번에 부드럽게 나타나도록 */
-    .admin-shell .ws-thumb-frame.is-waiting > .ws-thumb-img { opacity: 0; }
+    .sk.sk-photo:not(.sk-calm) .sk-pulse::after { opacity: 0.14; }
 }
 @keyframes sk-sweep { to { transform: translateX(100%); } }
+
+/* PC 관리자 화면만 — 그림을 다 받은 뒤에 한 번에 부드럽게(조건은 utils/pcMotion.js 와 같게) */
+@media (min-width: 1024px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+    .admin-shell .ws-thumb-frame.is-waiting > .ws-thumb-img { opacity: 0; }
+}
