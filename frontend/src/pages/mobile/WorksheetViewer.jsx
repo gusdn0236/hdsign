@@ -298,6 +298,9 @@ export default function WorksheetViewer() {
         setNote(await requestQuote(token, orderNumber, on, worker));
         setNoteToast({ text: on ? '견적을 요청했어요 · 지시서 카드에 빨간 느낌표가 떠요' : '견적 요청을 취소했어요' });
     });
+    // 요청은 한 번 물어보고(사용자 2026-12-30), 취소는 바로. 로그인 전이면 로그인부터.
+    const [askQuoteOpen, setAskQuoteOpen] = useState(false);
+    const onQuoteRequest = () => (token && !note?.quoteRequested ? setAskQuoteOpen(true) : toggleQuoteRequest());
     const openPad = () => withNote((n) => {
         setNote(n);
         if (pdfDocRef.current) setAdminLayer('pad');
@@ -1627,7 +1630,7 @@ export default function WorksheetViewer() {
                         busy={noteBusy}
                         dismissRef={photoMenuDismissRef}
                         onView={openStatement}
-                        onRequest={toggleQuoteRequest}
+                        onRequest={onQuoteRequest}
                         onWrite={openPad}
                         onPhotos={openQuotePhotos}
                     />
@@ -2122,6 +2125,16 @@ export default function WorksheetViewer() {
                 </div>
             )}
 
+            <CompletionConfirmModal
+                open={askQuoteOpen}
+                title="견적금액 올려달라고 요청해둘까요?"
+                description="지시서 카드에 빨간 느낌표가 떠요."
+                yesLabel="네, 요청할게요"
+                noLabel="아니요"
+                icon="!"
+                onYes={() => { setAskQuoteOpen(false); toggleQuoteRequest(); }}
+                onNo={() => setAskQuoteOpen(false)}
+            />
             <CompletionConfirmModal
                 open={completeConfirmKind !== null}
                 {...(completeConfirmKind === 'undo' ? {
