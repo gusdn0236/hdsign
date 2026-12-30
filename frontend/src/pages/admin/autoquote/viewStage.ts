@@ -137,11 +137,11 @@ export function useFitWidth(on: boolean, touch: boolean, wrap: RefObject<HTMLEle
       setW(Math.max(40, Math.floor(Math.min(el.clientWidth - 10, h * ratio))));
     };
     fit();
-    const ro = new ResizeObserver(fit);
-    ro.observe(el);
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(fit); // 구형 기기엔 없다
+    ro?.observe(el);
     window.addEventListener('resize', fit);
     return () => {
-      ro.disconnect();
+      ro?.disconnect();
       window.removeEventListener('resize', fit);
     };
   }, [on, touch, wrap, ratio]);
@@ -284,9 +284,9 @@ export function useFitCols(on: boolean, slim: boolean, wrap: RefObject<HTMLEleme
       setCols(shareCols(needs, Math.floor(el.clientWidth - parseFloat(st.paddingLeft) - parseFloat(st.paddingRight)) - NO_COL - 1));
     };
     fit();
-    const ro = new ResizeObserver(fit);
-    ro.observe(el);
-    return () => ro.disconnect();
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(fit); // 구형 기기엔 없다
+    ro?.observe(el);
+    return () => ro?.disconnect();
   }, [on, slim, wrap, key]);
   return cols;
 }
