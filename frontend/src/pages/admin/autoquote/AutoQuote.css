@@ -3060,7 +3060,7 @@ tr.efnew td:first-child {
 }
 
 /* 보기 전용(매출분석) — 칸 대신 글자라 길면 줄이 바뀐다 */
-.aq-tbl td.aq-vt { padding: 7px 5px; white-space: normal; overflow-wrap: anywhere; line-height: 1.35; height: 30px; }
+.aq-tbl td.aq-vt { padding: 7px 5px; white-space: normal; overflow-wrap: anywhere; line-height: 1.35; height: 30px; box-sizing: border-box; }
 .aq-tbl td.aq-vt.p { text-align: right; white-space: nowrap; }
 .aq-tbl td.aq-vt small { display: none; }
 /* 배치는 화면 폭이 아니라 viewStage.ts 가 정한 이름으로 — 눕혀 볼 때는 폭과 방향이 다르다.
@@ -3081,7 +3081,7 @@ tr.efnew td:first-child {
 .aq-touch .aq-side { min-width: 0; }
 .aq-touch .aq-scrappin { display: none; } /* 스크랩 서랍은 PC 에만 있다 */
 .aq-touch .aq-gridwrap { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
-.aq-touch .aq-tbl td.aq-vt { font-size: 13.5px; }
+.aq-touch .aq-tbl td.aq-vt { padding-block: 6px; font-size: 13.5px; }
 .aq-touch .aq-foot { padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
 .aq-touch .aq-foot:has(+ .aq-viewbar) { padding-bottom: 12px; }
 .aq-bigws { position: absolute; right: 10px; bottom: 10px; z-index: 13; height: 40px; padding: 0 16px; border: none; border-radius: 20px; background: rgba(0, 0, 0, 0.72); color: #fff; font-size: 14px; font-weight: 700; }
@@ -3102,6 +3102,6 @@ tr.efnew td:first-child {
 /* 좁아서 품목코드·규격은 품목 위에 작게 얹는다 */
 .aq-slim .aq-tbl col:nth-child(2), .aq-slim .aq-tbl col:nth-child(4),
 .aq-slim .aq-tbl tr > :nth-child(2), .aq-slim .aq-tbl tr > :nth-child(4) { display: none; }
-.aq-slim .aq-tbl td.aq-vt { font-size: 14px; }
+.aq-slim .aq-tbl td.aq-vt { font-size: 13px; }
 .aq-slim .aq-tbl td.aq-vt small { display: block; font-size: 12px; color: #52606d; }
 @media (max-width: 480px) { .aq-stack .aq-bar .aq-hint { display: none; } }

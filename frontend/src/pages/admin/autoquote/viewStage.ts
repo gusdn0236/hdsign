@@ -28,11 +28,11 @@ export function useViewLayout(on: boolean) {
   const turned = touch && portrait && lay;
   const stack = on && (touch ? portrait && !turned : box.w <= 760);
   const wide = turned ? box.h : box.w;
-  const side = Math.max(340, Math.round(wide * 0.42));
+  const side = Math.max(340, Math.round(wide * 0.46));
   const slim = stack ? wide <= 760 : touch && side < 500; // 칸이 좁으면 품목코드·규격은 품목 위에 작게
   const cls = !on ? '' : ` aq-view${touch ? ' aq-touch' : ''}${stack ? ' aq-stack' : ''}${turned ? ' aq-turned' : ''}${slim ? ' aq-slim' : ''}`;
   return {
-    touch, turned, cls,
+    touch, turned, slim, cls,
     canTurn: touch && portrait,
     toggle: () => setLay((v) => !v),
     rootStyle: turned ? { width: box.h, height: box.w } : undefined,
@@ -236,4 +236,57 @@ export function useViewTouch(
       el.removeEventListener('touchcancel', end);
     };
   }, [on, turned, wrap, stage]);
+}
+
+/** 칸 폭 나누기 — 필요한 만큼(needs) 주고 남는 폭은 품목(1번)에. 모자라면 숫자 칸(3~5)은 지키고 나머지 칸이 좁은 칸부터 채워 나눈다. */
+export function shareCols(needs: number[], room: number): number[] {
+  const out = [...needs];
+  const over = needs.reduce((a, b) => a + b, 0) - room;
+  if (over <= 0) {
+    out[1] -= over;
+    return out;
+  }
+  let left = room - needs[3] - needs[4] - needs[5];
+  const text = [0, 1, 2].filter((i) => needs[i] > 0).sort((a, b) => needs[a] - needs[b]);
+  text.forEach((i, k) => {
+    out[i] = Math.max(0, Math.min(needs[i], Math.floor(left / (text.length - k))));
+    left -= out[i];
+  });
+  return out;
+}
+
+const HEADS = ['품목코드', '품목', '규격', '수량', '단가', '공급가액'];
+const NO_COL = 24; // 번호 동그라미 칸
+
+/** 보기 전용 표의 칸 폭 — 글자가 두 줄이 되지 않게 그때그때 품목 칸에서 덜어 맞춘다(사용자 2026-12-30). rows = 칸 순서대로의 글자. */
+export function useFitCols(on: boolean, slim: boolean, wrap: RefObject<HTMLElement | null>, rows: string[][]): number[] | null {
+  const [cols, setCols] = useState<number[] | null>(null);
+  const key = on ? JSON.stringify(rows) : '';
+  useLayoutEffect(() => {
+    const el = wrap.current;
+    const td = el?.querySelector('td.aq-vt.it'); // 좁은 화면에서 품목코드 칸은 숨어 있어 잴 수 없다
+    const th = el?.querySelector('th');
+    if (!on || !el || !td || !th) return;
+    const fit = () => {
+      // 그 칸 안에 잠깐 넣어 한 줄로 늘어놓고 잰다 — 글꼴·자간이 화면과 똑같게
+      const width = (cell: Element, texts: string[]) => {
+        const st = getComputedStyle(cell);
+        const line = document.createElement('div');
+        line.style.cssText = 'position:absolute;visibility:hidden;white-space:pre;';
+        line.textContent = texts.join('\n');
+        cell.appendChild(line);
+        const w = line.offsetWidth;
+        line.remove();
+        return w + parseFloat(st.paddingLeft) + parseFloat(st.paddingRight) + 3; // 3 = 테두리·반올림 여유
+      };
+      const needs = HEADS.map((h, i) => (slim && (i === 0 || i === 2) ? 0 : Math.ceil(Math.max(width(th, [h]), width(td, (JSON.parse(key) as string[][]).map((r) => r[i] || ''))))));
+      const st = getComputedStyle(el);
+      setCols(shareCols(needs, Math.floor(el.clientWidth - parseFloat(st.paddingLeft) - parseFloat(st.paddingRight)) - NO_COL - 1));
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [on, slim, wrap, key]);
+  return cols;
 }

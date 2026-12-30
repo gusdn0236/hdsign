@@ -78,7 +78,7 @@ import MiniCalc from './MiniCalc';
 import DimensionOverlay, { type DimGeom } from './components/DimensionOverlay';
 import LedOverlay from './components/LedOverlay';
 import ZoomPanImage from './components/ZoomPanImage';
-import { useFitWidth, useViewLayout, useViewSheet, useViewTouch } from './viewStage';
+import { useFitCols, useFitWidth, useViewLayout, useViewSheet, useViewTouch } from './viewStage';
 import { isTabletScreen } from '../../../utils/kioskFullscreen.js';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import './AutoQuote.css';
@@ -189,6 +189,16 @@ function estGridToPins(grid: Record<string, unknown>[], prev: Pin[] = []): Pin[]
       ...(Array.isArray(g._mergeParts) && g._mergeParts.length ? { _mergeParts: g._mergeParts as Pin[] } : {}),
     };
   });
+}
+
+/** 보기 전용 표 한 줄의 글자 — 품목코드·품목·규격·수량·단가·공급가액 */
+function viewCells(v: Record<string, string>): string[] {
+  const u = num(v['단가']);
+  return [
+    v['품목코드'] || '', v['품목'] || '', v['규격'] || '', v['수량'] || '',
+    u == null ? v['단가'] || '' : u.toLocaleString(),
+    u == null ? '' : Math.round(u * (num(v['수량']) || 1)).toLocaleString(),
+  ];
 }
 
 interface DialogButton {
@@ -4521,6 +4531,8 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onQu
     return out.some(Boolean) ? out : null;
   })();
 
+  const gridWrapRef = useRef<HTMLDivElement>(null);
+  const viewCols = useFitCols(viewOnly, lay.slim, gridWrapRef, viewOnly ? pins.map((p) => viewCells(p.vals)) : []);
   const turnBtn = lay.canTurn && (
     <button type="button" className="aq-turnbtn" onClick={lay.toggle}>{lay.turned ? '세로로 보기' : '가로로 보기'}</button>
   );
@@ -5224,7 +5236,7 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onQu
               )}
             </div>
           )}
-          <div className="aq-gridwrap">
+          <div className="aq-gridwrap" ref={gridWrapRef}>
             <table
               className="aq-tbl"
               onFocus={() => setGridEditing(true)}
@@ -5238,12 +5250,12 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onQu
               <colgroup>
                 {/* 합친 명세서 띠 — 칸을 따로 둬서 번호 동그라미·글자를 안 가림 */}
                 <col style={{ width: 24 }} />
-                <col style={{ width: 58 }} />
+                <col style={{ width: viewCols?.[0] ?? 58 }} />
                 <col />
-                <col style={{ width: 56 }} />
-                <col style={{ width: 34 }} />
-                <col style={{ width: 78 }} />
-                <col style={{ width: 86 }} />
+                <col style={{ width: viewCols?.[2] ?? 56 }} />
+                <col style={{ width: viewCols?.[3] ?? 34 }} />
+                <col style={{ width: viewCols?.[4] ?? 78 }} />
+                <col style={{ width: viewCols?.[5] ?? 86 }} />
               </colgroup>
               <thead>
                 <tr>
@@ -5265,7 +5277,7 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onQu
                   const lk = linkOwner ? linkOwner[i] : null;
                   const lkDim = !!linkOwner && lk !== ownCore && (lk != null || linkOwner.includes(ownCore));
                   if (viewOnly) {
-                    const u = num(v['단가']);
+                    const cells = viewCells(v);
                     return (
                       <tr key={i} className={lkDim ? 'lk-other' : undefined}>
                         <td className="rn">{p && <span className="rnum" style={{ background: pinColor(i) }}>{i + 1}</span>}</td>
@@ -5276,8 +5288,8 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onQu
                         </td>
                         <td className="aq-vt">{v['규격']}</td>
                         <td className="aq-vt">{v['수량']}</td>
-                        <td className="aq-vt p">{u == null ? v['단가'] : u.toLocaleString()}</td>
-                        <td className="aq-vt p">{u == null ? '' : Math.round(u * (num(v['수량']) || 1)).toLocaleString()}</td>
+                        <td className="aq-vt p">{cells[4]}</td>
+                        <td className="aq-vt p">{cells[5]}</td>
                       </tr>
                     );
                   }
