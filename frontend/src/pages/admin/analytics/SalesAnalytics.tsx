@@ -280,13 +280,7 @@ function Main({ onExit, onExpired, onWorksheet }: Mobile) {
             <span aria-hidden="true">‹</span> {view.from}{euro(view.from ?? '')} 돌아가기
           </button>
         ) : (
-          <div className="sa-tabs" role="tablist" aria-label="매출분석">
-            {TABS.map((t) => (
-              <button key={t} type="button" role="tab" aria-selected={t === tab} onClick={() => t !== tab && push({ tab: t, ym })}>
-                {t}
-              </button>
-            ))}
-          </div>
+          <Tabs tab={tab} onPick={(t) => push({ tab: t, ym })} />
         )}
         {detail?.kind !== 'day' && (
           <div className="sa-month">
@@ -332,6 +326,35 @@ function Main({ onExit, onExpired, onWorksheet }: Mobile) {
           />
         </Suspense>
       )}
+    </div>
+  );
+}
+
+/** 위쪽 탭 — 고른 표시(흰 알약)가 앞 탭 자리에서 새 탭으로 스르륵 미끄러진다(사용자 2026-12-30) */
+function Tabs({ tab, onPick }: { tab: View['tab']; onPick: (t: View['tab']) => void }) {
+  const pill = useRef<HTMLElement>(null);
+  const last = useRef<{ x: number; w: number } | null>(null);
+  useLayoutEffect(() => {
+    const el = pill.current;
+    const btn = el?.parentElement;
+    if (!el || !btn) return;
+    const from = last.current;
+    const to = { x: btn.offsetLeft, w: btn.offsetWidth };
+    last.current = to;
+    if (!from || from.x === to.x || !el.animate || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const how = { duration: 300, easing: 'cubic-bezier(0.3, 0.7, 0.2, 1)' };
+    // 이동과 폭을 따로 — 이동만 있는 쪽은 느린 태블릿에서도 끊기지 않는다
+    el.animate([{ transform: `translateX(${from.x - to.x}px)` }, { transform: 'none' }], how);
+    if (from.w !== to.w) el.animate([{ width: `${from.w}px` }, { width: `${to.w}px` }], how);
+  }, [tab]);
+  return (
+    <div className="sa-tabs" role="tablist" aria-label="매출분석">
+      {TABS.map((t) => (
+        <button key={t} type="button" role="tab" aria-selected={t === tab} onClick={() => t !== tab && onPick(t)}>
+          {t === tab && <i className="sa-pill" ref={pill} aria-hidden="true" />}
+          {t}
+        </button>
+      ))}
     </div>
   );
 }

@@ -115,9 +115,11 @@
 .sa-main .sa-back { min-height: 50px; padding: 0 24px 0 18px; border-radius: 30px; background: var(--ink); color: #fff; font-size: 17px; font-weight: 600; }
 @media (hover: hover) and (pointer: fine) { .sa-main .sa-back:hover { background: #3a3a3d; } }
 .sa-back span { margin-right: 4px; font-size: 22px; line-height: 1; }
-.sa-tabs { display: flex; padding: 4px; border-radius: 30px; background: #e6e6ea; transition: background 0.35s ease; }
-.sa-main .sa-tabs button { min-height: 42px; padding: 0 22px; border-radius: 30px; font-size: 16px; font-weight: 600; color: var(--sub); transition: background 0.2s, color 0.2s; }
-.sa-main .sa-tabs button[aria-selected='true'] { background: #fff; color: var(--ink); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12); }
+.sa-tabs { position: relative; isolation: isolate; display: flex; padding: 4px; border-radius: 30px; background: #e6e6ea; transition: background 0.35s ease; }
+.sa-main .sa-tabs button { position: relative; min-height: 42px; padding: 0 22px; border-radius: 30px; font-size: 16px; font-weight: 600; color: var(--sub); transition: color 0.3s; }
+.sa-main .sa-tabs button[aria-selected='true'] { color: var(--ink); }
+/* 고른 탭의 흰 알약 — 글자들 뒤로 지나가야 해서 z-index -1 (움직임은 Tabs) */
+.sa-pill { position: absolute; top: 0; bottom: 0; left: 0; z-index: -1; width: 100%; border-radius: 30px; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12); }
 .sa-month { display: flex; align-items: center; gap: 6px; font-size: 18px; font-weight: 600; }
 .sa-main .sa-month button { width: 44px; border-radius: 50%; font-size: 24px; line-height: 1; padding-bottom: 4px; }
 @media (hover: hover) and (pointer: fine) { .sa-main .sa-month button:hover:enabled { background: #e6e6ea; } }
