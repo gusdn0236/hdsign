@@ -1,13 +1,18 @@
 import { Fragment, Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { KeyboardEvent, ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import { useAuth } from '../../../context/AuthContext.jsx';
-import { salesMonth } from '../autoquote/annot/api';
-import type { SalesInvoice, SalesLine, SalesMonth } from '../autoquote/annot/api';
+import { salesMonth, salesYear } from '../autoquote/annot/api';
+import type { SalesInvoice, SalesLine, SalesMonth, SalesYear } from '../autoquote/annot/api';
 import {
-  amountBy, calendar, clientRows, countBy, eok, forecast, lineLabel, matches, reason, shiftYm, split, sum,
+  amountBy, calendar, clientRows, countBy, eok, forecast, lineLabel, matches, reason, shiftYm, split, splitYear, sum,
 } from './salesMath';
 import type { Split } from './salesMath';
+import {
+  Bills, Cnt, Figs, Matrix, Written, eul, euro, full, gaJosa, inPick, md, monthName, onEnter, pickName, pickOf, signed, useKept, won, wonW,
+} from './salesParts';
+import type { Go, Pick } from './salesParts';
+import YearViews from './YearViews';
 import { ADMIN_PASSCODE } from '../../../data/adminWorkers.js';
 import { Bar, Skeleton } from '../../../components/common/Skeleton.jsx';
 import './SalesAnalytics.css';
@@ -17,23 +22,11 @@ const StatementModal = lazy(() => import('./StatementModal')); // 명세서 화�
 // 매출분석 — 홈페이지에서 이지폼 입력까지 끝낸 명세서만. 탭 = 한눈에 · 거래처 · 품목 · 명세서(사용자 2026-12-29).
 // 품목코드 표기가 제각각이라 서버(SalesItemClassifier)가 크게 묶어 준 것만 더하고, 단가 비교는 하지 않는다.
 
-const won = (v: number): string => {
-  const n = Math.round(v / 1e4);
-  return n === 0 && Math.round(v) !== 0 ? `${Math.round(v).toLocaleString()}원` : `${n.toLocaleString()}만`;
-};
-const wonW = (v: number): string => (won(v).endsWith('원') ? won(v) : `${won(v)}원`);
-const full = (v: number): string => `${Math.round(v).toLocaleString()}원`;
-const signed = (v: number): string => `${v >= 0 ? '+' : '−'}${won(Math.abs(v))}`;
-const md = (d: string): string => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
-const no = (n: string): string => n.replace(/^(주문|견적)-/, '');
-
-/** 금액 옆(좁으면 아래)에 붙는 명세서 건수 */
-const Cnt = ({ n }: { n?: number }) => (n ? <small className="sa-cnt">{n.toLocaleString()}건</small> : null);
-
 const SA_PASSCODE = ADMIN_PASSCODE; // 매출분석 2차 비밀번호(가림막 — 실제 보호는 admin 로그인/JWT)
 const POLL_MS = 5 * 60 * 1000; // 화면이 열려 있는 동안 서버 값을 다시 받아오는 주기
 
 const TABS = ['한눈에', '거래처', '품목', '명세서'] as const;
+const MODES = ['월별', '년도별'] as const;
 type Tab = (typeof TABS)[number];
 
 /** 휴대폰(/m/analytics)에서 띄울 때만 준다 — 비밀번호는 관리자모드에서 이미 눌렀다. */
@@ -102,29 +95,13 @@ type Detail =
 interface View {
   tab: Tab;
   ym?: string; // 없으면 이번 달
+  year?: number; // 있으면 년도별로 보는 중
   q?: string; // 명세서 찾기
   detail?: Detail;
   from?: string; // 돌아갈 화면 이름
   bill?: number; // 열어 둔 명세서(주문 id)
 }
-interface Go {
-  client: (name: string) => void;
-  item: (pick: Pick) => void;
-  day: (day: number) => void;
-  bill: (v: SalesInvoice) => void;
-}
 const scrolls = new Map<string, number>(); // 떠날 때의 스크롤 자리
-const kept = new Map<string, unknown>();
-/** 뒤로 왔을 때 고른 것·펼친 것이 남아 있는 useState(방문 기록마다 따로). */
-function useKept<T>(name: string, first: T): [T, (v: T) => void] {
-  const id = `${useLocation().key} ${name}`;
-  const [value, set] = useState<T>(() => (kept.has(id) ? (kept.get(id) as T) : first));
-  useEffect(() => {
-    kept.set(id, value);
-  }, [id, value]);
-  return [value, set];
-}
-
 /** 위 줄 — 스크롤하다 화면 위에 걸리면 색이 짙어져 아래 내용과 구분된다 */
 function TopBar({ children }: { children: ReactNode }) {
   const mark = useRef<HTMLDivElement>(null); // 원래 자리
@@ -153,8 +130,9 @@ function Main({ onExit, onExpired, onWorksheet }: Mobile) {
   const location = useLocation();
   const how = useNavigationType();
   const view: View = (location.state as { sa?: View } | null)?.sa ?? { tab: '한눈에' };
-  const { ym, tab, detail } = view;
+  const { ym, year, tab, detail } = view;
   const [data, setData] = useState<SalesMonth | null>(null);
+  const [yearData, setYearData] = useState<SalesYear | null>(null);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const seq = useRef(0); // 달을 빨리 넘길 때 늦게 온 옛 응답은 버린다
@@ -166,13 +144,13 @@ function Main({ onExit, onExpired, onWorksheet }: Mobile) {
   const load = (refresh = false) => {
     const mine = ++seq.current;
     setBusy(true);
-    salesMonth(token, ym, refresh)
-      .then((d) => {
-        if (mine !== seq.current) return;
-        tappedTop.current = tapped.current?.getBoundingClientRect().top ?? 0;
-        setData(d);
-        setFailed(false);
-      })
+    const got = <T,>(put: (d: T) => void) => (d: T) => {
+      if (mine !== seq.current) return;
+      tappedTop.current = tapped.current?.getBoundingClientRect().top ?? 0;
+      put(d);
+      setFailed(false);
+    };
+    (year ? salesYear(token, year, refresh).then(got(setYearData)) : salesMonth(token, ym, refresh).then(got(setData)))
       .catch((e: Error) => {
         if (mine !== seq.current) return;
         if (onExpired && /\((401|403)\)/.test(e.message)) onExpired();
@@ -188,7 +166,7 @@ function Main({ onExit, onExpired, onWorksheet }: Mobile) {
       window.clearInterval(t);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [token, ym]);
+  }, [token, ym, year]);
 
   const here = location.pathname + location.search;
   const push = (next: View) => {
@@ -228,15 +206,18 @@ function Main({ onExit, onExpired, onWorksheet }: Mobile) {
     if (!el?.isConnected) return;
     const moved = el.getBoundingClientRect().top - tappedTop.current;
     if (moved) window.scrollBy({ top: moved, behavior: 'instant' });
-  }, [data]);
+  }, [data, yearData]);
 
   const s = useMemo(() => (data ? split(data) : null), [data]);
+  const y = useMemo(() => (yearData ? splitYear(yearData) : null), [yearData]);
+  const src = year ? yearData : data; // 지금 보는 쪽 자료 — 전환 직후에는 아직 없을 수 있다
+  const base = src ?? data ?? yearData;
   const exit = onExit && (
     <button type="button" className="sa-exit" onClick={onExit}>
       ‹ 작업 지시서
     </button>
   );
-  if (!data || !s) {
+  if (!base) {
     return (
       <div className="sa-main">
         {exit}
@@ -254,19 +235,28 @@ function Main({ onExit, onExpired, onWorksheet }: Mobile) {
     );
   }
 
-  const shown = ym || data.ym;
-  const nowYm = data.today.slice(0, 7);
-  const goMonth = (next: string) => replace({ ...view, ym: next === nowYm ? undefined : next, detail: detail?.kind === 'day' ? undefined : detail });
+  const future = (year ? y?.future : s?.future) ?? 0;
+  const nowYm = base.today.slice(0, 7);
+  const nowYear = Number(nowYm.slice(0, 4));
+  const firstYear = Number(base.firstYm.slice(0, 4));
+  const shown = ym || nowYm;
+  const keep = detail?.kind === 'day' ? undefined : detail; // 달·해를 바꿔도 거래처·품목 화면은 그대로
+  const at = (next: string): View => ({ ...view, year: undefined, ym: next === nowYm ? undefined : next, detail: keep });
+  const goMonth = (next: string) => replace(at(next));
+  const goYear = (next: number) => replace({ ...view, year: next, detail: keep });
+  const toMode = (mode: '월별' | '년도별') => {
+    if (mode === '년도별') goYear(Number(shown.slice(0, 4)));
+    else if (year) goMonth(shown.startsWith(String(year)) ? shown : year === nowYear ? nowYm : `${year}-12`);
+  };
   const nameOf = (d: Detail | undefined): string =>
     !d ? tab : d.kind === 'client' ? d.name : d.kind === 'item' ? pickName(d.pick) : `${monthName(shown)} ${d.day}일`;
-  const open = (d: Detail) => push({ tab, ym, q: view.q, detail: d, from: nameOf(detail) });
+  const open = (d: Detail) => push({ tab, ym, year, q: view.q, detail: d, from: nameOf(detail) });
   const go: Go = {
     client: (name) => open({ kind: 'client', name }),
     item: (pick) => open({ kind: 'item', pick }),
     day: (day) => open({ kind: 'day', day }),
     bill: (v) => push({ ...view, bill: v.orderId }),
   };
-  const props = { data, s, go };
 
   return (
     <div
@@ -283,39 +273,64 @@ function Main({ onExit, onExpired, onWorksheet }: Mobile) {
             <span aria-hidden="true">‹</span> {view.from}{euro(view.from ?? '')} 돌아가기
           </button>
         ) : (
-          <Tabs tab={tab} onPick={(t) => push({ tab: t, ym })} />
+          <Tabs items={TABS} label="매출분석" tab={tab} onPick={(t) => push({ tab: t, ym, year })} />
         )}
         {detail?.kind !== 'day' && (
-          <div className="sa-month">
-            <button type="button" aria-label="이전 달" disabled={shown <= data.firstYm} onClick={() => goMonth(shiftYm(shown, -1))}>
-              <Chevron d="M15 5l-7 7 7 7" />
-            </button>
-            <span aria-live="polite">
-              <small>{shown.slice(0, 4)}년</small> <b>{monthName(shown)}</b>
-            </span>
-            <button type="button" aria-label="다음 달" disabled={shown >= nowYm} onClick={() => goMonth(shiftYm(shown, 1))}>
-              <Chevron d="M9 5l7 7-7 7" />
-            </button>
+          <div className="sa-when">
+            <Tabs items={MODES} label="보는 기간" tab={year ? '년도별' : '월별'} onPick={toMode} />
+            {year ? (
+              <div className="sa-month">
+                <button type="button" aria-label="이전 해" disabled={year <= firstYear} onClick={() => goYear(year - 1)}>
+                  <Chevron d="M15 5l-7 7 7 7" />
+                </button>
+                <span aria-live="polite">
+                  <b>{year}년</b>
+                </span>
+                <button type="button" aria-label="다음 해" disabled={year >= nowYear} onClick={() => goYear(year + 1)}>
+                  <Chevron d="M9 5l7 7-7 7" />
+                </button>
+              </div>
+            ) : (
+              <div className="sa-month">
+                <button type="button" aria-label="이전 달" disabled={shown <= base.firstYm} onClick={() => goMonth(shiftYm(shown, -1))}>
+                  <Chevron d="M15 5l-7 7 7 7" />
+                </button>
+                <span aria-live="polite">
+                  <small>{shown.slice(0, 4)}년</small> <b>{monthName(shown)}</b>
+                </span>
+                <button type="button" aria-label="다음 달" disabled={shown >= nowYm} onClick={() => goMonth(shiftYm(shown, 1))}>
+                  <Chevron d="M9 5l7 7-7 7" />
+                </button>
+              </div>
+            )}
           </div>
         )}
       </TopBar>
 
-      <div className={'sa-body' + (busy && shown !== data.ym ? ' busy' : '')} key={detail ? nameOf(detail) : tab}>
-        {detail?.kind === 'client' && <ClientDetail {...props} name={detail.name} />}
-        {detail?.kind === 'item' && <ItemDetail {...props} pick={detail.pick} />}
-        {detail?.kind === 'day' && <DayDetail {...props} day={detail.day} />}
-        {!detail && tab === '한눈에' && <Overview {...props} onMonth={goMonth} />}
-        {!detail && tab === '거래처' && <Clients {...props} />}
-        {!detail && tab === '품목' && <Items {...props} />}
-        {!detail && tab === '명세서' && <Invoices {...props} query={view.q ?? ''} setQuery={(q) => replace({ ...view, q })} />}
+      <div className={'sa-body' + (busy && src && (year ? year !== yearData?.year : shown !== data?.ym) ? ' busy' : '')} key={(year ? '해 ' : '달 ') + (detail ? nameOf(detail) : tab)}>
+        {!src && (failed ? <div className="sa-load">불러오지 못했어요. 아래 [지금 업데이트]를 눌러 주세요.</div> : <Skeleton label="매출 데이터를 모으는 중"><SkeletonBody /></Skeleton>)}
+        {year && yearData && y && (
+          <YearViews
+            data={yearData}
+            y={y}
+            go={go}
+            tab={tab}
+            name={detail?.kind === 'client' ? detail.name : undefined}
+            pick={detail?.kind === 'item' ? detail.pick : undefined}
+            onMonth={(m) => push({ ...at(`${yearData.year}-${String(m).padStart(2, '0')}`), q: undefined })}
+            query={view.q ?? ''}
+            setQuery={(q) => replace({ ...view, q })}
+          />
+        )}
+        {!year && data && s && <MonthViews data={data} s={s} go={go} view={view} onMonth={goMonth} setQuery={(q) => replace({ ...view, q })} />}
       </div>
 
       <div className="sa-foot">
         <p>
           이지폼 입력까지 끝낸 명세서만 세요. 매출은 부가세를 뺀 합계, 날짜는 이지폼 발행일이에요.
-          {s.future > 0 && ` 발행일이 오늘 뒤인 명세서 ${s.future}건은 그날이 되면 들어와요.`}
+          {future > 0 && ` 발행일이 오늘 뒤인 명세서 ${future}건은 그날이 되면 들어와요.`}
         </p>
-        <span role="status">{failed ? '새로 받지 못했어요' : `${data.updatedAt.slice(11, 16)}에 모음`}</span>
+        <span role="status">{failed ? '새로 받지 못했어요' : `${base.updatedAt.slice(11, 16)}에 모음`}</span>
         <button type="button" disabled={busy} onClick={() => load(true)}>
           {busy ? '모으는 중…' : '지금 업데이트'}
         </button>
@@ -335,6 +350,26 @@ function Main({ onExit, onExpired, onWorksheet }: Mobile) {
   );
 }
 
+/** 월별 화면 — 탭·상세 */
+function MonthViews({ data, s, go, view, onMonth, setQuery }: {
+  data: SalesMonth;
+  s: Split;
+  go: Go;
+  view: View;
+  onMonth: (ym: string) => void;
+  setQuery: (q: string) => void;
+}) {
+  const p = { data, s, go };
+  const d = view.detail;
+  if (d?.kind === 'client') return <ClientDetail {...p} name={d.name} />;
+  if (d?.kind === 'item') return <ItemDetail {...p} pick={d.pick} />;
+  if (d?.kind === 'day') return <DayDetail {...p} day={d.day} />;
+  if (view.tab === '거래처') return <Clients {...p} />;
+  if (view.tab === '품목') return <Items {...p} />;
+  if (view.tab === '명세서') return <Invoices {...p} query={view.q ?? ''} setQuery={setQuery} />;
+  return <Overview {...p} onMonth={onMonth} />;
+}
+
 /** 달 고르기 화살표 — 글자 ‹ › 는 글꼴마다 굵기·높이가 달라 선으로 그린다 */
 const Chevron = ({ d }: { d: string }) => (
   <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -343,13 +378,13 @@ const Chevron = ({ d }: { d: string }) => (
 );
 
 /** 위쪽 탭 — 고른 표시(흰 알약)가 앞 탭 자리에서 새 탭으로 스르륵 미끄러진다(사용자 2026-12-30) */
-function Tabs({ tab: shown, onPick }: { tab: View['tab']; onPick: (t: View['tab']) => void }) {
+function Tabs<T extends string>({ items, label, tab: shown, onPick }: { items: readonly T[]; label: string; tab: T; onPick: (t: T) => void }) {
   // 알약부터 움직이고 내용은 그다음에 그린다 — 느린 태블릿은 내용을 그리는 동안 멈춰 있다가 뚝 바뀌어 보인다
   const [tab, setTab] = useState(shown);
   useEffect(() => setTab(shown), [shown]);
   const wait = useRef(0);
   useEffect(() => () => window.clearTimeout(wait.current), []);
-  const pick = (t: View['tab']) => {
+  const pick = (t: T) => {
     if (t === tab) return;
     setTab(t);
     window.clearTimeout(wait.current);
@@ -371,8 +406,8 @@ function Tabs({ tab: shown, onPick }: { tab: View['tab']; onPick: (t: View['tab'
     if (from.w !== to.w) el.animate([{ width: `${from.w}px` }, { width: `${to.w}px` }], how);
   }, [tab]);
   return (
-    <div className="sa-tabs" role="tablist" aria-label="매출분석">
-      {TABS.map((t) => (
+    <div className="sa-tabs" role="tablist" aria-label={label}>
+      {items.map((t) => (
         <button key={t} type="button" role="tab" aria-selected={t === tab} onClick={() => pick(t)}>
           {t === tab && <i className="sa-pill" ref={pill} aria-hidden="true" />}
           {t}
@@ -387,6 +422,13 @@ function SalesSkeleton() {
   return (
     <Skeleton label="매출 데이터를 모으는 중">
       <div className="sa-top"><Bar w={340} h={50} r={30} /><Bar w={264} h={44} r={22} /></div>
+      <SkeletonBody />
+    </Skeleton>
+  );
+}
+function SkeletonBody() {
+  return (
+    <>
       <div className="sk-sa-title"><Bar w="60%" h={42} r={12} /></div>
       <section className="sa-tile sk-sa-figs">
         {[0, 1, 2, 3].map((i) => (
@@ -403,11 +445,10 @@ function SalesSkeleton() {
           <div className="sk-sa-list">{Array.from({ length: 9 }, (_, i) => <Bar key={i} w={`${92 - ((i * 23) % 45)}%`} h={16} />)}</div>
         </section>
       </div>
-    </Skeleton>
+    </>
   );
 }
 
-const monthName = (ym: string): string => `${Number(ym.slice(5))}월`;
 /** 비교 대상 이름 — 이번 달이면 같은 날까지, 지난 달이면 그 전달 전체. */
 const sameName = (s: Split): string => (s.isNow ? '지난달 이맘때' : '그 전달');
 
@@ -510,7 +551,7 @@ function Calendar({ data, s, onDay }: { data: SalesMonth; s: Split; onDay: (day:
                     title={`${label} 명세서 ${c.count}건, ${full(c.revenue)}`}
                     onClick={() => onDay(c.day)}
                   >
-                    {c.day}
+                    <span>{c.day}<small>{c.count}건</small></span>
                     <b>{won(c.revenue)}</b>
                   </button>
                 );
@@ -598,31 +639,7 @@ function Top({ title, rows, hasPrev, onPick }: {
   );
 }
 
-/** 마지막 글자의 받침 번호(없으면 0, 한글이 아니면 -1). */
-function batchim(name: string): number {
-  const c = name.charCodeAt(name.length - 1) - 0xac00;
-  return c >= 0 && c < 11172 ? c % 28 : -1;
-}
-const eul = (w: string): string => (batchim(w) === 0 ? '를' : '을');
-const gaJosa = (w: string): string => (batchim(w) === 0 ? '가' : '이');
-/** 한눈에'로', 프레임간판'으로', 12월 8일'로' */
-const euro = (w: string): string => ([0, 8].includes(batchim(w)) ? '로' : '으로');
-
 // ---------------- 공용 조각 ----------------
-function Figs({ rows, note }: { rows: [string, string][]; note?: string }) {
-  return (
-    <section className="sa-tile sa-figs">
-      {rows.map(([k, v]) => (
-        <div key={k}>
-          <span>{k}</span>
-          <b>{v}</b>
-        </div>
-      ))}
-      {note && <p>{note}</p>}
-    </section>
-  );
-}
-
 interface PairRow {
   k: string;
   x: number; // 이번 달
@@ -709,80 +726,6 @@ function Picked({ title, list, go, of, noClient, row, s, m, onClear, onOpen, ope
       <Bills list={list} go={go} of={of} noClient={noClient} />
     </section>
   );
-}
-
-/** 명세서 목록 — 줄을 누르면 발주관리 명세서 탭의 그 명세서 화면이 열린다. of 를 주면 그 품목 줄만 골라 금액을 보여준다. */
-function Bills({ list, go, of, noClient, cap = 10 }: {
-  list: SalesInvoice[];
-  go: Go;
-  of?: (l: SalesLine) => boolean;
-  noClient?: boolean;
-  cap?: number;
-}) {
-  const [all, setAll] = useKept('명세서 펼침', false);
-  const view = all ? list : list.slice(0, cap);
-  if (!list.length) return <p className="sa-sub">명세서가 없어요.</p>;
-  return (
-    <>
-      <div className="sa-scroll">
-        <table className="sa-bills">
-          <thead>
-            <tr>
-              <th>발행일</th>
-              {!noClient && <th className="l">거래처</th>}
-              <th className="l sa-wide sa-scol">현장명</th>
-              <th className="l">품목</th>
-              <th>{of ? '이 품목 금액' : '금액'}</th>
-              <th className="sa-wide">주문번호</th>
-            </tr>
-          </thead>
-          <tbody>
-            {view.map((v) => {
-              const lines = of ? v.lines.filter(of) : v.lines;
-              const name = lines[0] ? [lines[0].code, lines[0].item].filter(Boolean).join(' ') : '-';
-              return (
-                <tr
-                  key={v.orderId}
-                  tabIndex={0}
-                  onClick={() => go.bill(v)}
-                  onKeyDown={(e) => onEnter(e, () => go.bill(v))}
-                >
-                  <td>{md(v.date)}</td>
-                  {!noClient && (
-                    <td className="l">
-                      <span className="sa-name">{v.client}</span>
-                    </td>
-                  )}
-                  <td className="l sa-wide sa-scol">
-                    <span className="sa-site" title={v.site}>{v.site || '-'}</span>
-                  </td>
-                  <td className="l cut" title={name}>
-                    <span className="sa-site sa-narrow">{v.site}</span>
-                    {name}
-                    {lines.length > 1 && ` 외 ${lines.length - 1}줄`}
-                  </td>
-                  <td>{full(of ? lines.reduce((a, l) => a + l.amount, 0) : v.revenue)}</td>
-                  <td className="sa-wide sa-ono">{no(v.orderNumber)}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-      {view.length < list.length && (
-        <button type="button" className="sa-more" onClick={() => setAll(true)}>
-          나머지 {list.length - view.length}건 더 보기
-        </button>
-      )}
-    </>
-  );
-}
-
-function onEnter(e: KeyboardEvent, run: () => void) {
-  if (e.key === 'Enter' || e.key === ' ') {
-    e.preventDefault();
-    run();
-  }
 }
 
 // ---------------- 거래처 ----------------
@@ -941,17 +884,6 @@ function ClientDetail({ data, s, go, name }: { data: SalesMonth; s: Split; go: G
 }
 
 // ---------------- 품목 ----------------
-interface Pick {
-  group: string;
-  material?: string;
-  form?: string;
-}
-const MATERIAL_ORDER = ['갈바', '스텐', '골드스텐', '알미늄', '철판', '아크릴', '소재 미표기'];
-const pickName = (p: Pick): string => (p.form ? `${p.material ?? ''} ${p.form}`.trim() : p.group);
-const pickOf = (l: SalesLine): Pick => (l.material && l.form ? { group: l.group, material: l.material, form: l.form } : { group: l.group });
-const inPick = (l: SalesLine, p: Pick): boolean =>
-  l.group === p.group && (!p.material || l.material === p.material) && (!p.form || l.form === p.form);
-
 function Items({ data, s, go }: { data: SalesMonth; s: Split; go: Go }) {
   const m = monthName(data.ym);
   const total = sum(s.cur);
@@ -979,79 +911,9 @@ function Items({ data, s, go }: { data: SalesMonth; s: Split; go: Go }) {
             ))}
           </div>
         </section>
-        {best && <Matrix s={s} go={go} />}
+        {best && <Matrix list={s.cur} go={go} />}
       </div>
     </>
-  );
-}
-
-/** 잔넬 — 소재 × 잔넬형식 표. */
-function Matrix({ s, go }: { s: Split; go: Go }) {
-  const [at, setAt] = useState(['', '']); // 마우스를 올린 칸의 [소재, 형식] — 그 이름을 굵게
-  const cells = new Map(amountBy(s.cur, (l) => (l.form ? `${l.material}|${l.form}` : null)));
-  const forms = amountBy(s.cur, (l) => l.form);
-  const mats = amountBy(s.cur, (l) => l.material).sort((a, b) => MATERIAL_ORDER.indexOf(a[0]) - MATERIAL_ORDER.indexOf(b[0]));
-  const nCell = countBy(s.cur, (l) => (l.form ? `${l.material}|${l.form}` : null));
-  const nForm = countBy(s.cur, (l) => l.form ?? null);
-  const nMat = countBy(s.cur, (l) => l.material ?? null);
-  const max = Math.max(1, ...cells.values());
-  return (
-    <section className="sa-tile">
-      <h2>잔넬: 소재와 형식</h2>
-      <div className="sa-scroll">
-        <table className="sa-grid">
-          <thead>
-            <tr>
-              <th>잔넬형식</th>
-              {mats.map(([x]) => (
-                <th key={x} className={x === at[0] ? 'at' : ''}>{x}</th>
-              ))}
-              <th>합계</th>
-            </tr>
-          </thead>
-          <tbody>
-            {forms.map(([f, v]) => (
-              <tr key={f}>
-                <td className={f === at[1] ? 'at' : ''}>{f}</td>
-                {mats.map(([x]) => {
-                  const c = cells.get(`${x}|${f}`);
-                  return (
-                    <td key={x}>
-                      {c != null && (
-                        <button
-                          type="button"
-                          style={{ background: `rgba(0,146,151,${(0.07 + 0.38 * Math.max(0, c / max)).toFixed(2)})` }}
-                          onClick={() => go.item({ group: '잔넬', material: x, form: f })}
-                          onMouseEnter={() => setAt([x, f])}
-                          onMouseLeave={() => setAt(['', ''])}
-                          onFocus={() => setAt([x, f])}
-                          onBlur={() => setAt(['', ''])}
-                          aria-label={`${x} ${f} ${full(c)}, 명세서 ${nCell.get(`${x}|${f}`)}건`}
-                        >
-                          {won(c)}<Cnt n={nCell.get(`${x}|${f}`)} />
-                        </button>
-                      )}
-                    </td>
-                  );
-                })}
-                <td className="sum">
-                  <b>{won(v)}</b><Cnt n={nForm.get(f)} />
-                </td>
-              </tr>
-            ))}
-          </tbody>
-          <tfoot>
-            <tr>
-              <td>합계</td>
-              {mats.map(([x, v]) => (
-                <td key={x}>{won(v)}<Cnt n={nMat.get(x)} /></td>
-              ))}
-              <td>{won(forms.reduce((a, f) => a + f[1], 0))}<Cnt n={s.cur.filter((v) => v.lines.some((l) => l.form)).length} /></td>
-            </tr>
-          </tfoot>
-        </table>
-      </div>
-    </section>
   );
 }
 
@@ -1071,7 +933,6 @@ function ItemDetail({ data, s, go, pick }: { data: SalesMonth; s: Split; go: Go;
   const who: PairRow[] = [...new Set([...ma.keys(), ...mb.keys()])]
     .map((k) => ({ k, x: ma.get(k) || 0, y: mb.get(k) || 0, n: na.get(k) }))
     .sort((p, q) => q.x - p.x || q.y - p.y);
-  const written = amountBy(s.cur, (l) => (of(l) ? (/[^\d\-/\s]/.test(l.code) ? l.code : l.item || l.code) || '(빈 칸)' : null)).map((w) => w[0]);
   const rows: [string, string][] = [[`${m} 매출`, wonW(now)]];
   if (s.hasPrev) rows.push([sameName(s), wonW(before)]);
   if (total > 0 && now > 0) rows.push(['매출 비중', `${Math.round((now / total) * 100)}%`]);
@@ -1105,16 +966,10 @@ function ItemDetail({ data, s, go, pick }: { data: SalesMonth; s: Split; go: Go;
       </div>
       {pick.group === '잔넬' && !pick.form && ma.size > 0 && (
         <div className="sa-under">
-          <Matrix s={s} go={go} />
+          <Matrix list={s.cur} go={go} />
         </div>
       )}
-      {written.length > 0 && (
-        <p className="sa-pend">
-          <b>이렇게 적힌 것들을 묶었어요</b>
-          {written.slice(0, 14).join(', ')}
-          {written.length > 14 && ` 외 ${written.length - 14}가지`}
-        </p>
-      )}
+      <Written list={s.cur} of={of} />
     </>
   );
 }

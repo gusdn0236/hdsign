@@ -1,4 +1,4 @@
-import type { SalesInvoice, SalesLine, SalesMonth } from '../autoquote/annot/api';
+import type { SalesInvoice, SalesLine, SalesMonth, SalesYear } from '../autoquote/annot/api';
 
 // 매출분석 계산 — 화면과 떼어 둠(테스트용). 금액은 전부 원, 마이너스(취소·차감)는 그대로 뺀다.
 
@@ -48,6 +48,57 @@ export function forecast(ym: string, s: Split): number | null {
   for (let i = 1; i <= daysIn(ym); i++) if (isWeekday(ym, i)) i <= s.cut ? done++ : left++;
   return done >= 3 && left > 0 ? sum(s.cur) * (1 + left / done) : null;
 }
+
+export const monthOf = (d: string): number => Number(d.slice(5, 7));
+export interface YearSplit {
+  cur: SalesInvoice[]; // 고른 해(올해면 오늘까지)
+  prev: SalesInvoice[]; // 지난해 전부
+  first: number; // 이 해에 기록이 있는 첫 달
+  last: number; // 마지막 달(올해면 이번 달)
+  done: number; // 끝까지 지난 마지막 달 — 평균·가장 적은 달은 여기까지만 본다
+  prevFirst: number; // 지난해 기록이 시작된 달
+  from: string; // 지난해와 견줄 수 있는 기간(월-일)
+  to: string;
+  isNow: boolean;
+  future: number;
+}
+export function splitYear(d: SalesYear): YearSplit {
+  const mine = d.invoices.filter((v) => v.date.startsWith(`${d.year}-`));
+  const cur = mine.filter((v) => v.date <= d.today);
+  const prev = d.invoices.filter((v) => v.date.startsWith(`${d.year - 1}-`));
+  const isNow = d.today.startsWith(`${d.year}-`);
+  const last = isNow ? monthOf(d.today) : 12;
+  const beganIn = (y: number) => (d.firstYm.startsWith(`${y}-`) ? monthOf(d.firstYm) : 1);
+  return {
+    cur,
+    prev,
+    first: beganIn(d.year),
+    last,
+    done: isNow && dayOf(d.today) < daysIn(d.today.slice(0, 7)) ? last - 1 : last,
+    prevFirst: beganIn(d.year - 1),
+    from: d.firstYm.startsWith(`${d.year - 1}-`) && prev.length ? prev[0].date.slice(5) : '01-01',
+    to: isNow ? d.today.slice(5) : '12-31',
+    isNow,
+    future: mine.length - cur.length,
+  };
+}
+/** 지난해와 견준 차이 — 두 해 모두 기록이 있는 기간끼리만. 견줄 게 없으면 null. */
+export function yearDiff(y: YearSplit, cur: SalesInvoice[], prev: SalesInvoice[]): number | null {
+  const same = (v: SalesInvoice) => v.date.slice(5) >= y.from && v.date.slice(5) <= y.to;
+  return y.prev.some(same) ? sum(cur.filter(same)) - sum(prev.filter(same)) : null;
+}
+/** 1~12월 합계 */
+export function byMonth(a: SalesInvoice[]): number[] {
+  const m = new Array<number>(12).fill(0);
+  a.forEach((v) => (m[monthOf(v.date) - 1] += v.revenue));
+  return m;
+}
+/** 그 품목 줄만 남긴 명세서 — revenue 는 그 줄들의 합 */
+export const onlyLines = (a: SalesInvoice[], of: (l: SalesLine) => boolean): SalesInvoice[] =>
+  a.filter((v) => v.lines.some(of)).map((v) => {
+    const lines = v.lines.filter(of);
+    return { ...v, lines, revenue: lines.reduce((t, l) => t + l.amount, 0) };
+  });
 
 export interface DayCell {
   day: number;
@@ -109,7 +160,7 @@ const LEAD = [...'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ'];
 const VOWEL = 'ㅏ ㅐ ㅑ ㅒ ㅓ ㅔ ㅕ ㅖ ㅗ ㅗㅏ ㅗㅐ ㅗㅣ ㅛ ㅜ ㅜㅓ ㅜㅔ ㅜㅣ ㅠ ㅡ ㅡㅣ ㅣ'.split(' ');
 const TAIL = ' ㄱ ㄲ ㄱㅅ ㄴ ㄴㅈ ㄴㅎ ㄷ ㄹ ㄹㄱ ㄹㅁ ㄹㅂ ㄹㅅ ㄹㅌ ㄹㅍ ㄹㅎ ㅁ ㅂ ㅂㅅ ㅅ ㅆ ㅇ ㅈ ㅊ ㅋ ㅌ ㅍ ㅎ'.split(' ');
 /** 한글을 자판 치는 순서대로 푼다: '디자' → 'ㄷㅣㅈㅏ' */
-const keys = (t: string): string =>
+export const keys = (t: string): string =>
   t.normalize('NFC').toLowerCase().replace(/[가-힣]/g, (c) => {
     const n = c.charCodeAt(0) - 0xac00;
     return LEAD[Math.floor(n / 588)] + VOWEL[Math.floor(n / 28) % 21] + TAIL[n % 28];

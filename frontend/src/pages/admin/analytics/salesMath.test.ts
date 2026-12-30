@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { SalesInvoice, SalesMonth } from '../autoquote/annot/api';
-import { calendar, clientRows, countBy, eok, forecast, matches, reason, shiftYm, split, sum } from './salesMath';
+import type { SalesInvoice, SalesMonth, SalesYear } from '../autoquote/annot/api';
+import { byMonth, onlyLines, splitYear, yearDiff, calendar, clientRows, countBy, eok, forecast, matches, reason, shiftYm, split, sum } from './salesMath';
 
 const inv = (date: string, client: string, revenue: number): SalesInvoice => ({
   orderId: Number(date.replace(/-/g, '')), orderNumber: date, date, client, revenue, lines: [],
@@ -48,6 +48,27 @@ describe('매출분석 계산', () => {
     expect([...countBy(a, (l) => l.group)]).toEqual([['잔넬', 2], ['LED', 1]]);
   });
   it('해 넘어가는 달', () => expect([shiftYm('2027-01', -1), shiftYm('2026-12', 1)]).toEqual(['2026-12', '2027-01']));
+  const yr = (year: number, today: string, firstYm: string, invoices: SalesInvoice[]): SalesYear => ({
+    updatedAt: '', refreshMinutes: 30, year, today, firstYm, invoices, clients: [],
+  });
+  it('년도별 — 지난해와는 두 해 모두 기록이 있는 기간끼리만', () => {
+    const a = [inv('2026-11-10', '가', 100), inv('2026-12-20', '가', 70), inv('2027-01-05', '가', 900), inv('2027-11-09', '가', 5), inv('2027-11-15', '가', 130), inv('2027-12-31', '가', 40)];
+    const y = splitYear(yr(2027, '2027-12-10', '2026-11', a));
+    expect([y.first, y.last, y.done, y.prevFirst, y.from, y.to, y.future]).toEqual([1, 12, 11, 11, '11-10', '12-10', 1]);
+    expect(sum(y.cur)).toBe(1035);
+    expect(yearDiff(y, y.cur, y.prev)).toBe(30); // 11/10~12/10 끼리: 130 - 100
+    expect(byMonth(y.cur)).toEqual([900, 0, 0, 0, 0, 0, 0, 0, 0, 0, 135, 0]);
+  });
+  it('년도별 — 기록 첫 해는 비교 없음, 지난 해는 12월까지', () => {
+    const y = splitYear(yr(2026, '2027-03-01', '2026-11', [inv('2026-11-10', '가', 100)]));
+    expect([y.first, y.last, y.done, y.isNow, yearDiff(y, y.cur, y.prev)]).toEqual([11, 12, 12, false, null]);
+    expect(splitYear(yr(2027, '2027-02-28', '2026-11', [])).done).toBe(2); // 말일이면 그달도 끝난 것
+  });
+  it('품목 줄만 남기기', () => {
+    const line = (group: string, amount: number) => ({ group, amount }) as SalesInvoice['lines'][number];
+    const a = onlyLines([{ ...inv('2026-12-01', '가', 30), lines: [line('잔넬', 20), line('LED', 10)] }, inv('2026-12-02', '나', 5)], (l) => l.group === '잔넬');
+    expect(a.map((v) => [v.revenue, v.lines.length])).toEqual([[20, 1]]);
+  });
   it('변한 이유 — 건수 / 건당 금액', () => {
     const v = (n: number, each: number) => Array.from({ length: n }, () => inv('2026-12-01', '가', each));
     expect(reason(v(2, 100), v(6, 100), true)).toContain('건수가 줄어서');

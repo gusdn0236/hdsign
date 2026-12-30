@@ -611,6 +611,26 @@ export interface SalesMonth {
   clients: SalesClientPace[];
 }
 
+export interface SalesYear {
+  updatedAt: string;
+  refreshMinutes: number;
+  year: number; // 고른 해
+  today: string;
+  firstYm: string;
+  invoices: SalesInvoice[]; // 고른 해 + 지난해
+  clients: SalesClientPace[];
+}
+
+/** 매출분석 1년치. */
+export async function salesYear(token: string | null | undefined, year: number, refresh = false): Promise<SalesYear> {
+  const res = await fetch(`${BASE_URL}/api/admin/analytics/year${refresh ? '/refresh' : ''}?year=${year}`, {
+    method: refresh ? 'POST' : 'GET',
+    headers: authHeaders(token),
+  });
+  if (!res.ok) throw new Error(`매출분석 실패 (${res.status})`);
+  return res.json();
+}
+
 /** 매출분석 한 달치. refresh = 30분 주기를 기다리지 않고 지금 다시 모으기. */
 export async function salesMonth(
   token: string | null | undefined,
