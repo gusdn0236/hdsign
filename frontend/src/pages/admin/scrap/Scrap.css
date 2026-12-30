@@ -45,7 +45,7 @@
 }
 .scr-fold-tab {
   position: absolute;
-  top: 40%;
+  bottom: calc(50% + 14px);
   left: 100%;
   width: 24px;
   height: 64px;
@@ -226,8 +226,8 @@
 }
 .scr.is-closed {
   /* 접으면 왼쪽 가장자리에 작은 손잡이만 — 화면을 거의 안 가림 */
-  top: 40%;
-  bottom: auto;
+  top: auto;
+  bottom: calc(50% + 14px); /* 지시서 왼쪽 넘김 화살표(가운데 높이)를 가리지 않게 그 위로(사용자 2026-12-30) */
   width: var(--scrap-w, 34px);
   border: 1px solid #26364a;
   border-left: 0;

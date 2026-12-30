@@ -65,7 +65,7 @@ import {
 } from './data/easyformClient';
 import { copyText, isExpectedMiss, prepareFailReport } from '../../../utils/failReport';
 import { sanitizeHtml } from '../../../utils/sanitizeHtml';
-import { fetchQuoteImages, quoteAttachedText, requestQuote } from '../../../utils/quoteNotes.js';
+import { fetchQuoteImages, quoteAttachedText, quoteWriter, requestQuote } from '../../../utils/quoteNotes.js';
 import { FailCopyButton } from '../../../components/common/FailCopy';
 
 const FAIL_RE = /실패|못했어요|못 열었어요|오류|멈췄어요|안 됐어요/; // '못 찾았어요'=정상 결과(isExpectedMiss)
@@ -509,6 +509,7 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onQu
   // 사장님이 모바일·태블릿에서 지시서 위에 쓴 견적서(사용자 2026-12-29) — 지시서 바로 다음 장. 보기만 하고
   // 명세서의 참고사진(refPhotos)에는 섞지 않는다(고쳐 저장하면 늘 최신본이 보이게).
   const [quote, setQuote] = useState<{ images: string[]; by: string }>({ images: [], by: '' });
+  const [quoteTipOff, setQuoteTipOff] = useState(false); // '견적서가 들어있어요' 말풍선을 닫음(지시서마다 다시 뜬다)
   const quoteCountRef = useRef(0);
   const [view, setView] = useState(0); // 스테이지 표시: 0=작업지시서, 그 뒤로 견적서들 → 참고사진들.
   const slides = [...quote.images, ...refs];
@@ -3072,6 +3073,7 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onQu
   useEffect(() => {
     setQuoteAsk({ on: false, by: '' });
     showQuoteImages([], '');
+    setQuoteTipOff(false);
     if (!token || !quoteNo) return;
     let alive = true;
     const load = () =>
@@ -4527,7 +4529,7 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onQu
                 className="aq-navarrow left"
                 title="이전 사진"
                 onMouseDown={(e) => e.stopPropagation()}
-                onClick={() => setView((v) => (v + slides.length) % (slides.length + 1))}
+                onClick={() => { setQuoteTipOff(true); setView((v) => (v + slides.length) % (slides.length + 1)); }}
               >
                 ‹
               </button>
@@ -4536,13 +4538,24 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onQu
                 className="aq-navarrow right"
                 title="다음 사진"
                 onMouseDown={(e) => e.stopPropagation()}
-                onClick={() => setView((v) => (v + 1) % (slides.length + 1))}
+                onClick={() => { setQuoteTipOff(true); setView((v) => (v + 1) % (slides.length + 1)); }}
               >
                 ›
               </button>
+              {quote.images.length > 0 && view === 0 && !quoteTipOff && (
+                <button
+                  type="button"
+                  className="aq-quotetip"
+                  title="누르면 닫혀요"
+                  onMouseDown={(e) => e.stopPropagation()}
+                  onClick={() => setQuoteTipOff(true)}
+                >
+                  <b>{quoteWriter(quote.by)}의 견적서</b>가 들어있어요.<br />참고해보세요.
+                </button>
+              )}
               <div className="aq-navlabel" onMouseDown={(e) => e.stopPropagation()}>
                 {showQuote
-                  ? `사장님 견적${quote.images.length > 1 ? ` ${view}` : ''} (${view + 1}/${slides.length + 1})`
+                  ? `${quoteWriter(quote.by)} 견적${quote.images.length > 1 ? ` ${view}` : ''} (${view + 1}/${slides.length + 1})`
                   : showRef
                     ? `참고사진 ${refNo} (${view + 1}/${slides.length + 1})`
                     : `작업지시서 (1/${slides.length + 1})`}
@@ -4735,7 +4748,7 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onQu
                 style={{ ...(ocrCursor ? { cursor: ocrCursor } : {}), visibility: showRef || ledPlacing ? 'hidden' : 'visible' }}
               />
               {/* 참고사진 보기 — 지시서 박스 안에 겹쳐 표시(보기 전용, 말풍선 없음). */}
-              {showRef && refSrc && <img className="aq-refimg" src={refSrc} alt={showQuote ? '사장님 견적' : '참고사진'} draggable={false} />}
+              {showRef && refSrc && <img className="aq-refimg" src={refSrc} alt={showQuote ? `${quoteWriter(quote.by)} 견적` : '참고사진'} draggable={false} />}
               {/* 지시서 오버레이(마스크·리더선·핀·말풍선)는 참고사진 볼 땐 숨긴다. */}
               {!showRef && (
                 <>
@@ -5075,7 +5088,7 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onQu
           {quote.images.length > 0 && (
             <div className="aq-quotebar">
               <b>{quoteAttachedText(quote.by)}</b>
-              <button type="button" onClick={() => setView(showQuote ? 0 : 1)}>{showQuote ? '지시서 보기' : '견적 보기'}</button>
+              <button type="button" onClick={() => { setQuoteTipOff(true); setView(showQuote ? 0 : 1); }}>{showQuote ? '지시서 보기' : '견적 보기'}</button>
             </div>
           )}
           {/* 이지폼 → 홈페이지 버튼줄 — 헤더 한 줄에 다 넣으면 잘려서 계산기 아래 줄로(오른쪽 정렬). */}

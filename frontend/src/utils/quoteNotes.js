@@ -37,7 +37,8 @@ export async function fetchAskedNos() {
 export const toldAsks = new Set();
 
 /** 견적서는 김길수 사장님이 쓴다 — 다른 사람이 쓴 것만 이름으로. */
-export const quoteAttachedText = (by) => `${!by || by === '김길수' ? '사장님' : `${by}님`}이 견적을 올려놨어요`;
+export const quoteWriter = (by) => (!by || by === '김길수' ? '사장님' : `${by}님`);
+export const quoteAttachedText = (by) => `${quoteWriter(by)}이 견적을 올려놨어요`;
 
 /** 홈페이지에 볼 명세서가 있는지(이지폼에만 있는 연결 대기는 아님). */
 export const hasStatement = (note) => note.state === 'draft' || note.state === 'done';

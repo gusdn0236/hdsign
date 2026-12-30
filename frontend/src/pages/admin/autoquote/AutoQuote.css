@@ -86,6 +86,39 @@
 .aq-navarrow.right {
   right: 14px;
 }
+/* 오른쪽 화살표 위 말풍선 — 견적서가 있다고 알려준다. 누르거나 화살표로 넘기면 사라짐(사용자 2026-12-30) */
+.aq-quotetip {
+  position: absolute;
+  right: 14px;
+  bottom: calc(50% + 36px);
+  z-index: 12;
+  padding: 9px 13px;
+  border: 1px solid #b9d6dc;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
+  color: #334155;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.45;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.aq-quotetip b { color: #005f73; }
+.aq-quotetip:hover { background: #f3f9fa; }
+.aq-quotetip::after {
+  content: '';
+  position: absolute;
+  right: 17px;
+  bottom: -6px;
+  width: 10px;
+  height: 10px;
+  border: solid #b9d6dc;
+  border-width: 0 1px 1px 0;
+  background: inherit;
+  transform: rotate(45deg);
+}
 /* 현재 보는 사진 표시 — 하단중앙(상단은 툴바·OCR ✓✕ 와 겹치지 않게). */
 .aq-navlabel {
   position: absolute;

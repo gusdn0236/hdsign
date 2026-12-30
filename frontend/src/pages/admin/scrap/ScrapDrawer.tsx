@@ -315,7 +315,7 @@ export default function ScrapDrawer({ token }: { token: string | null | undefine
   return (
     <>
       {hidden && (
-        // 접힘+참고 창: 펼치기 손잡이는 원래 자리(화면 40% 높이 왼쪽 끝)에 작은 세로형으로 — 창 위에 살짝 겹쳐도 OK
+        // 접힘+참고 창: 펼치기 손잡이는 원래 자리(화면 가운데 조금 위 왼쪽 끝)에 작은 세로형으로 — 창 위에 살짝 겹쳐도 OK
         <aside className="scr is-closed is-mini">
           <button type="button" className="scr-open" onClick={() => toggleAnimated(true)} title="스크랩 펼치기">
             <span>»</span>
@@ -339,7 +339,7 @@ export default function ScrapDrawer({ token }: { token: string | null | undefine
         <div className="scr-head">
           <span className="scr-title">📌 스크랩 {items.length > 0 && <b>{items.length}</b>}</span>
         </div>
-        {/* 접기 — 접었을 때 여는 손잡이와 같은 높이(화면 40%)에, 서랍 오른쪽 가장자리 바깥으로 */}
+        {/* 접기 — 접었을 때 여는 손잡이와 같은 높이에, 서랍 오른쪽 가장자리 바깥으로 */}
         <button type="button" className="scr-fold-tab" onClick={() => toggleAnimated(false)} title="스크랩 접기">
           «
         </button>
