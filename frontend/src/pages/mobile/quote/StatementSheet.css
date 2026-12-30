@@ -34,6 +34,7 @@
 .stv-main { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
 .stv-ws { position: absolute; display: flex; box-sizing: border-box; background: #3f3f46; }
 .stv-stage { min-width: 0; cursor: grab; }
+.stv-ws-loading { color: #d4d4d8; }
 .stv-ws-error { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 10px; color: #f4f4f5; font-size: 14px; }
 .stv-ws-error p { margin: 0; }
 .stv-pages { flex: none; display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; }
@@ -83,8 +84,9 @@
 
 /* 폰을 세로로 볼 때 위 막대가 좁다 — 거래처명이 먼저 */
 @media (max-width: 480px) {
-    .is-stacked .stv-top { gap: 8px; }
+    .is-stacked .stv-top { gap: 6px; padding: 0 8px; }
+    .is-stacked .stv-btn { padding: 0 9px; }
     .is-stacked .stv-title span, .is-stacked .stv-long { display: none; }
     .is-stacked .stv-pages { gap: 4px; }
-    .is-stacked .stv-pages .stv-btn { width: 36px; }
+    .is-stacked .stv-pages .stv-btn { width: 32px; padding: 0; }
 }

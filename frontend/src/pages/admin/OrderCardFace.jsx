@@ -16,6 +16,13 @@ import {
 } from "./orderCardUtils.js";
 
 
+export const QuotePenIcon = () => (
+  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M3 13l.8-3.2L10.9 2.7l2.4 2.4-7.1 7.1z" />
+    <path d="M9.4 4.2l2.4 2.4" />
+  </svg>
+);
+
 export default function OrderCardFace({
   order,
   statementView = false, // 명세서 탭 모양(바탕색·완료 체크·상태 알약 늘 표시)
@@ -62,6 +69,13 @@ export default function OrderCardFace({
       }}
       {...rest}
     >
+      {/* 견적 이름표 — 지시서를 가리지 않게 카드 위 테두리에 걸친다(사용자 2026-12-30) */}
+      {statementView && quoteWritten && (
+        <span className={`oc2-quote-attached oc2-quote-attached--card${quoteAsk && stmtState === "done" ? " oc2-quote-attached--tight" : ""}`}>
+          <QuotePenIcon />
+          <span>{quoteAttachedText(quoteWritten.by)}</span>
+        </span>
+      )}
       {/* 카드 바탕색·완료 체크는 명세서 탭 모양에서만 */}
       {statementView && quoteAsk && (
         <span
@@ -189,7 +203,6 @@ export default function OrderCardFace({
             ) : null}
           </div>
         )}
-        {statementView && quoteWritten && <div className="oc2-quote-attached">{quoteAttachedText(quoteWritten.by)}</div>}
         {statementView && quoteAsk && <div className="oc2-quote-ask">{quoteAskText}</div>}
         <div className="oc2-meta">
           <span className="oc2-co">{order.clientCompanyName || "-"}</span>

@@ -11,7 +11,7 @@ import { ALL_WORKERS, DEPT_TABLETS, completedViaQr, isDeptTablet } from '../../d
 import { getStoredWorker, setStoredWorker } from '../../data/workerStorage.js';
 import { getAdminMode } from '../../data/adminWorkers.js';
 import { useAuth } from '../../context/AuthContext';
-import { deleteQuoteDrawing, deleteQuotePhoto, fetchQuoteNote, replaceQuotePhotos, requestQuote, saveQuoteDrawing } from '../../utils/quoteNotes.js';
+import { deleteQuoteDrawing, deleteQuotePhoto, fetchQuoteNote, replaceQuotePhotos, requestQuote, saveQuoteDrawing, hasStatement } from '../../utils/quoteNotes.js';
 import StatementMenu from './quote/StatementMenu.jsx';
 import StatementSheet from './quote/StatementSheet.jsx';
 import QuotePhotos from './quote/QuotePhotos.jsx';
@@ -287,7 +287,7 @@ export default function WorksheetViewer() {
     };
     const openStatement = () => withNote((n) => {
         setNote(n);
-        if (n.state === 'draft' || n.state === 'done') setAdminLayer('statement');
+        if (hasStatement(n) || n.images.length) setAdminLayer('statement');
         else setNoteToast({ text: '아직 홈페이지에 명세서가 없어요' });
     });
     const toggleQuoteRequest = () => withNote(async () => {
@@ -1694,6 +1694,8 @@ export default function WorksheetViewer() {
                 <StatementSheet
                     token={token}
                     orderId={note.orderId}
+                    hasStatement={hasStatement(note)}
+                    quoteImages={note.images}
                     pdfDoc={pdfDocRef.current}
                     company={detail?.companyName || orderNumber}
                     onClose={() => setAdminLayer(null)}

@@ -4,6 +4,7 @@ import { useBackClose } from '../../../hooks/useBackClose.js';
 import { useScreenOrientation } from '../../../utils/kioskFullscreen.js';
 import { getEstimate } from '../../admin/autoquote/annot/api';
 import { tap } from './tap.js';
+import { imageDoc } from './imageDoc.js';
 import WorksheetPane from './WorksheetPane.jsx';
 import './StatementSheet.css';
 
@@ -29,11 +30,14 @@ function statementRows(estimate) {
  * 홈페이지 명세서 보기 전용(사용자 2026-12-29) — 발주관리처럼 왼쪽에 지시서(크게), 오른쪽에 명세서.
  * 세로로 들고 있으면 화면을 옆으로 눕힌다. [세로로 보기]는 위 지시서·아래 명세서.
  * 지시서는 눕힌 상자 안이 아니라 화면에 바로 놓고 그림만 90도 돌린다 — 그래야 손가락 확대·이동 방향이 맞다.
+ * 견적서(손글씨·사진)가 있으면 지시서 자리에서 바꿔 본다. 명세서가 아직 없으면 견적서만 화면 가득(사용자 2026-12-30).
  */
-export default function StatementSheet({ token, orderId, company, pdfDoc, onClose, onExpired }) {
+export default function StatementSheet({ token, orderId, company, pdfDoc: worksheet, hasStatement, quoteImages, onClose, onExpired }) {
     const [doc, setDoc] = useState(null);
     const [error, setError] = useState('');
-    const [upright, setUpright] = useState(false); // 세로로 보기
+    const [upright, setUpright] = useState(null); // 세로로 보기 — 아직 안 골랐으면 null(알아서)
+    const [showQuote, setShowQuote] = useState(!hasStatement); // 지시서 자리에 견적서
+    const [quoteWide, setQuoteWide] = useState(false); // 견적서가 가로로 긴 종이
     const { landscape } = useScreenOrientation();
     const [box, setBox] = useState(() => ({ w: window.innerWidth, h: window.innerHeight }));
     const close = useBackClose(onClose);
@@ -44,7 +48,23 @@ export default function StatementSheet({ token, orderId, company, pdfDoc, onClos
         return () => window.removeEventListener('resize', on);
     }, []);
 
+    const quoteDoc = useMemo(() => (quoteImages.length ? imageDoc(quoteImages) : null), [quoteImages]);
+    const pdfDoc = showQuote && quoteDoc ? quoteDoc : worksheet;
+    const paneName = pdfDoc === quoteDoc ? '견적서' : '지시서';
+
+    // 견적서만 볼 때 — 가로로 긴 종이면 눕혀서 크게, 세로로 긴 종이면 그대로
     useEffect(() => {
+        if (hasStatement || !quoteDoc) return undefined;
+        let alive = true;
+        quoteDoc.getPage(1).then((p) => {
+            const v = p.getViewport({ scale: 1 });
+            if (alive) setQuoteWide(v.width > v.height);
+        }).catch(() => {}); // 실패 안내는 WorksheetPane 이 한다
+        return () => { alive = false; };
+    }, [hasStatement, quoteDoc]);
+
+    useEffect(() => {
+        if (!hasStatement) return undefined;
         let alive = true;
         getEstimate(token, orderId).then((d) => {
             if (!alive) return;
@@ -57,13 +77,14 @@ export default function StatementSheet({ token, orderId, company, pdfDoc, onClos
         });
         return () => { alive = false; };
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [token, orderId]);
+    }, [token, orderId, hasStatement]);
 
     const { rows, total } = useMemo(() => statementRows(doc?.estimate), [doc]);
     const linked = doc?.estimate?.linkedOrders?.length || 0;
     const isUpright = !landscape && box.h > box.w;
-    const turned = isUpright && !upright;
-    const stacked = isUpright && upright;
+    const standing = upright ?? (!hasStatement && !quoteWide);
+    const turned = isUpright && !standing;
+    const stacked = isUpright && standing;
     const [pageNo, setPageNo] = useState(1);
     const wide = turned ? box.h : box.w; // 보는 방향의 가로 길이
     const side = Math.round(wide - Math.max(320, wide * 0.4)); // 왼쪽 지시서 폭
@@ -71,7 +92,11 @@ export default function StatementSheet({ token, orderId, company, pdfDoc, onClos
     const compact = !!pdfDoc || stacked;
     let paneStyle;
     let mainStyle;
-    if (pdfDoc && stacked) {
+    if (!hasStatement) {
+        paneStyle = turned
+            ? { inset: `0 ${HEAD}px 0 0`, paddingTop: 'env(safe-area-inset-top)' }
+            : { inset: `calc(${HEAD}px + env(safe-area-inset-top)) 0 0 0` };
+    } else if (pdfDoc && stacked) {
         paneStyle = { top: `calc(${HEAD}px + env(safe-area-inset-top))`, left: 0, right: 0, height: tall };
         mainStyle = { marginTop: tall };
     } else if (pdfDoc && turned) {
@@ -89,20 +114,24 @@ export default function StatementSheet({ token, orderId, company, pdfDoc, onClos
                     <button type="button" className="stv-btn" {...tap(close)}>닫기</button>
                     <div className="stv-title">
                         <b>{company}</b>
+                        {!hasStatement && <span>견적서 · 명세서는 아직 없어요</span>}
                         {doc && <span>{doc.easyformUploadedAt ? '명세서 완료' : '임시저장'}{linked > 1 && ` · 지시서 ${linked}장 합친 명세서`}</span>}
                     </div>
+                    {quoteDoc && worksheet && (
+                        <button type="button" className="stv-btn" {...tap(() => { setShowQuote(!showQuote); setPageNo(1); })}>{showQuote ? '지시서' : '견적서'}<span className="stv-long"> 보기</span></button>
+                    )}
                     {pdfDoc?.numPages > 1 && (
                         <div className="stv-pages">
-                            <button type="button" className="stv-btn" aria-label="지시서 이전 쪽" disabled={pageNo <= 1} {...tap(() => setPageNo(pageNo - 1))}>‹</button>
+                            <button type="button" className="stv-btn" aria-label={`${paneName} 이전 쪽`} disabled={pageNo <= 1} {...tap(() => setPageNo(pageNo - 1))}>‹</button>
                             <span>{pageNo} / {pdfDoc.numPages}</span>
-                            <button type="button" className="stv-btn" aria-label="지시서 다음 쪽" disabled={pageNo >= pdfDoc.numPages} {...tap(() => setPageNo(pageNo + 1))}>›</button>
+                            <button type="button" className="stv-btn" aria-label={`${paneName} 다음 쪽`} disabled={pageNo >= pdfDoc.numPages} {...tap(() => setPageNo(pageNo + 1))}>›</button>
                         </div>
                     )}
                     {isUpright && (
-                        <button type="button" className="stv-btn" {...tap(() => setUpright(!upright))}>{upright ? '가로로' : '세로로'}<span className="stv-long"> 보기</span></button>
+                        <button type="button" className="stv-btn" {...tap(() => setUpright(!standing))}>{standing ? '가로로' : '세로로'}<span className="stv-long"> 보기</span></button>
                     )}
                 </header>
-                <div className="stv-main" style={mainStyle}>
+                {hasStatement && <div className="stv-main" style={mainStyle}>
                 <div className="stv-scroll">
                     {error ? (
                         <div className="stv-msg" role="alert"><p>{error}</p><FailCopyButton title="모바일 명세서 보기 실패" msg={error} /></div>
@@ -132,9 +161,9 @@ export default function StatementSheet({ token, orderId, company, pdfDoc, onClos
                 {doc && rows.length > 0 && (
                     <footer className="stv-foot"><span>{rows.length}줄</span><span>합계 <b>{total.toLocaleString()}원</b></span></footer>
                 )}
-                </div>
+                </div>}
             </div>
-            {pdfDoc && <div className="stv-ws" style={paneStyle}><WorksheetPane pdfDoc={pdfDoc} pageNo={pageNo} rot={turned ? 90 : 0} /></div>}
+            {pdfDoc && <div className="stv-ws" style={paneStyle}><WorksheetPane pdfDoc={pdfDoc} pageNo={pageNo} rot={turned ? 90 : 0} name={paneName} /></div>}
         </div>
     );
 }

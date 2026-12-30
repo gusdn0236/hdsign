@@ -27,11 +27,12 @@ export default function StatementMenu({ note, busy, dismissRef, onView, onReques
     }, [open, dismissRef]);
 
     const noStatement = !!note && (note.state === 'none' || note.state === 'pending');
+    const hasQuote = !!note?.images?.length;
     const asked = !!note?.quoteRequested;
     const items = [
         {
-            icon: 'view', label: '명세서 보기', run: onView, off: noStatement,
-            sub: noStatement ? (note.state === 'pending' ? '이지폼에만 있어요 (연결 대기)' : '아직 명세서가 없어요') : '',
+            icon: 'view', label: '명세서 보기', run: onView, off: noStatement && !hasQuote,
+            sub: noStatement && hasQuote ? '명세서는 아직 없고, 견적서를 볼 수 있어요' : noStatement ? (note.state === 'pending' ? '이지폼에만 있어요 (연결 대기)' : '아직 명세서가 없어요') : '',
         },
         {
             icon: 'ask', label: asked ? '견적 요청 취소' : note?.quoteWrittenAt ? '견적 다시 요청하기' : '견적 요청하기', run: onRequest,

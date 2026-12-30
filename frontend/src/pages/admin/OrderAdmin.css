@@ -3928,9 +3928,45 @@ html:has(.order-admin-page)::-webkit-scrollbar-thumb:hover {
   background: #dc2626;
   box-shadow: 0 0 0 2.5px #fff, 0 3px 8px rgba(220, 38, 38, 0.35);
 }
-/* '사장님이 견적을 첨부했어요' — 카드와 상세 창 공통 */
-.oc2-quote-attached { padding: 6px 10px; border-radius: 8px; background: #1d4ed8; color: #fff; font-size: 13px; font-weight: 700; text-align: center; word-break: keep-all; }
-.oc2-quote-attached--modal { margin-bottom: 12px; padding: 10px 14px; font-size: 15px; }
+/* '사장님이 견적을 올려놨어요' — 카드(위 테두리에 걸친 이름표)와 상세 창 공통 */
+.oc2-quote-attached {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #005f73;
+  font-weight: 700;
+  word-break: keep-all;
+}
+.oc2-quote-attached svg { width: 14px; height: 14px; flex: none; }
+.oc2-quote-attached--card {
+  position: absolute;
+  top: -12px;
+  left: 6px;
+  z-index: 5;
+  max-width: calc(100% - 30px); /* 오른쪽 위 완료 체크·느낌표 자리 */
+  height: 25px;
+  box-sizing: border-box;
+  padding: 0 9px 0 7px;
+  border: 1px solid #b9d6dc;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.1);
+  font-size: 11.5px;
+  letter-spacing: -0.01em;
+  pointer-events: none;
+  transition: transform 0.18s ease;
+}
+.oc2-quote-attached--card span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 느낌표와 완료 체크가 둘 다 있으면 자리가 좁다 — 아이콘을 빼고 글자를 살린다 */
+.oc2-quote-attached--tight { max-width: calc(100% - 58px); padding-left: 9px; }
+.oc2-quote-attached--tight svg { display: none; }
+.oc2-quote-attached--modal {
+  margin-bottom: 12px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: #eef6f7;
+  font-size: 14.5px;
+}
 /* 'ㅇㅇㅇ님이 견적을 요청했어요' */
 .oc2-quote-ask { font-size: 12.5px; font-weight: 700; color: #b91c1c; word-break: keep-all; }
 /* 작성완료 카드 — 초록 체크 바로 왼쪽에 나란히 */

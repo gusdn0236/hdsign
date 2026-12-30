@@ -11,7 +11,7 @@ import StatementSmartSearch from "./StatementSmartSearch.jsx";
 import { ScrapPin } from "./scrap/ScrapDrawer.tsx";
 import { homeScrap } from "./scrap/scrapStore.ts";
 import "./OrderAdmin.css";
-import OrderCardFace from "./OrderCardFace.jsx";
+import OrderCardFace, { QuotePenIcon } from "./OrderCardFace.jsx";
 import { fetchQuoteAsks, quoteAttachedText } from "../../utils/quoteNotes.js";
 import {
   stmtStateOf,
@@ -2810,6 +2810,7 @@ export default function OrderAdmin({ requestType = "ORDER" }) {
 
               {quoteMarks.written[selectedOrder.orderNumber] && (
                 <div className="oc2-quote-attached oc2-quote-attached--modal">
+                  <QuotePenIcon />
                   {quoteAttachedText(quoteMarks.written[selectedOrder.orderNumber].by)}
                 </div>
               )}
