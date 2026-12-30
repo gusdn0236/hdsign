@@ -9,7 +9,7 @@
   --faint: #94a3b8;
   --rule: #e2e8f0;
   --done: #16a34a;
-  --card-w: 240px;
+  --card-w: 310px;
   max-width: 1360px;
   margin: 0 auto;
 }
@@ -333,19 +333,17 @@
 }
 .wt-row:first-child { border-top: none; padding-top: 0; }
 
-/* 카드 — 발주관리 카드 그대로, 이 탭에서만 위아래 여백 줄임.
-   지시서 썸네일이 실제로는 가로형(약 720×560)인데 공용 프레임이 A4 세로(1:1.414)라
-   위아래가 비었다 → 가로형 비율로. */
-.wt-card.order-card.order-card--v2 { padding: 6px; }
-.wt-card .order-card-thumb-wrap .ws-thumb-frame { aspect-ratio: 5 / 4; }
-.wt-card .oc2-body {
-  padding: 8px 4px 2px;
-  gap: 4px;
-}
-.wt-card .oc2-title {
-  font-size: 14px;
-  -webkit-line-clamp: 1;
-}
+/* 왼쪽 지시서 — 그림(가로) + 거래처·배송방법 */
+.wt-card { display: flex; align-items: center; gap: 14px; width: 100%; padding: 0; border: 0; border-radius: 10px; background: none; font: inherit; color: #14202b; text-align: left; cursor: pointer; }
+.wt-card:focus-visible { outline: 2px solid #005f73; outline-offset: 4px; }
+.wt-card-img { flex: none; width: 160px; }
+.wt-card-img .ws-thumb-frame { aspect-ratio: 5 / 4; border-radius: 8px; box-shadow: none; border-color: #dde2e7; }
+.wt-card:hover .ws-thumb-frame { border-color: #005f73; }
+.wt-card-info { min-width: 0; display: flex; flex-direction: column; gap: 3px; font-size: 13.5px; }
+.wt-card-info b { font-size: 17px; letter-spacing: -0.02em; line-height: 1.3; word-break: keep-all; overflow-wrap: anywhere; }
+.wt-card-how { font-weight: 700; color: #005f73; }
+.wt-card-no, .wt-card-marks { font-size: 12px; color: #5f6b76; }
+.wt-card-marks em { margin-right: 6px; font-style: normal; font-weight: 700; color: #b3261e; }
 
 /* ── 부서 점 한 줄 ─────────────────────────────── */
 .wt-track {
@@ -466,15 +464,11 @@
 }
 
 /* 모든 부서 끝난 줄 — 카드만 살짝 초록 테두리 */
-.wt-row.is-all-done .wt-card.order-card.order-card--v2 {
-  border-color: #86efac;
-  box-shadow: 0 0 0 2px #dcfce7;
-}
+.wt-row.is-all-done .ws-thumb-frame { border-color: #86c9a0; box-shadow: 0 0 0 2px #cfead8; }
 
 /* ── 좁은 화면: 카드 위, 점 줄 아래 ─────────────── */
 @media (max-width: 760px) {
   .wt-row { grid-template-columns: 1fr; gap: 12px; }
-  .wt-card.order-card.order-card--v2 { max-width: 320px; }
   .wt-day { min-width: 0; font-size: 20px; }
 }
 

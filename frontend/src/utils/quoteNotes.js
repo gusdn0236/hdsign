@@ -71,14 +71,15 @@ export function replaceQuotePhotos(token, orderNumber, { files, by }) {
 export const deleteQuotePhoto = (token, orderNumber, url) =>
     call(token, `${at(orderNumber)}/photos?url=${encodeURIComponent(url)}`, { method: 'DELETE' });
 
-/** 카드 색·표시 — 발주관리 명세서 카드와 같은 뜻(초록=완료, 노랑=임시저장·연결 대기, 빨간 느낌표=견적요청). */
+/** 카드 색·맨 아랫줄 — 발주관리 명세서 카드와 같은 뜻(초록=완료, 노랑=임시저장·연결 대기, 빨강=견적요청). */
+const STATE_LABEL = { done: '명세서 완료', draft: '임시저장', pending: '이지폼 완료' };
 export function cardLook(card) {
-    if (!card) return { tone: 'none', done: false, alert: false, text: '' };
-    const done = card.state === 'done';
-    const asked = !!card.quoteRequested;
-    const tone = asked ? 'quote' : done ? 'done' : card.state === 'draft' || card.state === 'pending' ? 'draft' : 'none';
+    const state = card?.state;
+    const asked = !!card?.quoteRequested;
+    const tone = asked ? 'quote' : state === 'done' ? 'done' : state === 'draft' || state === 'pending' ? 'draft' : 'none';
     let text = '';
-    if (asked) text = card.quoteRequestedBy ? `${card.quoteRequestedBy}님이 견적을 요청했어요` : '견적을 요청했어요';
-    else if (card.quoteWrittenAt) text = quoteAttachedText(card.quoteWrittenBy);
-    return { tone, done, alert: asked, text };
+    if (asked) text = card.quoteRequestedBy ? `${card.quoteRequestedBy}님이 견적을 요청했어요` : '';
+    else if (card?.quoteWrittenAt) text = quoteAttachedText(card.quoteWrittenBy);
+    const label = STATE_LABEL[state] || '명세서 전';
+    return { tone, text, bar: !asked ? label : STATE_LABEL[state] ? `견적 요청 · ${label}` : '견적 요청됨' };
 }

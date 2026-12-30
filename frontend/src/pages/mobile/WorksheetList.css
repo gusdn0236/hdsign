@@ -94,10 +94,6 @@
     border-color: #2563eb !important;
     color: #fff !important;
 }
-.ws-fs-btn.is-on {
-    background: rgba(37, 99, 235, 0.9);
-    border-color: rgba(191, 219, 254, 0.4);
-}
 .ws-refresh-btn:active {
     background: rgba(255, 255, 255, 0.14);
 }
@@ -883,32 +879,22 @@
 .ws-admin-btn { background: #0f766e; border-color: #0f766e; } /* 크기·모양은 옆의 담당·푸시알림 칩(.ws-dept-chip-btn)과 같다 */
 .ws-admin-btn:active { background: #115e59; }
 
-/* 관리자모드 카드 — 색·표시는 발주관리 명세서 카드(OrderAdmin.css .oc2-st-*)와 같다 */
+/* 관리자모드 카드 — 색·표시는 발주관리 명세서 카드(OrderAdmin.css .oc--*)와 같다 */
 .ws-grid:has(.ws-stmt) { gap: 12px 10px; }
-.ws-stmt { position: relative; padding: 5px 5px 9px; border: 1px solid #e4e4e7; border-radius: 12px; background: #fff; }
-.ws-stmt--done { background: #e6f6ec; border-color: #b6e2c6; }
-.ws-stmt--draft { background: #fffbea; border-color: #f2e2b3; }
-.ws-stmt--quote { background: #fdeaea; border-color: #f2b8b8; }
-.ws-stmt-mark {
-    position: absolute;
-    top: -7px;
-    right: -5px;
-    z-index: 5;
-    display: grid;
-    place-items: center;
-    width: 26px;
-    height: 26px;
-    border-radius: 50%;
-    background: #16a34a;
-    color: #fff;
-    box-shadow: 0 0 0 2.5px #fff, 0 3px 8px rgba(0, 0, 0, 0.22);
-    pointer-events: none;
-}
-.ws-stmt-mark svg { width: 14px; height: 14px; }
-.ws-stmt-mark--alert { background: #dc2626; }
-.ws-stmt-mark--alert.is-beside { right: 25px; }
-.ws-stmt-text { font-size: 12px; font-weight: 700; line-height: 1.35; text-align: center; word-break: keep-all; color: #52525b; }
-.ws-stmt--quote .ws-stmt-text { color: #b91c1c; }
+/* 지시서 카드 A안(2026-12-30) — 발주관리 명세서 카드와 같은 색, 맨 아랫줄 = 상태 */
+.ws-stmt { gap: 0; border: 1px solid #dde2e7; border-radius: 12px; background: #fff; overflow: hidden; }
+.ws-stmt .ws-thumb-frame { aspect-ratio: 6 / 5; border: 0; border-bottom: 1px solid #dde2e7; border-radius: 0; box-shadow: none; }
+.ws-stmt .ws-thumb-meta { flex: 1; align-items: stretch; gap: 2px; padding: 9px 11px 10px; }
+.ws-stmt .ws-thumb-company { padding: 0; font-size: 16px; text-align: left; }
+.ws-stmt--done { background: #edf7f0; }
+.ws-stmt--draft { background: #fff9e6; }
+.ws-stmt--quote { background: #fdf1f0; }
+.ws-stmt-text { font-size: 12.5px; line-height: 1.35; word-break: keep-all; color: #004a5a; }
+.ws-stmt--quote .ws-stmt-text { color: #9c1c15; }
+.ws-stmt-bar { padding: 8px 11px; background: #eef1f4; color: #4a5663; font-size: 13px; font-weight: 700; }
+.ws-stmt--done .ws-stmt-bar { background: #cfead8; color: #135c30; }
+.ws-stmt--draft .ws-stmt-bar { background: #f9e7ae; color: #6b4700; }
+.ws-stmt--quote .ws-stmt-bar { background: #f8d3cf; color: #8d1811; }
 .ws-admin-note {
     display: flex;
     flex-wrap: wrap;

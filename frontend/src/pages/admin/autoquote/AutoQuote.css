@@ -39,6 +39,11 @@
   font-weight: 800;
   font-size: 15px;
 }
+.aq-due {
+  font-size: 13.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
 .aq-hint {
   color: #aeb6c2;
   font-size: 12px;

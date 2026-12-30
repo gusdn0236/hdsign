@@ -173,7 +173,7 @@ export default function WorksheetList() {
     const doneSentinelRef = useRef(null);
     const [loading, setLoading] = useState(() => !worksheetListSnapshot.items);
     const [refreshing, setRefreshing] = useState(false);
-    // 책상 태블릿용 전체화면(상태바·아래 버튼바 숨김) — 기기별 기억
+    // 전체화면 체크칸(상태바·아래 버튼바 숨김) — 지금 켜져 있는지 그대로 보여 준다
     // 태블릿은 기기 자동회전으로 가로/세로 — 화면은 실제 방향만 따라감(회전 버튼 없음, 2026-12-18 사용자)
     const { landscape, kioskOn: kioskFs } = useScreenOrientation();
     // 태블릿 앱 설치 — 브라우저 전체화면은 카메라·앨범 열 때마다 풀려서(크롬 규칙) 설치 앱(처음부터 전체화면)을 권함
@@ -595,20 +595,15 @@ export default function WorksheetList() {
                         </button>
                     )}
                     {canKioskFullscreen() && (
-                        <button
-                            type="button"
-                            className={`ws-refresh-btn ws-fs-btn${kioskFs ? ' is-on' : ''}`}
-                            onClick={() => setKioskFullscreen(!kioskFs)}
-                            aria-pressed={kioskFs}
-                            aria-label={kioskFs ? '전체화면 끄기' : '전체화면 켜기'}
-                        >
-                            <span className="ws-refresh-icon" aria-hidden="true">
-                                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                                    <path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10" />
-                                </svg>
-                            </span>
-                            <span>전체화면</span>
-                        </button>
+                        <label className="ws-mine-toggle ws-admin-check">
+                            <span className="ws-mine-text">전체화면</span>
+                            <input
+                                type="checkbox"
+                                className="ws-mine-checkbox"
+                                checked={kioskFs}
+                                onChange={(e) => setKioskFullscreen(e.target.checked)}
+                            />
+                        </label>
                     )}
                     {isAdminWorker(myWorker) && (
                         <label className="ws-mine-toggle ws-admin-check">
@@ -810,34 +805,20 @@ export default function WorksheetList() {
                         <div className="ws-grid">
                             {list.map((it) => {
                                 const completedByMe = isDoneFor(it.workerCompletions, myWorker);
-                                const look = adminMode ? cardLook(token ? cards[it.orderNumber] : null) : null;
+                                // 상태를 아직 못 불러왔으면 '명세서 전'이라고 잘못 말하지 않게 칸을 안 띄운다
+                                const look = adminMode && token && Object.keys(cards).length > 0 ? cardLook(cards[it.orderNumber]) : null;
                                 return (
                                     <Link
                                         key={it.orderNumber}
                                         to={`/m/worksheets/${encodeURIComponent(it.orderNumber)}`}
                                         state={{ siblings: siblingOrderNumbers }}
-                                        className={`ws-grid-card${look ? ` ws-stmt ws-stmt--${look.tone}` : ''}`}
+                                        className={`ws-grid-card${adminMode ? ` ws-stmt ws-stmt--${look?.tone || 'none'}` : ''}`}
                                         onPointerDown={() => {
                                             rememberWorksheetListView();
                                             preloadWorksheetViewerChunk(true);
                                         }}
                                         onClick={() => rememberWorksheetListView()}
                                     >
-                                        {look?.alert && (
-                                            <span className={`ws-stmt-mark ws-stmt-mark--alert${look.done ? ' is-beside' : ''}`} role="img" aria-label="견적 요청됨">
-                                                <svg viewBox="0 0 24 24" aria-hidden="true">
-                                                    <path d="M12 5v9" fill="none" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" />
-                                                    <circle cx="12" cy="19" r="1.9" fill="currentColor" />
-                                                </svg>
-                                            </span>
-                                        )}
-                                        {look?.done && (
-                                            <span className="ws-stmt-mark" role="img" aria-label="명세서 완료">
-                                                <svg viewBox="0 0 24 24" aria-hidden="true">
-                                                    <path d="M6 12.5l4 4 8-9" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
-                                                </svg>
-                                            </span>
-                                        )}
                                         <WorksheetThumbnail
                                             pdfUrl={it.worksheetPdfUrl}
                                             thumbnailUrl={it.worksheetThumbnailUrl}
@@ -857,6 +838,7 @@ export default function WorksheetList() {
                                                 </div>
                                             )}
                                         </div>
+                                        {look && <div className="ws-stmt-bar">{look.bar}</div>}
                                     </Link>
                                 );
                             })}
