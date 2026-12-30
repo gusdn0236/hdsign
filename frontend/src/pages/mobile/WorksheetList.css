@@ -920,3 +920,12 @@
     font-weight: 600;
     color: #3f3f46;
 }
+
+/* 구형 태블릿 스크롤 부담 줄이기(사용자 2026-12-30) — 카드마다 번지는 그림자·흑백 필터를 빼고
+   가벼운 반투명으로. 썸네일 CSS 는 PC 관리자 화면과 공용이라 이 목록 안에서만 덮어쓴다. */
+.ws-list-page .ws-thumb-frame { box-shadow: none; border-color: rgba(24, 24, 27, 0.14); }
+.ws-list-page .ws-thumb-frame.completed > .react-pdf__Document,
+.ws-list-page .ws-thumb-frame.completed > .ws-thumb-img { filter: none; opacity: 0.5; }
+.ws-list-page .ws-thumb-frame .ws-thumb-photos { box-shadow: none; }
+.ws-list-page .ws-thumb-frame .ws-thumb-ribbon { box-shadow: none; text-shadow: none; }
+.ws-list-page .ws-stmt-mark { box-shadow: 0 0 0 2.5px #fff; }
