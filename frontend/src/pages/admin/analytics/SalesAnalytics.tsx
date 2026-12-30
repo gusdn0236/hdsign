@@ -331,7 +331,18 @@ function Main({ onExit, onExpired, onWorksheet }: Mobile) {
 }
 
 /** 위쪽 탭 — 고른 표시(흰 알약)가 앞 탭 자리에서 새 탭으로 스르륵 미끄러진다(사용자 2026-12-30) */
-function Tabs({ tab, onPick }: { tab: View['tab']; onPick: (t: View['tab']) => void }) {
+function Tabs({ tab: shown, onPick }: { tab: View['tab']; onPick: (t: View['tab']) => void }) {
+  // 알약부터 움직이고 내용은 그다음에 그린다 — 느린 태블릿은 내용을 그리는 동안 멈춰 있다가 뚝 바뀌어 보인다
+  const [tab, setTab] = useState(shown);
+  useEffect(() => setTab(shown), [shown]);
+  const wait = useRef(0);
+  useEffect(() => () => window.clearTimeout(wait.current), []);
+  const pick = (t: View['tab']) => {
+    if (t === tab) return;
+    setTab(t);
+    window.clearTimeout(wait.current);
+    wait.current = window.setTimeout(() => t !== shown && onPick(t), 60);
+  };
   const pill = useRef<HTMLElement>(null);
   const last = useRef<{ x: number; w: number } | null>(null);
   useLayoutEffect(() => {
@@ -341,7 +352,7 @@ function Tabs({ tab, onPick }: { tab: View['tab']; onPick: (t: View['tab']) => v
     const from = last.current;
     const to = { x: btn.offsetLeft, w: btn.offsetWidth };
     last.current = to;
-    if (!from || from.x === to.x || !el.animate || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (!from || from.x === to.x || !el.animate) return; // 절전 모드 등 '애니메이션 줄이기'인 태블릿에서도 이 작은 움직임은 보여 준다(사용자 2026-12-30)
     const how = { duration: 300, easing: 'cubic-bezier(0.3, 0.7, 0.2, 1)' };
     // 이동과 폭을 따로 — 이동만 있는 쪽은 느린 태블릿에서도 끊기지 않는다
     el.animate([{ transform: `translateX(${from.x - to.x}px)` }, { transform: 'none' }], how);
@@ -350,7 +361,7 @@ function Tabs({ tab, onPick }: { tab: View['tab']; onPick: (t: View['tab']) => v
   return (
     <div className="sa-tabs" role="tablist" aria-label="매출분석">
       {TABS.map((t) => (
-        <button key={t} type="button" role="tab" aria-selected={t === tab} onClick={() => t !== tab && onPick(t)}>
+        <button key={t} type="button" role="tab" aria-selected={t === tab} onClick={() => pick(t)}>
           {t === tab && <i className="sa-pill" ref={pill} aria-hidden="true" />}
           {t}
         </button>
