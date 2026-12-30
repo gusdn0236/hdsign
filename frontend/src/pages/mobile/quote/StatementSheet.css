@@ -40,6 +40,14 @@
 .stv-pages { flex: none; display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; }
 .stv-pages .stv-btn { width: 40px; padding: 0; font-size: 20px; }
 .stv-btn:disabled { opacity: 0.4; }
+/* 태블릿 — 버튼을 아래 한 줄에(지시서 화면 .wsv-tablet .wsv-actionbar 와 같은 크기·색) */
+.stv-bar { flex: none; display: flex; align-items: center; gap: 8px; height: 72px; margin-top: auto; box-sizing: border-box; padding: 0 10px; background: #18181b; }
+.stv-bar .stv-btn { flex: 1 1 0; display: inline-flex; align-items: center; justify-content: center; height: 52px; border-radius: 12px; font-size: 16px; white-space: pre; }
+.stv-bar .stv-back { flex-grow: 0.85; gap: 8px; border-color: #52525b; background: #3f3f46; }
+.stv-bar .stv-back:active { background: #52525b; }
+.stv-bar .stv-back svg { width: 22px; height: 22px; }
+.stv-bar .stv-pages { color: #f4f4f5; font-size: 16px; }
+.stv-bar .stv-pages .stv-btn { flex: none; width: 56px; font-size: 22px; }
 .stv-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
 .stv-msg { display: grid; justify-items: center; gap: 12px; padding: 48px 16px; color: #52525b; font-size: 15px; }
 .stv-msg p { margin: 0; }

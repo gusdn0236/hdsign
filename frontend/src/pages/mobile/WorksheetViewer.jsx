@@ -1696,6 +1696,7 @@ export default function WorksheetViewer() {
                     orderId={note.orderId}
                     hasStatement={hasStatement(note)}
                     quoteImages={note.images}
+                    tablet={tabletOrient}
                     pdfDoc={pdfDocRef.current}
                     company={detail?.companyName || orderNumber}
                     onClose={() => setAdminLayer(null)}
