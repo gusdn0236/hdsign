@@ -13,7 +13,7 @@ const onScreen = (el) => {
 /** 늦게 온 그림만 부드럽게 — 금방 뜬 그림(저장돼 있던 것)은 그대로 둬서 번쩍이지 않게 */
 export function fadeInImage(img, since) {
     if (performance.now() - since < 150 || !usable(img) || !onScreen(img)) return;
-    img.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 250, easing: 'ease-out' });
+    img.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 400, easing: 'ease-out' });
 }
 
 /** 회색 틀이 걷힌 자리의 카드 — 지금 화면에 보이는 것만 살짝 떠오른다 */
@@ -21,8 +21,8 @@ export function revealCards(root, selector) {
     if (!root?.isConnected || root.querySelector('.sk') || !usable(root)) return;
     [...root.querySelectorAll(selector)].filter(onScreen).slice(0, MAX_CARDS).forEach((el, i) => {
         el.animate(
-            [{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }],
-            { duration: 260, delay: Math.min(i, 7) * 20, easing: 'ease-out', fill: 'backwards' },
+            [{ opacity: 0, transform: 'translateY(12px)' }, { opacity: 1, transform: 'none' }],
+            { duration: 450, delay: Math.min(i, 7) * 35, easing: 'ease-out', fill: 'backwards' },
         );
     });
 }

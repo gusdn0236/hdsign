@@ -21,6 +21,8 @@
   word-break: keep-all;
   -webkit-font-smoothing: antialiased;
 }
+/* 터치할 때 안드로이드가 칠하는 파란 빛 없애기(사용자 2026-12-30). 마우스 올림 표시도 터치에선 눌린 채 남아서 마우스 있는 기기만. */
+.sa-shell, .aq-modal-overlay { -webkit-tap-highlight-color: transparent; }
 .sa-shell *, .sa-shell { box-sizing: border-box; min-width: 0; }
 .sa-load { text-align: center; color: var(--sub); padding: 80px 0; }
 .sa-load button { display: block; margin: 16px auto 0; }
@@ -109,16 +111,16 @@
 .sa-main > .sa-top.stuck { --bar: #d3d4da; }
 .sa-top.stuck .sa-tabs { background: #c0c1c9; }
 .sa-main .sa-top.stuck .sa-tabs button[aria-selected='false'] { color: #45454a; }
-.sa-main .sa-top.stuck .sa-month button:hover:enabled { background: #c0c1c9; }
+@media (hover: hover) and (pointer: fine) { .sa-main .sa-top.stuck .sa-month button:hover:enabled { background: #c0c1c9; } }
 .sa-main .sa-back { min-height: 50px; padding: 0 24px 0 18px; border-radius: 30px; background: var(--ink); color: #fff; font-size: 17px; font-weight: 600; }
-.sa-main .sa-back:hover { background: #3a3a3d; }
+@media (hover: hover) and (pointer: fine) { .sa-main .sa-back:hover { background: #3a3a3d; } }
 .sa-back span { margin-right: 4px; font-size: 22px; line-height: 1; }
 .sa-tabs { display: flex; padding: 4px; border-radius: 30px; background: #e6e6ea; transition: background 0.35s ease; }
 .sa-main .sa-tabs button { min-height: 42px; padding: 0 22px; border-radius: 30px; font-size: 16px; font-weight: 600; color: var(--sub); transition: background 0.2s, color 0.2s; }
 .sa-main .sa-tabs button[aria-selected='true'] { background: #fff; color: var(--ink); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12); }
 .sa-month { display: flex; align-items: center; gap: 6px; font-size: 18px; font-weight: 600; }
 .sa-main .sa-month button { width: 44px; border-radius: 50%; font-size: 24px; line-height: 1; padding-bottom: 4px; }
-.sa-main .sa-month button:hover:enabled { background: #e6e6ea; }
+@media (hover: hover) and (pointer: fine) { .sa-main .sa-month button:hover:enabled { background: #e6e6ea; } }
 .sa-main .sa-month button:disabled { opacity: 0.25; cursor: default; }
 .sa-body { transition: opacity 0.2s; }
 .sa-body.busy { opacity: 0.4; }
@@ -149,7 +151,7 @@
 .sa-cal .h { padding-bottom: 4px; font-size: 14px; color: var(--sub); text-align: center; }
 .sa-main .sa-cal .d { display: flex; flex-direction: column; justify-content: space-between; min-height: 74px; padding: 9px 11px; border-radius: 14px; background: #f7f7f9; font-size: 14px; line-height: 1.2; color: var(--sub); text-align: left; }
 .sa-main .sa-cal button.d { color: var(--ink); }
-.sa-main .sa-cal button.d:hover { box-shadow: inset 0 0 0 2px var(--teal); }
+@media (hover: hover) and (pointer: fine) { .sa-main .sa-cal button.d:hover { box-shadow: inset 0 0 0 2px var(--teal); } }
 .sa-cal .d b { font-size: 16.5px; font-weight: 700; letter-spacing: -0.03em; white-space: nowrap; text-align: right; }
 .sa-cal .d.off { background: none; color: #a1a1a6; }
 .sa-main .sa-cal .d.today { box-shadow: inset 0 0 0 2px var(--ink); }
@@ -163,7 +165,7 @@
 .sa-main .sa-mon { flex: 1 1 26px; max-height: 46px; min-height: 26px; display: grid; grid-template-columns: 2.6em minmax(0, 1fr) 4.4em; gap: 10px; align-items: center; width: 100%; padding: 0; text-align: left; font-size: 15.5px; line-height: 1.2; }
 .sa-mon b { font-weight: 600; letter-spacing: -0.02em; text-align: right; white-space: nowrap; }
 .sa-mon.on > :first-child, .sa-mon.on b { font-weight: 700; }
-.sa-main .sa-mon:hover > :first-child { color: #00757a; }
+@media (hover: hover) and (pointer: fine) { .sa-main .sa-mon:hover > :first-child { color: #00757a; } }
 .sa-mon .t { position: relative; height: 10px; }
 .sa-mon .t i { position: absolute; inset: 0 auto 0 0; border-radius: 5px; background: #c7c7cc; }
 .sa-mon.on .t i { background: var(--teal); }
@@ -178,7 +180,7 @@
 .sa-tops .sa-tile { margin: 0; }
 .sa-main .sa-row { display: grid; grid-template-columns: minmax(0, 1fr) auto 5.6em; gap: 9px 12px; align-items: baseline; width: 100%; margin-top: 20px; padding: 0; text-align: left; }
 .sa-row strong { font-size: 18px; font-weight: 600; letter-spacing: -0.02em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sa-main .sa-row:hover strong, .sa-main .sa-bar:hover > :first-child { color: #00757a; }
+@media (hover: hover) and (pointer: fine) { .sa-main .sa-row:hover strong, .sa-main .sa-bar:hover > :first-child { color: #00757a; } }
 .sa-row b { font-size: 20px; font-weight: 700; letter-spacing: -0.02em; }
 .sa-row b:nth-last-child(2) { grid-column: 2 / -1; }
 .sa-row span { font-size: 15px; font-weight: 600; text-align: right; white-space: nowrap; }
@@ -188,7 +190,7 @@
 
 /* 글자 버튼 */
 .sa-main a.sa-lk, .sa-main button.sa-lk { color: #00757a; padding: 0; min-height: 34px; text-align: left; font-weight: 600; text-decoration: none; }
-.sa-main a.sa-lk:hover, .sa-main button.sa-lk:hover { text-decoration: underline; text-underline-offset: 3px; }
+@media (hover: hover) and (pointer: fine) { .sa-main a.sa-lk:hover, .sa-main button.sa-lk:hover { text-decoration: underline; text-underline-offset: 3px; } }
 
 /* 막대 줄 */
 .sa-main .sa-bar { display: grid; grid-template-columns: 8em minmax(0, 1fr) 4.4em 2.6em; gap: 10px; align-items: center; min-height: 42px; width: 100%; padding: 0; text-align: left; font-size: 16px; }
@@ -209,7 +211,8 @@ p + .sa-scroll { margin-top: 18px; }
 .sa-main tr[tabindex] { cursor: pointer; }
 .sa-main tr[tabindex] td:first-child { border-radius: 12px 0 0 12px; }
 .sa-main tr[tabindex] td:last-child { border-radius: 0 12px 12px 0; }
-.sa-main tr[tabindex]:hover, .sa-main tr.on { background: #f5f5f7; }
+.sa-main tr.on { background: #f5f5f7; }
+@media (hover: hover) and (pointer: fine) { .sa-main tr[tabindex]:hover { background: #f5f5f7; } }
 .sa-name { display: inline-block; max-width: 13em; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; font-weight: 600; }
 
 .sa-main .sa-bills td.cut { width: 100%; max-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -240,21 +243,21 @@ p + .sa-scroll { margin-top: 18px; }
 .sa-main .sa-pairs button { display: grid; grid-template-columns: 8.6em minmax(0, 1fr) 4.4em; gap: 12px; align-items: center; width: calc(100% + 24px); margin: 0 -12px; min-height: 46px; padding: 0 12px; border-radius: 12px; text-align: left; font-size: 16px; }
 .sa-pairs strong { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sa-pairs b { font-weight: 600; text-align: right; }
-.sa-main .sa-pairs button:hover { background: #f5f5f7; }
+@media (hover: hover) and (pointer: fine) { .sa-main .sa-pairs button:hover { background: #f5f5f7; } }
 /* 고른 막대와 걸러진 명세서는 같은 색 — 둘이 짝이라는 표시 */
 .sa-main .sa-pairs button[aria-pressed='true'] { background: #d5eeef; }
 .sa-pairs button[aria-pressed='true'] strong { font-weight: 700; color: #005f63; }
 .sa-picked.on { box-shadow: inset 0 0 0 2px var(--teal); }
 .sa-main .sa-picked.on tbody tr { background: #e9f6f6; }
-.sa-main .sa-picked.on tbody tr:hover { background: #d5eeef; }
+@media (hover: hover) and (pointer: fine) { .sa-main .sa-picked.on tbody tr:hover { background: #d5eeef; } }
 .sa-acts { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 18px; }
 .sa-main .sa-acts button { padding: 0 18px; border-radius: 24px; background: #f0f0f3; font-size: 15px; font-weight: 600; }
-.sa-main .sa-acts button:hover { background: #e6e6ea; }
+@media (hover: hover) and (pointer: fine) { .sa-main .sa-acts button:hover { background: #e6e6ea; } }
 .sa-pair { display: grid; gap: 3px; }
 .sa-pair i { height: 6px; border-radius: 3px; background: var(--teal); }
 .sa-pair i.p { background: var(--prev); }
 .sa-main .sa-more { width: 100%; margin-top: 22px; border-radius: 24px; background: #f0f0f3; font-weight: 600; }
-.sa-main .sa-more:hover { background: #e6e6ea; }
+@media (hover: hover) and (pointer: fine) { .sa-main .sa-more:hover { background: #e6e6ea; } }
 
 /* 소재 × 잔넬형식 */
 .sa-tile > h2 + * { margin-top: 20px; }
@@ -265,7 +268,7 @@ p + .sa-scroll { margin-top: 18px; }
 .sa-main .sa-grid .at { color: #005f63; -webkit-text-stroke: 0.7px currentColor; }
 .sa-main .sa-grid th:first-child, .sa-main .sa-grid td:first-child { padding-left: 0; font-weight: 600; }
 .sa-main .sa-grid td button { width: 100%; padding: 0 10px; text-align: right; border-radius: 10px; min-height: 44px; font-weight: 500; }
-.sa-main .sa-grid td button:hover { box-shadow: inset 0 0 0 2px var(--teal); }
+@media (hover: hover) and (pointer: fine) { .sa-main .sa-grid td button:hover { box-shadow: inset 0 0 0 2px var(--teal); } }
 .sa-main .sa-grid tbody tr:first-child td { padding-top: 12px; }
 .sa-main .sa-grid tfoot td { padding: 16px 13px 0; font-weight: 600; color: var(--sub); }
 .sa-main .sa-grid td.sum { padding-right: 13px; }
