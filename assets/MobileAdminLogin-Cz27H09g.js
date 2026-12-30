@@ -1,1 +1,0 @@
-import{f as t,j as s}from"./index-CeYZt_EV.js";import i from"./AdminLogin-CLrnoXI2.js";import"./auth-BlBzb2lq.js";const n="/m/worksheets";function m(){const o=t().state?.to||n;return s.jsx(i,{to:o,back:o,backLabel:"← 로그인하지 않고 돌아가기"})}export{m as default};
