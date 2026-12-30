@@ -37,25 +37,6 @@ export function formatDueDate(dueDate, deliveryMethod) {
   return delivery ? `${base} ${delivery}` : base;
 }
 
-/** 카드 납기 — { date: "12/30 수", delivery: "우리가 납" }. 배송방법은 따로 연하게 보여 준다. */
-export function dueParts(dueDate, deliveryMethod) {
-  const [y, m, d] = String(dueDate || "").split("T")[0].split("-").map(Number);
-  const dt = y && m && d ? new Date(y, m - 1, d) : null;
-  return {
-    date: dt && !Number.isNaN(dt.getTime()) ? `${m}/${d} ${WEEKDAY_KO[dt.getDay()]}` : "납기 미정",
-    delivery: DELIVERY_SHORT_LABELS[deliveryMethod] || "",
-  };
-}
-
-/** 오늘·내일만 — 'n일 지남'은 안 보여 준다(사용자 2026-12-30). 지난 건은 [지연]·[완료 검토]에서 본다. */
-export function getSoonBadge(dateStr) {
-  const badge = getDueBadge(dateStr);
-  return badge?.kind === "overdue" ? null : badge;
-}
-
-/** 주문-261230-07 → 261230-07 */
-export const shortOrderNo = (no) => String(no || "").replace(/^(주문|견적)-/, "");
-
 // 바이트 → 사람이 읽는 용량. 발주관리/카드에 작게 표시해 비정상 대용량 업로드(예: 압축 안 된
 // 사진으로 수백 MB → 백엔드 OOM)를 한눈에 식별하고 업로드 실패 원인을 빨리 찾기 위함.
 export function formatFileSize(bytes) {

@@ -805,20 +805,34 @@ export default function WorksheetList() {
                         <div className="ws-grid">
                             {list.map((it) => {
                                 const completedByMe = isDoneFor(it.workerCompletions, myWorker);
-                                // 상태를 아직 못 불러왔으면 '명세서 전'이라고 잘못 말하지 않게 칸을 안 띄운다
-                                const look = adminMode && token && Object.keys(cards).length > 0 ? cardLook(cards[it.orderNumber]) : null;
+                                const look = adminMode ? cardLook(token ? cards[it.orderNumber] : null) : null;
                                 return (
                                     <Link
                                         key={it.orderNumber}
                                         to={`/m/worksheets/${encodeURIComponent(it.orderNumber)}`}
                                         state={{ siblings: siblingOrderNumbers }}
-                                        className={`ws-grid-card${adminMode ? ` ws-stmt ws-stmt--${look?.tone || 'none'}` : ''}`}
+                                        className={`ws-grid-card${look ? ` ws-stmt ws-stmt--${look.tone}` : ''}`}
                                         onPointerDown={() => {
                                             rememberWorksheetListView();
                                             preloadWorksheetViewerChunk(true);
                                         }}
                                         onClick={() => rememberWorksheetListView()}
                                     >
+                                        {look?.alert && (
+                                            <span className={`ws-stmt-mark ws-stmt-mark--alert${look.done ? ' is-beside' : ''}`} role="img" aria-label="견적 요청됨">
+                                                <svg viewBox="0 0 24 24" aria-hidden="true">
+                                                    <path d="M12 5v9" fill="none" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" />
+                                                    <circle cx="12" cy="19" r="1.9" fill="currentColor" />
+                                                </svg>
+                                            </span>
+                                        )}
+                                        {look?.done && (
+                                            <span className="ws-stmt-mark" role="img" aria-label="명세서 완료">
+                                                <svg viewBox="0 0 24 24" aria-hidden="true">
+                                                    <path d="M6 12.5l4 4 8-9" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+                                                </svg>
+                                            </span>
+                                        )}
                                         <WorksheetThumbnail
                                             pdfUrl={it.worksheetPdfUrl}
                                             thumbnailUrl={it.worksheetThumbnailUrl}
@@ -838,7 +852,6 @@ export default function WorksheetList() {
                                                 </div>
                                             )}
                                         </div>
-                                        {look && <div className="ws-stmt-bar">{look.bar}</div>}
                                     </Link>
                                 );
                             })}

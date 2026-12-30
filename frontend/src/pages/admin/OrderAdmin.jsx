@@ -19,7 +19,6 @@ import {
   WEEKDAY_KO,
   WORKSHEET_SIZE_WARN_BYTES,
   getDueBadge,
-  getSoonBadge,
 } from "./orderCardUtils.js";
 import { probeEasyformAgent } from "./autoquote/data/easyformClient";
 
@@ -934,7 +933,7 @@ export default function OrderAdmin({ requestType = "ORDER" }) {
       .map(([key, list]) => ({
         key,
         dateLabel: formatGroupDateLabel(key),
-        badge: isTrashView || key === "none" ? null : getSoonBadge(key),
+        badge: isTrashView || key === "none" ? null : getDueBadge(key),
         list,
       }));
   }, [isAllView, calendarOrdersBase, calendarDateOf, isTrashView]);
@@ -1052,9 +1051,9 @@ export default function OrderAdmin({ requestType = "ORDER" }) {
       else groups.push({ key, list: [o] });
     });
     return groups.map((g) => {
-      const badge = g.key === "none" ? null : getSoonBadge(g.key);
+      const badge = g.key === "none" ? null : getDueBadge(g.key);
       // 명세서 탭엔 끝난 지시서도 섞여 있어 'n일 지남'은 안 띄움 — 오늘·내일만
-      return { ...g, dateLabel: formatGroupDateLabel(g.key), badge };
+      return { ...g, dateLabel: formatGroupDateLabel(g.key), badge: badge && badge.kind !== "overdue" ? badge : null };
     });
   }, [stmtOrder, stmtResult, stmtSort, statementOrders]);
 
@@ -1845,7 +1844,7 @@ export default function OrderAdmin({ requestType = "ORDER" }) {
 
   // 주문 카드 1건 렌더 — 카드 뷰와 달력 뷰(선택 일자 카드 영역) 양쪽에서 동일한 마크업 재사용.
   // 클로저로 활성 필터/선택모드/로딩 플래그/핸들러를 모두 캡처하므로 인자는 order 하나면 충분.
-  const renderOrderCard = (order, _index, _list, pin = null) => {
+  const renderOrderCard = (order) => {
     const isTrash = activeFilter === "TRASH";
     const nextStatus = getNextStatus(order.status);
     const updating = statusUpdatingId === order.id;
@@ -1866,63 +1865,17 @@ export default function OrderAdmin({ requestType = "ORDER" }) {
       if (selecting) toggleBulkSelected(order.id);
       else setSelectedOrderId(order.id);
     };
+    // 명세서 상태 — 썸네일 아래 알약 1개로 표시(예전 초록/주황 테두리 빛 대체).
+    // 명세서 탭은 모든 카드에 표시(아직 안 한 것도 '명세서 전'), 다른 탭은 작성된 것만.
     const stmtState = stmtStateOf(order, { editingHolder, efPending: isEfPending(order) });
-    // 명세서 탭 = 그림에 마우스를 올리면 아이콘만, 다른 탭 = 카드 맨 아랫줄에 글자까지
-    const fileTools = fsReady && !selecting && (
-      <>
-        <button
-          type="button"
-          className="oc-tool"
-          onClick={(e) => handleOpenFs(e, order)}
-          disabled={openingFs}
-          title="FlexiSIGN 에서 열기 (현장 에이전트)"
-          aria-label="FlexiSIGN 에서 열기"
-        >
-          {openingFs ? (
-            <span className="oc-spin" aria-hidden="true" />
-          ) : (
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <rect x="3" y="4" width="18" height="12" rx="2" />
-              <path d="M8 20h8M12 16v4" />
-            </svg>
-          )}
-          {!isStatementView && <span>FS</span>}
-        </button>
-        <button
-          type="button"
-          className="oc-tool"
-          onClick={(e) => handleOpenFolder(e, order)}
-          disabled={openingFolder}
-          title="거래처/지시서 폴더 열기"
-          aria-label="폴더 열기"
-        >
-          {openingFolder ? (
-            <span className="oc-spin" aria-hidden="true" />
-          ) : (
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
-            </svg>
-          )}
-          {!isStatementView && <span>폴더</span>}
-        </button>
-        <KakaoShareButton
-          className="oc-tool"
-          label="공유"
-          iconOnly={isStatementView}
-          getSource={() => ({ type: "pdf", url: order.worksheetPdfUrl })}
-          fileName={() => safeFileName(`${order.title || order.orderNumber || "지시서"}_지시서`, "jpg")}
-        />
-      </>
-    );
+    // 명세서 탭은 [명세서] 주 버튼이 있어 FS·폴더·공유를 아이콘만, 다른 탭은 글자까지.
+    const iconTools = isStatementView;
     return (
       <OrderCardFace
         key={order.id}
         data-order-company={order.clientCompanyName || ""}
         order={order}
         statementView={isStatementView}
-        onStatement={selecting ? null : () => (stmtState === "pending" ? openEfLink(order) : openEstimate(order))}
-        dayGrouped={!isStatementView && !isTrash}
-        tools={isStatementView && !selecting && (fileTools || pin) ? <>{fileTools}{pin}</> : null}
         editingHolder={editingHolder}
         efPending={stmtState === "pending"}
         quoteAsk={quoteMarks.asked[order.orderNumber] || null}
@@ -1932,12 +1885,12 @@ export default function OrderAdmin({ requestType = "ORDER" }) {
         isOrderPage={isOrderPage}
         className={checked ? "order-card--checked" : ""}
         onClick={openCard}
-        marks={
+        topLeft={
           <>
               {!selecting && order.linkedOrderIds?.length > 1 && (
               <button
                 type="button"
-                className={"oc-mark oc-mark--link" + (linkFilter && linkFilter.includes(order.id) ? " on" : "")}
+                className={"oc2-chip oc2-chip--link" + (linkFilter && linkFilter.includes(order.id) ? " on" : "")}
                 title={
                   linkFilter && linkFilter.includes(order.id)
                     ? "누르면 전체 보기로 돌아가요"
@@ -1973,13 +1926,104 @@ export default function OrderAdmin({ requestType = "ORDER" }) {
           ) : null
         }
       >
-          {!selecting && (
-          <div className="oc-foot" onClick={(e) => e.stopPropagation()}>
-            {!isStatementView && fileTools && <div className="oc-toolrow">{fileTools}</div>}
+          {!selecting && isStatementView && stmtState === "pending" && (
+            <div className="oc2-actions" onClick={(e) => e.stopPropagation()}>
+              <div className="oc2-tools oc2-tools--labeled">
+                <button
+                  type="button"
+                  className="oc2-primary action-eflink"
+                  onClick={() => openEfLink(order)}
+                  title="이지폼에 작성은 완료됐어요. 홈페이지에 연결만 하면 돼요"
+                >
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1" />
+                    <path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" />
+                  </svg>
+                  <span>연결하기</span>
+                </button>
+              </div>
+            </div>
+          )}
+          {!selecting && !(isStatementView && stmtState === "pending") && (
+          <div className="oc2-actions" onClick={(e) => e.stopPropagation()}>
+            {(fsReady || isStatementView) && (
+            <div className={`oc2-tools${iconTools ? "" : " oc2-tools--labeled"}`}>
+            {fsReady && (
+              <button
+                type="button"
+                className="oc2-ib action-fs"
+                onClick={(e) => handleOpenFs(e, order)}
+                disabled={openingFs}
+                title="FlexiSIGN 에서 열기 (현장 에이전트)"
+                aria-label="FlexiSIGN 에서 열기"
+              >
+                {openingFs ? (
+                  <span className="oc2-spin" aria-hidden="true" />
+                ) : (
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <rect x="3" y="4" width="18" height="12" rx="2" />
+                    <path d="M8 20h8M12 16v4" />
+                  </svg>
+                )}
+                {!iconTools && <span>FS</span>}
+              </button>
+            )}
+            {fsReady && (
+              <button
+                type="button"
+                className="oc2-ib action-folder"
+                onClick={(e) => handleOpenFolder(e, order)}
+                disabled={openingFolder}
+                title="거래처/지시서 폴더 열기"
+                aria-label="폴더 열기"
+              >
+                {openingFolder ? (
+                  <span className="oc2-spin" aria-hidden="true" />
+                ) : (
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+                  </svg>
+                )}
+                {!iconTools && <span>폴더</span>}
+              </button>
+            )}
+            {fsReady && (
+              <KakaoShareButton
+                className="oc2-ib oc2-share"
+                label="공유"
+                iconOnly={iconTools}
+                getSource={() => ({ type: "pdf", url: order.worksheetPdfUrl })}
+                fileName={() => safeFileName(`${order.title || order.orderNumber || "지시서"}_지시서`, "jpg")}
+              />
+            )}
+            {/* 명세서작성은 '명세서 탭'에서만 — 작업중·작업완료 탭 카드에는 버튼을 두지 않는다.
+                ("ㅇㅇㅇ님 작성중" 잠금 흐름도 명세서 탭으로 분리하기 위함.) */}
+            {isStatementView && (
+              <button
+                type="button"
+                className={`oc2-primary action-estimate${order.hasEstimate ? " is-edit" : ""}`}
+                onClick={() => openEstimate(order)}
+                title={order.hasEstimate ? "명세서 수정 (작성됨)" : "명세서작성"}
+              >
+                {order.hasEstimate ? (
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M4 20h4L19 9l-4-4L4 16z" />
+                  </svg>
+                ) : (
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+                    <path d="M14 3v5h5M9 13h6M9 17h4" />
+                  </svg>
+                )}
+                <span>{order.hasEstimate ? "명세서 수정" : "명세서 작성"}</span>
+              </button>
+            )}
+            </div>
+            )}
             {/* 작업완료(휴지통) 카드는 복원/영구삭제를 카드에 안 띄운다 — 카드 클릭 시 상세모달에서 처리.
                 카드엔 작업중 탭과 똑같이 도구 4개만 노출. */}
-            {!isTrash && stmtState !== "pending" && (
-              <div className="oc-statusrow">
+            {!isTrash && (
+              <div className="oc2-statusrow">
                 {/* 새 워크플로우: 작업완료 / 다음 단계 버튼 제거. IN_PROGRESS 카드는 납기가 지나면
                     자동으로 [완료 검토] 버튼만 노출. RECEIVED 는 지시서 자동작성(파일 있는 ORDER) 또는
                     수동 [다음 단계] (QUOTE/QR-only) 만 유지. COMPLETED 는 검토 누락분 휴지통으로. */}
@@ -2029,14 +2073,16 @@ export default function OrderAdmin({ requestType = "ORDER" }) {
     if (!stmtResult) {
       return (
         <div key={o.id} className="stmt-pin-wrap">
-          {renderOrderCard(o, 0, null, o.hasEstimate ? <ScrapPin item={homeScrap(o)} /> : null)}
+          {renderOrderCard(o)}
+          {o.hasEstimate && <ScrapPin item={homeScrap(o)} />}
         </div>
       );
     }
     const hits = stmtResult.matches[String(o.id)] || [];
     return (
       <div key={o.id} className="stmt-hit-wrap stmt-pin-wrap">
-        {renderOrderCard(o, 0, null, o.hasEstimate ? <ScrapPin item={homeScrap(o, hits)} /> : null)}
+        {renderOrderCard(o)}
+        {o.hasEstimate && <ScrapPin item={homeScrap(o, hits)} />}
         {hits.length > 0 && (
           <ul className="stmt-hit-rows" title="검색에 걸린 명세서 행">
             {hits.slice(0, 3).map((h, k) => (
@@ -2582,7 +2628,7 @@ export default function OrderAdmin({ requestType = "ORDER" }) {
                 <h3 className="calendar-selected-head">
                   {(() => {
                     // 작업완료 탭은 과거 처리일이라 dueBadge 무의미 — 배지 생략.
-                    const badge = isTrashView ? null : getSoonBadge(selectedCalendarDate);
+                    const badge = isTrashView ? null : getDueBadge(selectedCalendarDate);
                     return (
                       <>
                         {badge && (

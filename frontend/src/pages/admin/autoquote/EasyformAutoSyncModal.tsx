@@ -742,7 +742,6 @@ export default function EasyformAutoSyncModal({ ev, token, more, onClose: drop }
         key={o.id}
         order={o}
         statementView
-        bigNo
         isTrash={!!o.deletedAt}
         aria-pressed={on}
         className={`${on ? 'efas-card-on' : ''}${from && !on ? ' efas-card-cut' : ''}`}

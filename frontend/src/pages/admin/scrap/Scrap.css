@@ -492,9 +492,16 @@
   color: #fff;
 }
 
-/* 명세서 탭 카드 📌 자리는 OrderAdmin.css .oc-tools */
-.stmt-pin-wrap { display: flex; flex-direction: column; min-width: 0; }
-.stmt-pin-wrap > .order-card { flex: 1; }
+/* 명세서 탭 카드에 붙는 📌 */
+.stmt-pin-wrap {
+  position: relative;
+}
+.stmt-pin-wrap > .scr-pin {
+  position: absolute;
+  right: 10px;
+  top: 44px;
+  z-index: 3;
+}
 
 /* ── 새 단가찾아보기 ── */
 .pf {

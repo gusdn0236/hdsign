@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { shortOrderNo } from "./orderCardUtils.js";
 import WorksheetThumbnail from "../../components/common/WorksheetThumbnail.jsx";
 import PhotoLightbox from "../../components/common/PhotoLightbox.jsx";
 import { SLOT_TO_WORKERS, OFFICE_WORKERS, QR_MACHINES } from "../../data/workers.js";
@@ -36,27 +35,87 @@ function dayDiff(ymd) {
   return Math.round((new Date(y, m - 1, d).getTime() - t.getTime()) / 86400000);
 }
 
-// 왼쪽 지시서 — 날짜는 화면 위에 있어 거래처·배송방법만(발주관리 작업중 카드와 같은 규칙)
+// 발주관리와 같은 납기 배지 — 지남/오늘/내일만.
+function dueBadge(ymd) {
+  if (!ymd) return null;
+  const diff = dayDiff(ymd);
+  if (diff < 0) return { kind: "overdue", text: `${-diff}일 지남` };
+  if (diff === 0) return { kind: "today", text: "오늘" };
+  if (diff === 1) return { kind: "tomorrow", text: "내일" };
+  return null;
+}
+
+function dueLabel(o) {
+  const ymd = dueYmd(o);
+  if (!ymd) return "-";
+  const [y, m, d] = ymd.split("-").map(Number);
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${pad(m)}-${pad(d)} (${WEEK[new Date(y, m - 1, d).getDay()]}) ${deliveryOf(o).label}`;
+}
+
+// 발주관리 작업지시서 카드와 같은 모양(같은 클래스) — FS·폴더·공유 버튼만 뺐다.
+// wt-card 로 이 탭에서만 위아래 여백을 줄인다(발주관리 카드는 그대로).
 function OrderCard({ order, onOpen }) {
+  const badge = order.deletedAt ? null : dueBadge(dueYmd(order)); // 작업완료로 넘어간 건엔 '지남' 안 붙임
+  const hasPhotos = !!order.evidenceLastUploadedAt;
   const hasChange = !!order.worksheetRevisedAt || !!(order.worksheetChangeNote || "").trim();
   return (
-    <button type="button" className="wt-card" onClick={() => onOpen?.(order)}>
-      <span className="wt-card-img">
-        <WorksheetThumbnail pdfUrl={order.worksheetPdfUrl || null} thumbnailUrl={order.worksheetThumbnailUrl || null} />
-      </span>
-      <span className="wt-card-info">
-        <b>{order.clientCompanyName || "-"}</b>
-        {order.title && <span>{order.title}</span>}
-        <span className="wt-card-how">{deliveryOf(order).label}</span>
-        <span className="wt-card-no">{shortOrderNo(order.orderNumber)}</span>
-        {(hasChange || order.evidenceLastUploadedAt) && (
-          <span className="wt-card-marks">
-            {hasChange && <em>변경됨</em>}
-            {order.evidenceLastUploadedAt && "사진 있음"}
-          </span>
+    <div
+      className="order-card order-card--v2 order-card--order oc2-st-none wt-card"
+      onClick={() => onOpen?.(order)}
+      role="button"
+      tabIndex={0}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onOpen?.(order);
+        }
+      }}
+    >
+      <div className="order-card-thumb-wrap">
+        <WorksheetThumbnail
+          pdfUrl={order.worksheetPdfUrl || null}
+          thumbnailUrl={order.worksheetThumbnailUrl || null}
+          fallback={
+            <div className="order-card-thumb-empty">
+              <span className="order-card-thumb-empty-title">{order.title || "지시서 없음"}</span>
+            </div>
+          }
+        />
+        {(hasPhotos || hasChange) && (
+          <div className="oc2-chips oc2-chips--bottom">
+            {hasPhotos && (
+              <span className="oc2-chip" title="작업 사진이 등록되어 있습니다">
+                <svg className="oc2-cam" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M4 8h3l2-3h6l2 3h3v11H4z" />
+                  <circle cx="12" cy="13" r="3.5" />
+                </svg>
+                사진
+              </span>
+            )}
+            {hasChange && (
+              <span className="oc2-chip">
+                <span className="oc2-dot oc2-dot--change" />
+                변경됨
+              </span>
+            )}
+          </div>
         )}
-      </span>
-    </button>
+      </div>
+      <div className="oc2-body">
+        <div className="oc2-meta">
+          <span className="oc2-co">{order.clientCompanyName || "-"}</span>
+          <span className="oc2-due">
+            {badge && <b className={`oc2-due-${badge.kind}`}>{badge.text}</b>}
+            {dueLabel(order)}
+          </span>
+        </div>
+        {order.title && <h3 className="oc2-title">{order.title}</h3>}
+        <div className="oc2-sub">
+          <span className="oc2-num">{order.orderNumber}</span>
+        </div>
+      </div>
+    </div>
   );
 }
 

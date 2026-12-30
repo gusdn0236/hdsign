@@ -67,7 +67,6 @@ import { copyText, isExpectedMiss, prepareFailReport } from '../../../utils/fail
 import { sanitizeHtml } from '../../../utils/sanitizeHtml';
 import { fetchQuoteImages, quoteAttachedText, quoteWriter, requestQuote } from '../../../utils/quoteNotes.js';
 import { FailCopyButton } from '../../../components/common/FailCopy';
-import { dueParts } from '../orderCardUtils.js';
 
 const FAIL_RE = /실패|못했어요|못 열었어요|오류|멈췄어요|안 됐어요/; // '못 찾았어요'=정상 결과(isExpectedMiss)
 import EasyformNewFill, { type EfClientChoice } from './EasyformNewFill';
@@ -875,7 +874,7 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onQu
         setMode((m) => (m === 'dim' || m === 'led' ? 'hand' : m)); // 새 주문 — 치수/LED 오버레이 모드면 이동으로.
         setDimGeom(null);
         setDimContentBox(null);
-        const label = o.title || orderNoCore(o.orderNumber);
+        const label = `${o.clientCompanyName || ''} · ${o.title || o.orderNumber}`;
         if (o.worksheetPdfUrl) {
           // 화질 우선: 업로드 PDF 1페이지를 고해상 렌더. 실패(CORS 등) 시 썸네일 폴백.
           setStatus(`${label} — 지시서 PDF 고해상 변환 중…`);
@@ -4481,11 +4480,7 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onQu
   return (
     <div className={'aq-root' + (viewOnly ? ' aq-view' : '')}>
       <div className="aq-bar">
-        <b>{order?.clientCompanyName || (viewOnly ? '명세서 보기' : '자동견적')}</b>
-        {order?.dueDate && (() => {
-          const due = dueParts(order.dueDate, order.deliveryMethod);
-          return <span className="aq-due">납기 {due.date} {due.delivery}</span>;
-        })()}
+        <b>{viewOnly ? '명세서 보기' : '자동견적'}</b>
         <span className="aq-hint">{status}</span>
         <span className="aq-sp" />
         {imgSrc && <span className="aq-hint" style={{ marginRight: 4 }}>휠로 확대 · {Math.round(zoom * 100)}%</span>}
