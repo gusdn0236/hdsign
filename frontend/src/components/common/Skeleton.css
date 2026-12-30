@@ -104,3 +104,21 @@
 .sk-page-field { min-height: 100vh; padding: 12px 14px 24px; box-sizing: border-box; background: #f4f4f5; }
 .sk-page-admin { max-width: 1360px; margin: 0 auto; padding: 32px 24px 80px; box-sizing: border-box; }
 .sk-page-text { display: flex; align-items: center; justify-content: center; min-height: 60vh; color: #71717a; font-size: 14px; }
+
+/* PC 관리자 화면만 — 깜빡임 대신 빛줄기 하나가 틀 전체를 지나간다(조건은 utils/pcMotion.js 와 같게) */
+@media (min-width: 1024px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+    .admin-shell .sk-pulse { position: relative; overflow: hidden; animation: none; }
+    .admin-shell .sk-pulse::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, 0.7) 50%, transparent 70%);
+        transform: translateX(-100%);
+        animation: sk-sweep 1.6s ease-in-out infinite;
+        pointer-events: none;
+    }
+    .admin-shell .sk-photo .sk-pulse::after { opacity: 0.14; }
+    /* 다 받은 뒤에 한 번에 부드럽게 나타나도록 */
+    .admin-shell .ws-thumb-frame.is-waiting > .ws-thumb-img { opacity: 0; }
+}
+@keyframes sk-sweep { to { transform: translateX(100%); } }

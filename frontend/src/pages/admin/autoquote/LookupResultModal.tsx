@@ -1,4 +1,5 @@
 import { useEffect, useRef, useReducer, useState, type ReactNode } from 'react';
+import { fadeInImage } from '../../../utils/pcMotion.js';
 import { PhotoSkeleton } from '../../../components/common/Skeleton.jsx';
 import type { Evidence } from './annot/api';
 
@@ -73,7 +74,9 @@ export function ZoomImg({ src, alt }: { src: string; alt: string }) {
   };
 
   // 사진이 바뀌면 확대·이동 초기화.
+  const since = useRef(performance.now()); // 이 사진을 기다리기 시작한 때
   useEffect(() => {
+    since.current = performance.now();
     apply(1, 0, 0);
   }, [src]);
 
@@ -125,7 +128,7 @@ export function ZoomImg({ src, alt }: { src: string; alt: string }) {
       style={{ cursor: scale > 1 ? (drag.current ? 'grabbing' : 'grab') : 'zoom-in' }}
       title="휠: 확대·축소 · 드래그: 이동 · 더블클릭: 원래대로"
     >
-      <img src={src} alt={alt} draggable={false} style={{ transform: `translate(${tx}px, ${ty}px) scale(${scale})` }} />
+      <img src={src} alt={alt} draggable={false} onLoad={(e) => fadeInImage(e.currentTarget, since.current)} style={{ transform: `translate(${tx}px, ${ty}px) scale(${scale})` }} />
     </div>
   );
 }

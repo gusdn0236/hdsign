@@ -1,13 +1,16 @@
 /**
  * 스켈레톤(회색 틀) — 데이터가 오기 전에 카드·표가 들어올 자리를 먼저 보여 준다.
  * - 0.2초 안에 끝나면 아예 안 보인다(번쩍임 방지). 이미 보이던 틀에서 이어지면 기다리지 않고 바로 보인다.
- * - 구형 태블릿 때문에 흐르는 반짝임은 안 쓴다. 묶음 하나만 아주 약하게 깜빡인다.
+ * - 구형 태블릿 때문에 묶음 하나만 아주 약하게 깜빡인다. 흐르는 빛·스르륵 효과는 PC 관리자 화면에서만(utils/pcMotion).
  * - 화면 CSS 가 아직 안 받아졌을 때(라우트 전환)도 써야 해서 모양은 Skeleton.css 안에서 다 끝낸다.
  */
-import { useEffect, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
+import { revealCards } from '../../utils/pcMotion.js';
 import './Skeleton.css';
 
 const DELAY = 200;
+// 틀이 걷히면 떠오를 진짜 카드들
+const CARDS = '.order-card:not(.wt-row *), .wt-row, .sa-tile';
 const shownSince = new Set(); // 지금 떠 있는 틀들의 시작 시각
 let lastVisibleAt = -Infinity;
 
@@ -18,16 +21,20 @@ const isContinuing = () => {
 
 export function Skeleton({ label = '불러오는 중', className = '', children }) {
     const [instant] = useState(isContinuing);
-    useEffect(() => {
+    const ref = useRef(null);
+    useLayoutEffect(() => {
+        const root = ref.current?.closest('.admin-shell');
         const me = { at: performance.now() - (instant ? DELAY : 0) };
         shownSince.add(me);
         return () => {
             shownSince.delete(me);
-            if (performance.now() - me.at >= DELAY) lastVisibleAt = performance.now();
+            if (performance.now() - me.at < DELAY) return; // 보인 적 없는 틀
+            lastVisibleAt = performance.now();
+            if (root) queueMicrotask(() => revealCards(root, CARDS)); // 새 화면이 붙은 뒤, 그려지기 전
         };
     }, [instant]);
     return (
-        <div className={`sk${instant ? ' is-instant' : ''} ${className}`} role="status">
+        <div className={`sk${instant ? ' is-instant' : ''} ${className}`} ref={ref} role="status">
             <span className="sk-sr">{label}</span>
             <div className="sk-pulse" aria-hidden="true">{children}</div>
         </div>

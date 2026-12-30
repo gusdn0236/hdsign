@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, memo } from 'react';
 import { Document, Page, pdfjs } from 'react-pdf';
 import 'react-pdf/dist/Page/AnnotationLayer.css';
 import 'react-pdf/dist/Page/TextLayer.css';
+import { fadeInImage } from '../../utils/pcMotion.js';
 import './WorksheetThumbnail.css';
 
 import pdfjsWorkerUrl from '../../utils/pdfWorkerSrc';
@@ -39,6 +40,7 @@ const WorksheetThumbnail = memo(function WorksheetThumbnail({
   const [errored, setErrored] = useState(false);
   const [imgErrored, setImgErrored] = useState(false);
   const [drawn, setDrawn] = useState(false); // 그림이 나올 때까지 회색 틀
+  const [mountedAt] = useState(() => performance.now());
   const renderTimerRef = useRef(null);
 
   useEffect(() => {
@@ -129,7 +131,10 @@ const WorksheetThumbnail = memo(function WorksheetThumbnail({
           loading="lazy"
           decoding="async"
           draggable={false}
-          onLoad={() => setDrawn(true)}
+          onLoad={(e) => {
+            if (!drawn) fadeInImage(e.currentTarget, mountedAt);
+            setDrawn(true);
+          }}
           onError={() => setImgErrored(true)}
         />
       )}
