@@ -3063,22 +3063,45 @@ tr.efnew td:first-child {
 .aq-tbl td.aq-vt { padding: 7px 5px; white-space: normal; overflow-wrap: anywhere; line-height: 1.35; height: 30px; }
 .aq-tbl td.aq-vt.p { text-align: right; white-space: nowrap; }
 .aq-tbl td.aq-vt small { display: none; }
-.aq-bigws { display: none; }
-@media (max-width: 760px) {
-  .aq-modal-overlay > .aq-root.aq-view { height: 100dvh; padding-top: env(safe-area-inset-top); background: var(--navy); }
-  .aq-view .aq-bar .aq-hint, .aq-view .aq-tools { display: none; }
-  .aq-view .aq-bar .aq-close { width: 44px; height: 40px; }
-  .aq-view .aq-wrap { flex-direction: column; overflow-y: auto; background: #fff; }
-  .aq-view .aq-stagewrap { flex: none; height: 42dvh; }
-  .aq-view .aq-stage img { max-height: calc(42dvh - 20px); }
-  .aq-view .aq-bigws { display: block; position: absolute; right: 10px; bottom: 10px; z-index: 13; height: 40px; padding: 0 16px; border: none; border-radius: 20px; background: rgba(0, 0, 0, 0.72); color: #fff; font-size: 14px; font-weight: 700; }
-  .aq-view .aq-navlabel { bottom: auto; top: 10px; }
-  .aq-view .aq-side { flex: 1 0 auto; min-width: 0; border-left: none; }
-  .aq-view .aq-gridwrap { flex: 1 0 auto; overflow: visible; padding: 8px; }
-  /* 좁아서 품목코드·규격은 품목 위에 작게 얹는다 */
-  .aq-view .aq-tbl col:nth-child(2), .aq-view .aq-tbl col:nth-child(4),
-  .aq-view .aq-tbl tr > :nth-child(2), .aq-view .aq-tbl tr > :nth-child(4) { display: none; }
-  .aq-view .aq-tbl td.aq-vt { font-size: 14px; }
-  .aq-view .aq-tbl td.aq-vt small { display: block; font-size: 12px; color: #52606d; }
-  .aq-view .aq-foot { position: sticky; bottom: 0; background: #fff; padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
+/* 배치는 화면 폭이 아니라 viewStage.ts 가 정한 이름으로 — 눕혀 볼 때는 폭과 방향이 다르다.
+   aq-touch=휴대폰·태블릿, aq-stack=위 지시서·아래 명세서, aq-turned=눕힘, aq-slim=명세서 칸이 좁음 */
+.aq-view .aq-stage img { max-width: none; max-height: none; }
+.aq-view .aq-bar b { flex: none; }
+.aq-view .aq-bar .aq-hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.aq-modal-overlay > .aq-root.aq-touch, .aq-modal-overlay > .aq-root.aq-stack {
+  height: 100vh;
+  height: 100dvh;
+  box-sizing: border-box;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
 }
+.aq-modal-overlay > .aq-root.aq-turned { transform-origin: 0 0; transform: rotate(90deg) translateY(-100%); padding: 0 env(safe-area-inset-bottom) 0 env(safe-area-inset-top); }
+.aq-touch .aq-stagewrap { touch-action: none; }
+/* 말풍선 자리는 작성한 PC 화면 크기 기준이라 휴대폰·태블릿에선 엉뚱한 곳을 가리킨다 */
+.aq-touch .aq-lines, .aq-touch .aq-dot, .aq-touch .aq-lbl { display: none; }
+.aq-touch .aq-side { min-width: 0; }
+.aq-touch .aq-scrappin { display: none; } /* 스크랩 서랍은 PC 에만 있다 */
+.aq-touch .aq-gridwrap { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.aq-touch .aq-tbl td.aq-vt { font-size: 13.5px; }
+.aq-touch .aq-foot { padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
+.aq-touch .aq-foot:has(+ .aq-viewbar) { padding-bottom: 12px; }
+.aq-bigws { position: absolute; right: 10px; bottom: 10px; z-index: 13; height: 40px; padding: 0 16px; border: none; border-radius: 20px; background: rgba(0, 0, 0, 0.72); color: #fff; font-size: 14px; font-weight: 700; }
+.aq-touch .aq-navlabel { bottom: auto; top: 10px; }
+.aq-turnbtn { flex: none; height: 36px; padding: 0 14px; border: 1px solid #45456b; border-radius: 10px; background: #2d2d4e; color: #fff; font: inherit; font-size: 14px; font-weight: 700; touch-action: manipulation; }
+.aq-turnbtn:active { background: #45456b; }
+.aq-viewbar { flex: none; display: flex; gap: 8px; padding: 10px 10px calc(10px + env(safe-area-inset-bottom)); background: var(--navy); }
+.aq-viewbar .aq-turnbtn { flex: 1 1 0; height: 52px; border-radius: 12px; font-size: 16px; }
+.aq-turned .aq-viewbar { padding-bottom: 10px; }
+.aq-viewerr { padding: 12px 16px; border-top: 1px solid var(--line); color: #b42318; font-size: 14px; }
+.aq-viewerr p { margin: 0 0 8px; }
+.aq-stack .aq-bar .aq-close, .aq-touch .aq-bar .aq-close { width: 44px; height: 40px; }
+.aq-stack .aq-tools { display: none; }
+.aq-stack .aq-wrap { flex-direction: column; background: #fff; }
+.aq-stack .aq-stagewrap { flex: 0 0 42%; }
+.aq-stack .aq-side { flex: 1 1 0; min-width: 0; min-height: 0; border-left: none; }
+.aq-stack .aq-gridwrap { padding: 8px; }
+/* 좁아서 품목코드·규격은 품목 위에 작게 얹는다 */
+.aq-slim .aq-tbl col:nth-child(2), .aq-slim .aq-tbl col:nth-child(4),
+.aq-slim .aq-tbl tr > :nth-child(2), .aq-slim .aq-tbl tr > :nth-child(4) { display: none; }
+.aq-slim .aq-tbl td.aq-vt { font-size: 14px; }
+.aq-slim .aq-tbl td.aq-vt small { display: block; font-size: 12px; color: #52606d; }
+@media (max-width: 480px) { .aq-stack .aq-bar .aq-hint { display: none; } }

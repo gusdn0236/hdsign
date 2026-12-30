@@ -78,6 +78,9 @@ import MiniCalc from './MiniCalc';
 import DimensionOverlay, { type DimGeom } from './components/DimensionOverlay';
 import LedOverlay from './components/LedOverlay';
 import ZoomPanImage from './components/ZoomPanImage';
+import { useFitWidth, useViewLayout, useViewSheet, useViewTouch } from './viewStage';
+import { isTabletScreen } from '../../../utils/kioskFullscreen.js';
+import type { PDFDocumentProxy } from 'pdfjs-dist';
 import './AutoQuote.css';
 
 // [이지폼에서 찾기] — 명세서 탭 일괄 가져오기 창을 이 지시서 1건만으로 띄운다.
@@ -470,9 +473,13 @@ interface AutoQuoteProps {
   viewOnly?: boolean;
   /** 휴대폰 보기 — 지시서를 손가락으로 확대하는 화면으로 */
   onWorksheet?: (orderNumber: string) => void;
+  /** 보기 전용 — 이미 열려 있는 지시서(모바일 지시서 화면). 있으면 다시 받지 않고 바로 그린다. */
+  sheetPdf?: PDFDocumentProxy | null;
+  /** 보기 전용 — 사장님 견적서도 지시서 다음 장으로 보여준다(모바일 관리자모드). */
+  showQuotes?: boolean;
 }
 
-export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onQuoteAsk, onCleared, onEasyformUploaded, onOpenOrder, efPreview, viewOnly = false, onWorksheet }: AutoQuoteProps = {}) {
+export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onQuoteAsk, onCleared, onEasyformUploaded, onOpenOrder, efPreview, viewOnly = false, onWorksheet, sheetPdf, showQuotes = false }: AutoQuoteProps = {}) {
   const efPreviewRef = useRef(efPreview);
   efPreviewRef.current = efPreview;
   const { token } = useAuth();
@@ -857,17 +864,48 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onQu
     );
   };
 
+  // 보기 전용 — 화면 배치·손가락 확대·지시서 그림(viewStage.ts)
+  const lay = useViewLayout(viewOnly);
+  const [tabletBar] = useState(() => lay.touch && isTabletScreen()); // 태블릿은 버튼을 아래 한 줄에(사용자 2026-12-30)
+  const [sheetRatio, setSheetRatio] = useState(0);
+  const [viewErr, setViewErr] = useState('');
+  const [estReady, setEstReady] = useState(false);
+  const fitW = useFitWidth(viewOnly, lay.touch, stagewrapRef, sheetRatio);
+  const openSheet = useViewSheet(viewOnly, zoom, stageW, setImgSrc);
+  useViewTouch(lay.touch, lay.turned, stagewrapRef, stageRef, zoom, pan, (z, p) => { setZoom(z); setPan(p); });
+  useLayoutEffect(() => {
+    if (!viewOnly) return;
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
+    setStageW(imgRef.current?.clientWidth || 0);
+    setStageH(imgRef.current?.clientHeight || 0);
+  }, [viewOnly, fitW]);
+
   // ---- ?order=ID 진입 시 지시서 이미지 + 저장된 명세서 자동 로드 -----------
   useEffect(() => {
     const id = orderIdProp ?? Number(searchParams.get('order'));
     if (!Number.isFinite(id) || id <= 0) return;
     let alive = true;
     setLoadingImg(true); // 지시서 자동 로드 시작 — 빈화면에 "로딩중" 표시.
+    // 보기 전용 — 명세서와 지시서를 같이 받기 시작하고, 지시서를 기다리지 않고 표부터 보여준다.
+    const estEarly = viewOnly ? getEstimate(token, id) : null;
+    estEarly?.catch(() => {});
+    const showSheet = async (o: OrderContext) => {
+      const thumb = o.worksheetThumbnailUrl;
+      if (thumb) setImgSrc((prev) => prev || thumb); // 선명한 그림이 될 때까지 작은 미리보기
+      if (!sheetPdf && !o.worksheetPdfUrl) return;
+      try {
+        await openSheet(sheetPdf || o.worksheetPdfUrl!);
+      } catch (err) {
+        console.error('PDF 렌더 실패 — 썸네일', err);
+      }
+    };
     (async () => {
       try {
         const o = await getOrder(token, id);
         if (!alive || !o) {
           if (alive) setLoadingImg(false);
+          if (alive && viewOnly) setViewErr('지시서를 찾지 못했어요');
           return;
         }
         setOrder(o);
@@ -875,7 +913,10 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onQu
         setDimGeom(null);
         setDimContentBox(null);
         const label = `${o.clientCompanyName || ''} · ${o.title || o.orderNumber}`;
-        if (o.worksheetPdfUrl) {
+        if (viewOnly) {
+          setStatus(label);
+          void showSheet(o).finally(() => alive && setLoadingImg(false));
+        } else if (o.worksheetPdfUrl) {
           // 화질 우선: 업로드 PDF 1페이지를 고해상 렌더. 실패(CORS 등) 시 썸네일 폴백.
           setStatus(`${label} — 지시서 PDF 고해상 변환 중…`);
           try {
@@ -899,9 +940,10 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onQu
         } else {
           setStatus(`${label} — 지시서 이미지를 붙여넣으세요`);
         }
-        if (alive) setLoadingImg(false); // 이미지 로드 끝(성공/폴백/없음) — 빈화면이면 붙여넣기 안내로 전환.
+        if (alive && !viewOnly) setLoadingImg(false); // 이미지 로드 끝(성공/폴백/없음) — 빈화면이면 붙여넣기 안내로 전환.
         // 기존 명세서가 있으면 grid 를 핀(앵커 없는 grid 행)으로 복원.
-        const est = await getEstimate(token, id);
+        const est = await (estEarly ?? getEstimate(token, id));
+        if (alive) setEstReady(true);
         // 합친 명세서(여러 주문이 1장 공유)면 상단 표시용으로 주문 목록 보관.
         if (alive) {
           const lo = est?.estimate?.linkedOrders;
@@ -910,7 +952,7 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onQu
           efSyncRef.current = sync && typeof sync === 'object' ? (sync as { efKey?: string }) : null;
           setEfWhere({ client: efSyncRef.current?.efClient || '', biz: efSyncRef.current?.efBiz || '' });
           efPrefRef.current = null;
-          if (!efSyncRef.current?.efBiz) {
+          if (!viewOnly && !efSyncRef.current?.efBiz) {
             void getEasyformPref(token, id).then((p) => {
               if (alive && p?.biz) efPrefRef.current = { biz: p.biz, client: p.client };
             });
@@ -921,7 +963,7 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onQu
           const rp = (est.estimate.refPhotos as unknown[]).filter((u): u is string => typeof u === 'string' && !!u);
           if (rp.length) {
             setRefList(rp);
-            setImgSrc((prev) => prev || rp[0]);
+            if (!viewOnly || !(sheetPdf || o.worksheetPdfUrl || o.worksheetThumbnailUrl)) setImgSrc((prev) => prev || rp[0]);
           }
         }
         if (alive && est?.estimate?.grid?.length) {
@@ -934,6 +976,7 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onQu
       } catch (e) {
         console.error(e);
         if (alive) setLoadingImg(false);
+        if (alive && viewOnly) setViewErr(e instanceof Error ? e.message : String(e));
       }
     })();
     return () => {
@@ -1357,9 +1400,10 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onQu
 
   // 새 이미지 로드 시 줌/이동 초기화.
   useEffect(() => {
+    if (viewOnly) return; // 보기 전용은 같은 지시서가 더 선명한 그림으로 바뀔 뿐 — 확대한 자리 그대로
     setZoom(1);
     setPan({ x: 0, y: 0 });
-  }, [imgSrc]);
+  }, [imgSrc, viewOnly]);
 
   // 휠 = 포커스 확대/축소(커서 지점 고정). 핀 드래그는 그대로(좌표는 zoom 으로 변환).
   useEffect(() => {
@@ -3069,7 +3113,7 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onQu
   // 'ㅇㅇㅇ님이 견적을 요청했어요'가 뜬다. 모바일의 [견적 요청하기]와 같은 기록이라 어느 쪽에서든 켜고 끈다.
   const [quoteAsk, setQuoteAsk] = useState<{ on: boolean; by: string }>({ on: false, by: '' });
   const [quoteBusy, setQuoteBusy] = useState(false);
-  const quoteNo = viewOnly ? '' : order?.orderNumber || '';
+  const quoteNo = viewOnly && !showQuotes ? '' : order?.orderNumber || '';
   useEffect(() => {
     setQuoteAsk({ on: false, by: '' });
     showQuoteImages([], '');
@@ -4477,13 +4521,18 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onQu
     return out.some(Boolean) ? out : null;
   })();
 
+  const turnBtn = lay.canTurn && (
+    <button type="button" className="aq-turnbtn" onClick={lay.toggle}>{lay.turned ? '세로로 보기' : '가로로 보기'}</button>
+  );
+
   return (
-    <div className={'aq-root' + (viewOnly ? ' aq-view' : '')}>
+    <div className={'aq-root' + lay.cls} style={lay.rootStyle}>
       <div className="aq-bar">
         <b>{viewOnly ? '명세서 보기' : '자동견적'}</b>
         <span className="aq-hint">{status}</span>
         <span className="aq-sp" />
-        {imgSrc && <span className="aq-hint" style={{ marginRight: 4 }}>휠로 확대 · {Math.round(zoom * 100)}%</span>}
+        {!tabletBar && turnBtn}
+        {imgSrc && !lay.touch && <span className="aq-hint" style={{ marginRight: 4 }}>휠로 확대 · {Math.round(zoom * 100)}%</span>}
         {zoom !== 1 && (
           <button
             className="aq-x"
@@ -4507,7 +4556,7 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onQu
         >
           ↺
         </button>}
-        {onClose && (
+        {onClose && !tabletBar && (
           <button className="aq-x aq-close" title="닫기" onClick={requestClose}>
             ✕
           </button>
@@ -4542,7 +4591,7 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onQu
               >
                 ›
               </button>
-              {quote.images.length > 0 && view === 0 && !quoteTipOff && (
+              {quote.images.length > 0 && view === 0 && !quoteTipOff && !lay.touch && (
                 <button
                   type="button"
                   className="aq-quotetip"
@@ -4594,7 +4643,7 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onQu
               지시서 크게 보기
             </button>
           )}
-          {imgSrc && !showRef && (
+          {imgSrc && !showRef && !lay.touch && (
             <div className="aq-tools">
               <button
                 type="button"
@@ -4715,6 +4764,8 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onQu
                 <br />
                 지시서 로딩중입니다
               </div>
+            ) : viewOnly ? (
+              <div className="aq-empty">지시서 사진이 없어요</div>
             ) : (
               <div className="aq-empty">
                 📋
@@ -4740,12 +4791,13 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onQu
                 ref={imgRef}
                 src={imgSrc}
                 alt="작업지시서"
-                onLoad={() => {
+                onLoad={(e) => {
+                  if (viewOnly) setSheetRatio(e.currentTarget.naturalWidth / (e.currentTarget.naturalHeight || 1));
                   setStageW(imgRef.current?.clientWidth || 0);
                   setStageH(imgRef.current?.clientHeight || 0);
                 }}
                 draggable={false}
-                style={{ ...(ocrCursor ? { cursor: ocrCursor } : {}), visibility: showRef || ledPlacing ? 'hidden' : 'visible' }}
+                style={{ ...(ocrCursor ? { cursor: ocrCursor } : {}), ...(viewOnly ? { width: fitW } : {}), visibility: showRef || ledPlacing ? 'hidden' : 'visible' }}
               />
               {/* 참고사진 보기 — 지시서 박스 안에 겹쳐 표시(보기 전용, 말풍선 없음). */}
               {showRef && refSrc && <img className="aq-refimg" src={refSrc} alt={showQuote ? `${quoteWriter(quote.by)} 견적` : '참고사진'} draggable={false} />}
@@ -4753,7 +4805,7 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onQu
               {!showRef && (
                 <>
               {/* 글자수 마스크 — 읽을 영역 색칠(알파=keep-mask). 콘텐츠 해상도, stage 스케일을 함께 탄다. */}
-              <canvas ref={maskRef} className="aq-ocrmask" style={{ width: stageW, height: stageH }} />
+              {!viewOnly && <canvas ref={maskRef} className="aq-ocrmask" style={{ width: stageW, height: stageH }} />}
               {/* SVG stroke 은 sub-pixel 허용(CSS border 의 1px 클램프 없음)이라 strokeWidth=폭/zoom 으로
                   확대해도 화면상 일정한 얇은 선이 된다. (vector-effect 는 조상 CSS transform 엔 안 먹어서 미사용.) */}
               <svg className="aq-lines">
@@ -4966,7 +5018,7 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onQu
         </div>
 
         {/* 우측 이지폼 grid */}
-        <div className="aq-side">
+        <div className="aq-side" style={lay.sideStyle}>
           {linkedOrders.length > 1 && (() => {
             // 1번·2번 = 명세서에 먼저 작성된 순서 = 명세서 위에서부터 그 지시서 구간이 처음 나오는 줄 순서
             // (사용자 결정 2026-11-20 — 합친 명세서는 먼저 쓴 지시서가 위, 더한 지시서가 아래라 위치 = 작성 순서).
@@ -5009,7 +5061,7 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onQu
             );
           })()}
           <div className="aq-h">
-            <b>{viewOnly ? '명세서' : '견적 (이지폼)'}</b>
+            <b>{viewOnly ? (estReady || viewErr ? '명세서' : '명세서 불러오는 중…') : '견적 (이지폼)'}</b>
             {/* 버튼들은 오른쪽 정렬 — 스페이서로 밀고, 버튼끼리 간격은 .aq-h 의 gap(8px)으로 일정하게. */}
             <div className="aq-sp" />
             {/* LED계산 — 도장비찾아보기 왼쪽. 지시서 벡터(실제 외곽선)로 모양 안 LED 개수 계산. */}
@@ -5402,6 +5454,12 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onQu
               )}
             </div>
           )}
+          {viewErr && (
+            <div className="aq-viewerr" role="alert">
+              <p>명세서를 불러오지 못했어요. {viewErr}</p>
+              <FailCopyButton title="명세서 보기 실패" msg={viewErr} />
+            </div>
+          )}
           <div className="aq-foot">
             <div className="aq-tot">
               <span>합계</span>
@@ -5453,6 +5511,13 @@ export default function AutoQuote({ orderId: orderIdProp, onClose, onSaved, onQu
           </div>
         </div>
       </div>
+
+      {tabletBar && (
+        <div className="aq-viewbar">
+          {onClose && <button type="button" className="aq-turnbtn" onClick={requestClose}>← 닫기</button>}
+          {turnBtn}
+        </div>
+      )}
 
       {/* 우측 표 품목코드 자동완성 드롭다운 — 표 overflow 클리핑 회피로 포털+fixed. 말풍선과 동일 UI.
           빈 칸을 클릭만 해도 전체 코드(빈도순)가 떠 바로 고를 수 있고, 입력 중이면 매칭만 보인다. */}

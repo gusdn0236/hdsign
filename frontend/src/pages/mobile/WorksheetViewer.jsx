@@ -1,6 +1,6 @@
 import { FailCopyButton } from '../../components/common/FailCopy';
 import { FAIL_COPY_GUIDE } from '../../utils/failReport';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Document, Page, pdfjs } from 'react-pdf';
 import { TransformWrapper, TransformComponent } from 'react-zoom-pan-pinch';
@@ -13,7 +13,7 @@ import { getAdminMode } from '../../data/adminWorkers.js';
 import { useAuth } from '../../context/AuthContext';
 import { deleteQuoteDrawing, deleteQuotePhoto, fetchQuoteNote, replaceQuotePhotos, requestQuote, saveQuoteDrawing, hasStatement } from '../../utils/quoteNotes.js';
 import StatementMenu from './quote/StatementMenu.jsx';
-import StatementSheet from './quote/StatementSheet.jsx';
+import QuoteSheet from './quote/QuoteSheet.jsx';
 import QuotePhotos from './quote/QuotePhotos.jsx';
 import QuotePad from './quote/QuotePad.jsx';
 import DevTab, { useDevTab } from '../../components/DevTab.jsx';
@@ -33,11 +33,14 @@ import {
     rememberDetail,
 } from './pdfPrefetch.js';
 
+import { lazyWithRetry } from '../../utils/lazyWithRetry.js';
 import pdfjsWorkerUrl from '../../utils/pdfWorkerSrc';
 import {
     isKioskFullscreen, isTabletScreen, useScreenOrientation,
 } from '../../utils/kioskFullscreen.js';
 pdfjs.GlobalWorkerOptions.workerSrc = pdfjsWorkerUrl;
+
+const StatementView = lazyWithRetry(() => import('./quote/StatementView.jsx')); // 명세서 화면이 커서 누를 때만 받는다
 
 const BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8080';
 const DEFAULT_PAGE_RATIO = 1 / Math.sqrt(2);
@@ -1690,17 +1693,17 @@ export default function WorksheetViewer() {
                     )}
                 </div>
             )}
-            {adminLayer === 'statement' && note && (
-                <StatementSheet
-                    token={token}
-                    orderId={note.orderId}
-                    hasStatement={hasStatement(note)}
+            {adminLayer === 'statement' && note && hasStatement(note) && (
+                <Suspense fallback={<div style={{ position: 'fixed', inset: 0, zIndex: 1500, display: 'grid', placeItems: 'center', background: '#0e1620', color: '#aeb6c2' }}>명세서 불러오는 중…</div>}>
+                    <StatementView orderId={note.orderId} pdfDoc={pdfDocRef.current} onClose={() => setAdminLayer(null)} />
+                </Suspense>
+            )}
+            {adminLayer === 'statement' && note && !hasStatement(note) && (
+                <QuoteSheet
+                    company={detail?.companyName || orderNumber}
                     quoteImages={note.images}
                     tablet={tabletOrient}
-                    pdfDoc={pdfDocRef.current}
-                    company={detail?.companyName || orderNumber}
                     onClose={() => setAdminLayer(null)}
-                    onExpired={() => { setAdminLayer(null); noteFailed({ expired: true, message: '관리자 로그인 시간이 끝났어요.' }); }}
                 />
             )}
             {adminLayer === 'photos' && note && (

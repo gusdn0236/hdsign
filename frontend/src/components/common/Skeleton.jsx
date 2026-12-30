@@ -132,20 +132,6 @@ export function WorkRowsSkeleton({ head = false }) {
     );
 }
 
-/** 모바일 명세서 보기 — 표 줄 */
-export function StatementRowsSkeleton() {
-    return (
-        <Skeleton label="명세서 불러오는 중">
-            {times(7, (i) => (
-                <div className="sk-stv-row" key={i}>
-                    <Bar w={NAME_W[i % 4]} h={15} />
-                    <Bar w={74} h={15} />
-                </div>
-            ))}
-        </Skeleton>
-    );
-}
-
 /** 단가찾아보기 과거 지시서 사진 — 사진이 안 올 수도 있어 글자는 남긴다 */
 export function PhotoSkeleton({ text = '사진 불러오는 중…' }) {
     return (
