@@ -288,13 +288,13 @@ function Main({ onExit, onExpired, onWorksheet }: Mobile) {
         {detail?.kind !== 'day' && (
           <div className="sa-month">
             <button type="button" aria-label="이전 달" disabled={shown <= data.firstYm} onClick={() => goMonth(shiftYm(shown, -1))}>
-              ‹
+              <Chevron d="M15 5l-7 7 7 7" />
             </button>
             <span aria-live="polite">
               <small>{shown.slice(0, 4)}년</small> <b>{monthName(shown)}</b>
             </span>
             <button type="button" aria-label="다음 달" disabled={shown >= nowYm} onClick={() => goMonth(shiftYm(shown, 1))}>
-              ›
+              <Chevron d="M9 5l7 7-7 7" />
             </button>
           </div>
         )}
@@ -334,6 +334,13 @@ function Main({ onExit, onExpired, onWorksheet }: Mobile) {
     </div>
   );
 }
+
+/** 달 고르기 화살표 — 글자 ‹ › 는 글꼴마다 굵기·높이가 달라 선으로 그린다 */
+const Chevron = ({ d }: { d: string }) => (
+  <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d={d} />
+  </svg>
+);
 
 /** 위쪽 탭 — 고른 표시(흰 알약)가 앞 탭 자리에서 새 탭으로 스르륵 미끄러진다(사용자 2026-12-30) */
 function Tabs({ tab: shown, onPick }: { tab: View['tab']; onPick: (t: View['tab']) => void }) {
@@ -379,7 +386,7 @@ function Tabs({ tab: shown, onPick }: { tab: View['tab']; onPick: (t: View['tab'
 function SalesSkeleton() {
   return (
     <Skeleton label="매출 데이터를 모으는 중">
-      <div className="sa-top"><Bar w={340} h={50} r={30} /><Bar w={264} h={60} r={30} /></div>
+      <div className="sa-top"><Bar w={340} h={50} r={30} /><Bar w={264} h={44} r={22} /></div>
       <div className="sk-sa-title"><Bar w="60%" h={42} r={12} /></div>
       <section className="sa-tile sk-sa-figs">
         {[0, 1, 2, 3].map((i) => (

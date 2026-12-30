@@ -119,14 +119,15 @@
 .sa-main .sa-tabs button[aria-selected='true'] { color: var(--ink); }
 /* 고른 탭의 흰 알약 — 글자들 뒤로 지나가야 해서 z-index -1 (움직임은 Tabs) */
 .sa-pill { position: absolute; top: 0; bottom: 0; left: 0; z-index: -1; width: 100%; border-radius: 30px; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12); }
-/* 달 고르기 — '월별로 보고 있다'가 한눈에 들어오게 크게(사용자 2026-12-30) */
-.sa-month { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 6px; border-radius: 32px; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12); }
-.sa-month > span { min-width: 152px; text-align: center; white-space: nowrap; line-height: 1.2; }
-.sa-month small { margin-right: 2px; font-size: 17px; font-weight: 600; color: var(--sub); }
-.sa-month b { font-size: 30px; font-weight: 700; letter-spacing: -0.03em; }
-.sa-main .sa-month button { flex: none; width: 48px; height: 48px; border-radius: 50%; background: #ececf0; font-size: 28px; line-height: 1; padding: 0 0 4px; }
-@media (hover: hover) and (pointer: fine) { .sa-main .sa-month button:hover:enabled { background: #dcdce2; } }
-.sa-main .sa-month button:disabled { opacity: 0.25; cursor: default; }
+/* 달 고르기 — 크게 보이되 상자·그림자 없이 글자와 얇은 화살표만(사용자 2026-12-30: 둥근 회색 버튼은 촌스러움) */
+.sa-month { display: flex; align-items: center; justify-content: center; gap: 4px; }
+.sa-month > span { min-width: 168px; text-align: center; white-space: nowrap; line-height: 1.2; font-size: 28px; letter-spacing: -0.035em; }
+.sa-month small { font-size: inherit; font-weight: 500; color: var(--sub); }
+.sa-month b { font-weight: 700; }
+.sa-main .sa-month button { flex: none; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border-radius: 50%; transition: background 0.2s; }
+.sa-main .sa-month button:active:enabled { background: rgba(0, 0, 0, 0.1); }
+@media (hover: hover) and (pointer: fine) { .sa-main .sa-month button:hover:enabled { background: rgba(0, 0, 0, 0.06); } }
+.sa-main .sa-month button:disabled { opacity: 0.2; cursor: default; }
 .sa-body { transition: opacity 0.2s; }
 .sa-body.busy { opacity: 0.4; }
 .sa-sub { color: var(--sub); font-size: 15px; }
@@ -339,9 +340,6 @@ p + .sa-scroll { margin-top: 18px; }
 @media (max-width: 700px) {
   .sa-phone.sa-shell { padding-left: 14px; padding-right: 14px; }
   .sa-phone .sa-main > .sa-top { margin: 0 -14px; padding: 8px 14px; gap: 4px; }
-  .sa-phone .sa-month { margin-top: 4px; padding: 4px; }
-  .sa-phone .sa-month b { font-size: 26px; }
-  .sa-main .sa-month button { width: 44px; height: 44px; }
   .sa-phone .sa-main input { font-size: 16px; }
   .sa-phone .sa-main .sa-cal .d { padding: 6px 3px; }
   .sa-phone .sa-cal .d b { font-size: 11px; letter-spacing: -0.05em; }
